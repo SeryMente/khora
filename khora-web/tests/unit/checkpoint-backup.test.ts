@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { cifrarStream, descifrarStream, descifrarBytes } from "../../lib/server/cripto";
 import { putEncryptedObjectStream } from "../../lib/server/object-storage";
+import { verifyCheckpointBackupReadback } from "../../lib/server/checkpoint-backup";
 
 async function collect(source: AsyncIterable<Uint8Array>): Promise<Buffer> {
   const parts: Buffer[] = [];
@@ -43,7 +45,87 @@ test("KHC2 stream encrypt/decrypt round-trips without changing plaintext", async
   }
 });
 
+
+test("checkpoint archive readback verifies KHC2, gzip, manifest, rows and plaintext SHA-256", async () => {
+  const previous = process.env.X_KHORA_KEY;
+  process.env.X_KHORA_KEY = "synthetic-checkpoint-backup-key";
+  try {
+    const first = "00000000-0000-4000-8000-000000000001";
+    const last = "00000000-0000-4000-8000-000000000002";
+    const oldest = "2026-10-17T18:38:45.451Z";
+    const newest = "2026-11-13T23:25:51.849Z";
+    const row = (revision_id: string, texto: string) => ({
+      revision_id,
+      session_id: "session-test",
+      usuario: "test@example.invalid",
+      client_at: oldest,
+      texto,
+      sha256: null,
+      snapshot: null,
+      creado_en: oldest,
+    });
+    const records = [
+      {
+        type: "manifest",
+        format: "khora-dictado-checkpoint-jsonl-v1",
+        source_table: "public.dictado_checkpoint",
+        exported_at: "2026-11-29T12:00:00.000Z",
+        row_count: "2",
+        min_revision_id: first,
+        max_revision_id: last,
+        oldest,
+        newest,
+        columns: ["revision_id", "session_id", "usuario", "client_at", "texto", "sha256", "snapshot", "creado_en"],
+      },
+      { type: "checkpoint", data: row(first, "primera fila") },
+      { type: "checkpoint", data: row(last, "segunda fila") },
+      { type: "end", exported_rows: 2 },
+    ];
+    const plaintext = Buffer.from(records.map((record) => JSON.stringify(record) + "\n").join(""));
+    const compressed = gzipSync(plaintext);
+    async function* compressedSource() { yield compressed; }
+    const encrypted = await collect(cifrarStream(compressedSource()));
+    async function* encryptedSource() { yield encrypted; }
+
+    const expected = {
+      rows: "2",
+      minRevisionId: first,
+      maxRevisionId: last,
+      oldest,
+      newest,
+    };
+    const stats = {
+      rows: 2,
+      bytes: plaintext.length,
+      plaintextSha256: createHash("sha256").update(plaintext).digest("hex"),
+    };
+
+    await verifyCheckpointBackupReadback(encryptedSource(), expected, stats);
+
+    const damaged = Buffer.from(encrypted);
+    damaged[damaged.length - 1] ^= 1;
+    async function* damagedSource() { yield damaged; }
+    await assert.rejects(() =>
+      verifyCheckpointBackupReadback(damagedSource(), expected, stats),
+    );
+
+    async function* validAgain() { yield encrypted; }
+    await assert.rejects(
+      () => verifyCheckpointBackupReadback(
+        validAgain(),
+        expected,
+        { ...stats, plaintextSha256: "0".repeat(64) },
+      ),
+      /checkpoint_backup_readback_plaintext_sha256_mismatch/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.X_KHORA_KEY;
+    else process.env.X_KHORA_KEY = previous;
+  }
+});
 test("B2 checkpoint archive uses multipart upload and physical SHA-256 read-back", async () => {
+  const previousKey = process.env.X_KHORA_KEY;
+  process.env.X_KHORA_KEY = "synthetic-checkpoint-backup-key";
   const names = [
     "KHORA_B2_MASTER_APPLICATION_KEY_ID",
     "KHORA_B2_MASTER_APPLICATION_KEY",
@@ -58,6 +140,8 @@ test("B2 checkpoint archive uses multipart upload and physical SHA-256 read-back
   const uploadedSha1: string[] = [];
   let finishedKey = "";
   let finishCalled = false;
+  let logicalReadbackBytes = 0;
+  const logicalReadbackHash = createHash('sha256');
 
   try {
     process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID = "master-id";
@@ -157,12 +241,23 @@ test("B2 checkpoint archive uses multipart upload and physical SHA-256 read-back
     const stored = await putEncryptedObjectStream(
       "backups/dictado_checkpoint/checkpoints_backup_historico-test.jsonl.gz.khc",
       input(),
-      { partSize: 5 * 1024 * 1024 },
+      {
+        partSize: 5 * 1024 * 1024,
+        verifyReadback: async (readback) => {
+          for await (const chunk of readback) {
+            logicalReadbackHash.update(Buffer.from(chunk));
+            logicalReadbackBytes += chunk.byteLength;
+          }
+        },
+      },
     );
 
     assert.equal(finishCalled, true);
     assert.equal(uploaded.size, 2);
     assert.equal(stored.readbackVerified, true);
+    assert.equal(stored.logicalReadbackVerified, true);
+    assert.equal(logicalReadbackBytes, stored.bytes);
+    assert.equal(logicalReadbackHash.digest('hex'), stored.sha256);
     assert.equal(stored.bytes, [...uploaded.values()].reduce((total, part) => total + part.length, 0));
     assert.equal(stored.sha256, createHash("sha256").update(Buffer.concat([...uploaded.entries()].sort((a, b) => a[0] - b[0]).map((entry) => entry[1]))).digest("hex"));
     assert.equal(stored.pathname, finishedKey.slice("khora/".length));
@@ -172,5 +267,7 @@ test("B2 checkpoint archive uses multipart upload and physical SHA-256 read-back
       if (before[key] === undefined) delete process.env[key];
       else process.env[key] = before[key];
     }
+    if (previousKey === undefined) delete process.env.X_KHORA_KEY;
+    else process.env.X_KHORA_KEY = previousKey;
   }
 });

@@ -244,8 +244,15 @@ export async function listB2Objects() {
 export async function putEncryptedObjectStream(
   pathname: string,
   source: AsyncIterable<Uint8Array>,
-  options: { contentType?: string; partSize?: number } = {},
+  options: {
+    contentType?: string;
+    partSize?: number;
+    verifyReadback: (source: AsyncIterable<Uint8Array>) => Promise<void>;
+  },
 ) {
+  if (typeof options.verifyReadback !== 'function') {
+    throw new Error('storage_b2_logical_readback_verifier_required');
+  }
   const MIN_PART = 5 * 1024 * 1024;
   const DEFAULT_PART = 100 * 1024 * 1024;
   const MAX_PART = 5 * 1024 * 1024 * 1024;
@@ -394,19 +401,34 @@ export async function putEncryptedObjectStream(
     });
     if (!response.ok || !response.body) throw new Error('storage_b2_readback_failed');
 
-    const reader = response.body.getReader();
     const readbackHash = createHash('sha256');
     let readbackBytes = 0;
-    try {
-      while (true) {
-        const next = await reader.read();
-        if (next.done) break;
-        const chunk = Buffer.from(next.value);
-        readbackHash.update(chunk);
-        readbackBytes += chunk.length;
+    async function* readbackChunks(): AsyncGenerator<Buffer> {
+      const reader = response.body!.getReader();
+      let completed = false;
+      try {
+        while (true) {
+          const next = await reader.read();
+          if (next.done) {
+            completed = true;
+            return;
+          }
+          const chunk = Buffer.from(next.value);
+          readbackHash.update(chunk);
+          readbackBytes += chunk.length;
+          yield chunk;
+        }
+      } finally {
+        if (!completed) await reader.cancel().catch(() => undefined);
+        reader.releaseLock();
       }
+    }
+
+    const logicalReadback = readbackChunks();
+    try {
+      await options.verifyReadback(logicalReadback);
     } finally {
-      reader.releaseLock();
+      await logicalReadback.return(undefined);
     }
 
     const readbackSha256 = readbackHash.digest('hex');
@@ -422,6 +444,7 @@ export async function putEncryptedObjectStream(
       partCount,
       fileId,
       readbackVerified: true as const,
+      logicalReadbackVerified: true as const,
     };
   } catch (error) {
     if (!finished) {

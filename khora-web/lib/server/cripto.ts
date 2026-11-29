@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "crypto"
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync, type DecipherGCM } from "crypto"
 
 const MARCA_TEXTO = "khc1."
 const MARCA_BIN = Buffer.from("KHC1")
@@ -72,33 +72,35 @@ export async function* cifrarStream(datos: AsyncIterable<Uint8Array>): AsyncGene
 
 /** Streaming KHC2 decoder for future restore tooling; it buffers only the final GCM tag. */
 export async function* descifrarStream(datos: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
-  const iterator = datos[Symbol.asyncIterator]()
-  let prefix = Buffer.alloc(0)
-  while (prefix.length < 16) {
-    const next = await iterator.next()
-    if (next.done) throw new Error("khc2_stream_truncated_header")
-    prefix = Buffer.concat([prefix, Buffer.from(next.value)])
-  }
-  if (!prefix.subarray(0, 4).equals(MARCA_STREAM)) throw new Error("khc2_stream_invalid_header")
-  const decipher = createDecipheriv("aes-256-gcm", llave(), prefix.subarray(4, 16))
-  let pending = prefix.subarray(16)
-  while (true) {
-    const next = await iterator.next()
-    if (next.done) break
-    const chunk = Buffer.from(next.value)
-    if (!chunk.length) continue
-    const combined = pending.length ? Buffer.concat([pending, chunk]) : chunk
-    if (combined.length <= 16) {
-      pending = combined
-      continue
+  let pending = Buffer.alloc(0);
+  let decipher: DecipherGCM | null = null;
+
+  for await (const raw of datos) {
+    const chunk = Buffer.from(raw);
+    if (!chunk.length) continue;
+    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+
+    if (!decipher) {
+      if (pending.length < 16) continue;
+      if (!pending.subarray(0, 4).equals(MARCA_STREAM)) {
+        throw new Error("khc2_stream_invalid_header");
+      }
+      decipher = createDecipheriv("aes-256-gcm", llave(), pending.subarray(4, 16));
+      pending = pending.subarray(16);
     }
-    const ciphertext = combined.subarray(0, combined.length - 16)
-    pending = combined.subarray(combined.length - 16)
-    const clear = decipher.update(ciphertext)
-    if (clear.length) yield clear
+
+    // Keep the final 16 bytes until the end; they are the GCM authentication tag.
+    if (pending.length > 16) {
+      const ciphertext = pending.subarray(0, pending.length - 16);
+      pending = pending.subarray(pending.length - 16);
+      const clear = decipher.update(ciphertext);
+      if (clear.length) yield clear;
+    }
   }
-  if (pending.length !== 16) throw new Error("khc2_stream_truncated_tag")
-  decipher.setAuthTag(pending)
-  const final = decipher.final()
-  if (final.length) yield final
+
+  if (!decipher) throw new Error("khc2_stream_truncated_header");
+  if (pending.length !== 16) throw new Error("khc2_stream_truncated_tag");
+  decipher.setAuthTag(pending);
+  const final = decipher.final();
+  if (final.length) yield final;
 }

@@ -1,5 +1,6 @@
 import { auth } from "@/auth";
 import { cifrarStream } from "@/lib/server/cripto";
+import { verifyCheckpointBackupReadback } from "@/lib/server/checkpoint-backup";
 import { getDb } from "@/lib/server/neon";
 import { putEncryptedObjectStream } from "@/lib/server/object-storage";
 import { createHash, randomUUID } from "node:crypto";
@@ -112,7 +113,7 @@ async function* exportCheckpointJsonl(
 
   let lastRevision: string | null = null;
   while (true) {
-    const result = lastRevision
+    const result: { rows: Record<string, unknown>[] } = lastRevision
       ? await client.query(
           `SELECT revision_id::text AS revision_id, session_id, usuario, client_at, texto, sha256, snapshot, creado_en::text AS creado_en
            FROM public.dictado_checkpoint
@@ -130,7 +131,7 @@ async function* exportCheckpointJsonl(
         );
 
     if (!result.rows.length) break;
-    for (const row of result.rows) {
+    for (const row of result.rows as Record<string, unknown>[]) {
       const record = line({ type: "checkpoint", data: row });
       digest.update(record);
       stats.bytes += record.length;
@@ -171,7 +172,7 @@ export async function GET() {
 <body style="font:16px system-ui;max-width:760px;margin:48px auto;padding:0 20px;color:#172033">
 <h1>Respaldo histórico de Custodia</h1>
 <p>Conjunto autorizado: <strong>${EXPECTED.rows} filas</strong> en <code>public.dictado_checkpoint</code>.</p>
-<p>Se exportarán todas las columnas en JSONL, se comprimirán y cifrarán con KHC2/AES-256-GCM, se cargarán como un único objeto multipart en B2 y se descargarán nuevamente para cotejar longitud y SHA-256.</p>
+<p>Se exportarán todas las columnas en JSONL, se comprimirán y cifrarán con KHC2/AES-256-GCM y se cargarán como un objeto multipart en B2. El read-back cotejará longitud y SHA-256 cifrados, autenticará KHC2/GCM, descomprimirá gzip y validará manifiesto, secuencia de filas, conteo exacto y SHA-256 del JSONL original.</p>
 <p><strong>Solo después del read-back íntegro</strong> se ejecutará <code>TRUNCATE TABLE public.dictado_checkpoint</code>. Si cambia la huella del conjunto, falla la carga o difiere el read-back, el proceso abortará y conservará las filas originales.</p>
 <form method="post">
 <input type="hidden" name="expectedRows" value="${EXPECTED.rows}">
@@ -229,13 +230,28 @@ export async function POST(req: NextRequest) {
     backup = await putEncryptedObjectStream(
       BACKUP_PATH,
       encrypted,
-      { contentType: "application/octet-stream" },
+      {
+        contentType: "application/octet-stream",
+        verifyReadback: (readback) =>
+          verifyCheckpointBackupReadback(
+            readback,
+            {
+              rows: baseline.row_count,
+              minRevisionId: baseline.min_revision_id || "",
+              maxRevisionId: baseline.max_revision_id || "",
+              oldest: iso(baseline.oldest) || "",
+              newest: iso(baseline.newest) || "",
+            },
+            exportStats,
+          ),
+      },
     );
 
     if (
       exportStats.rows !== Number(EXPECTED.rows) ||
       !exportStats.plaintextSha256 ||
       backup.readbackVerified !== true ||
+      backup.logicalReadbackVerified !== true ||
       backup.bytes <= 0 ||
       !/^[a-f0-9]{64}$/i.test(backup.sha256)
     ) throw new Error("checkpoint_backup_readback_gate_failed");
@@ -310,6 +326,7 @@ export async function POST(req: NextRequest) {
       backup_b2_key: backup.pathname,
       backup_part_count: backup.partCount,
       backup_readback_verified: backup.readbackVerified,
+      backup_logical_readback_verified: backup.logicalReadbackVerified,
       truncate_committed: true,
       rows_after_truncate_in_transaction: "0",
       rows_current: rowsCurrent,
@@ -346,6 +363,7 @@ export async function POST(req: NextRequest) {
         bytes: backup?.bytes ?? null,
         sha256: backup?.sha256 ?? null,
         readback_verified: backup?.readbackVerified ?? false,
+        logical_readback_verified: backup?.logicalReadbackVerified ?? false,
       },
       exported_rows_before_failure: exportStats.rows,
     }, status);
