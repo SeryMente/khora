@@ -1,9 +1,16 @@
 // @l0 L0-002-R · @req CORA-02/REQ-1
 import { builtinModules } from "module";
 
-process.env.PLAYWRIGHT_TEST_RUN ??= "1";
-process.env.AUTH_SECRET ??= "test-secret-12345678901234567890123456789012";
-process.env.X_KHORA_KEY ??= "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef";
+function setUnitTestDefault(name: string, fallback: string): void {
+  const current = process.env[name];
+  // Vercel CLI writes this sentinel for Secret values it cannot retrieve.
+  // It is not a credential and must never shadow the isolated unit-test fixtures.
+  if (!current || current === "[SENSITIVE]") process.env[name] = fallback;
+}
+
+setUnitTestDefault("PLAYWRIGHT_TEST_RUN", "1");
+setUnitTestDefault("AUTH_SECRET", "test-secret-12345678901234567890123456789012");
+setUnitTestDefault("X_KHORA_KEY", "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef");
 
 // Mock next-auth before anyone imports it
 const mockNextAuth = function () {
