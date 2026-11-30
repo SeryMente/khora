@@ -18,9 +18,10 @@ const input = {
   expectedVersion: 0,
 };
 
-test("BOC payload validation is bounded and rejects secret-like fields and oversized context", () => {
+test("BOC is not capped by the IPZ limit and still rejects secret-like fields", () => {
   assert.equal(parseOcpContextInput(input).frontId, "chat");
-  assert.throws(() => parseOcpContextInput({ ...input, boc: { prompt: "x".repeat(1501) } }), /BOC_TOO_LARGE/);
+  assert.doesNotThrow(() => parseOcpContextInput({ ...input, boc: { working_notes: "x".repeat(6000) } }));
+  assert.throws(() => parseOcpContextInput({ ...input, ipz: "x".repeat(1501) }), /IPZ_INVALID/);
   assert.throws(() => parseOcpContextInput({ ...input, boc: { api_key: "secret-value" } }), /BOC_FORBIDDEN_FIELD/);
   assert.throws(() => parseOcpContextInput({ ...input, sourceHashes: ["not-a-sha"] }), /SOURCE_HASH_INVALID/);
   assert.throws(() => parseOcpContextInput({ ...input, projectId: "../private" }), /PROJECT_ID_INVALID/);
@@ -92,12 +93,6 @@ test("context read is scoped by owner, front and project", async () => {
 });
 
 
-test("JSONB's stored representation, not only compact input JSON, is capped at 1500 characters", () => {
-  const dense = Object.fromEntries(Array.from({ length: 140 }, (_, index) => ["k" + index, "v"]));
-  assert.ok(JSON.stringify(dense).length <= 1500);
-  assert.throws(() => parseOcpContextInput({ ...input, boc: dense }), /BOC_TOO_LARGE/);
-});
-
 test("BOC read-back comparison is independent of JSON object key ordering", async () => {
   const db: OcpContextQueryable = {
     async query(sql, values = []) {
@@ -125,10 +120,7 @@ test("BOC read-back comparison is independent of JSON object key ordering", asyn
 });
 
 
-test("BOC JSONB size scanner handles escaped quotes, backslashes and delimiters inside strings", () => {
-  const payload = {
-    objective: 'quoted "value", with colon: and slash \\\\ tail',
-    phase: "1A",
-  };
-  assert.doesNotThrow(() => parseOcpContextInput({ ...input, boc: payload }));
+test("IPZ uses a 1500-character limit and BOC supports Unicode and larger content", () => {
+  assert.doesNotThrow(() => parseOcpContextInput({ ...input, ipz: "🙂".repeat(1500), boc: { objective: "x".repeat(9000) } }));
+  assert.throws(() => parseOcpContextInput({ ...input, ipz: "🙂".repeat(1501) }), /IPZ_INVALID/);
 });
