@@ -22,7 +22,7 @@ interface ManualToken {
 
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
 const SUPPORTED_SCOPES = ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "custodia:audio:read"] as const;
-const DEFAULT_SCOPES = ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "custodia:audio:read"] as const;
+const DEFAULT_SCOPES = ["volcados:read", "norm:turn", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "custodia:audio:read"] as const;
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString("es-MX") : "Nunca";
