@@ -55,3 +55,7 @@ jobs:
       - run: npm run ui-review:check
       - run: npm run ui:contract
       - run: npm run test:unit
+      - name: Install Playwright Chromium for mocked local E2E
+        run: npx playwright install --with-deps chromium
+      - name: Build app and run OCP Chat E2E with mocked upstreams
+        run: npx playwright test e2e/ocp-chat-persistence.spec.ts --project=chromium
