@@ -127,12 +127,12 @@ test('B2 multipart refreshes expired auth and retries transient part failures th
    if(url.startsWith('https://download.multipart.test.b2/file/'))return new Response(new Uint8Array(payload),{status:200});
    throw new Error('unexpected fetch '+url);
   }) as typeof fetch;
-  assert.equal(B2_MULTIPART_PART_SIZE,16*1024*1024);
   const result=await putEncryptedObjectStream(
    'backups/unit-test.khc',
    (async function*(){yield payload;})(),
    {partSize:5*1024*1024,verifyReadback:async source=>{for await(const _ of source){}}}
   );
+  assert.equal(B2_MULTIPART_PART_SIZE,16*1024*1024);
   assert.equal(result.readbackVerified,true);assert.equal(result.logicalReadbackVerified,true);
   assert.equal(result.partCount,2);assert.equal(result.bytes,payload.length);
   assert.equal(uploadCalls,5);assert.equal(partUrlCalls,5);
