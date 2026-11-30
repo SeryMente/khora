@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 async function getUserEmail() {
   const session = await auth();
   const userEmail = session?.user?.email;
-  return typeof userEmail === "string" && userEmail.trim() ? userEmail : null;
+  return typeof userEmail === "string" && userEmail.trim() ? userEmail.trim() : null;
 }
 
 function sameOrigin(req: NextRequest) {
@@ -32,7 +32,7 @@ function noStore() {
 async function handleGET() {
   const userEmail = await getUserEmail();
   if (!userEmail) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
+    return NextResponse.json({ error: "No autorizado" }, { status: 403, headers: noStore() });
   }
 
   const tokens = await listManualMcpTokens(userEmail);
@@ -53,7 +53,7 @@ async function handlePOST(req: NextRequest) {
 
   const userEmail = await getUserEmail();
   if (!userEmail) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
+    return NextResponse.json({ error: "No autorizado" }, { status: 403, headers: noStore() });
   }
 
   let body: { scopes?: unknown; expires_in_days?: unknown; etiqueta?: unknown };
@@ -99,7 +99,7 @@ async function handleDELETE(req: NextRequest) {
 
   const userEmail = await getUserEmail();
   if (!userEmail) {
-    return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
+    return NextResponse.json({ error: "No autorizado" }, { status: 403, headers: noStore() });
   }
 
   let body: { id?: unknown };

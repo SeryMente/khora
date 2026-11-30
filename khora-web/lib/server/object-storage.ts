@@ -170,15 +170,17 @@ export function describeStoredObject(value:string) {
 export function isLegacyBlobTemporarilyUnavailable(error:unknown) {
   return error instanceof Error && error.message === 'storage_legacy_temporarily_unavailable';
 }
-export async function fetchStoredObject(value:string,_init?:RequestInit):Promise<Response> {
+export async function fetchStoredObject(value:string,init?:RequestInit):Promise<Response> {
   const c=storageLocation(),key=parseB2ObjectUrl(value,c);
+  const timeoutSignal=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal=init?.signal ? AbortSignal.any([init.signal,timeoutSignal]) : timeoutSignal;
   if(key!==null) {
     const auth=await authorize();
-    return fetch(fileDownloadUrl(auth,c.bucket,key),{headers:{Authorization:auth.authorizationToken},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+    return fetch(fileDownloadUrl(auth,c.bucket,key),{headers:{Authorization:auth.authorizationToken},cache:'no-store',redirect:'error',signal});
   }
   if(!legacyBlobUrl(value)) throw new Error('storage_reference_not_allowed');
   if(!legacyBlobReadsEnabled()) throw new Error('storage_legacy_temporarily_unavailable');
-  const response=await fetch(value,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+  const response=await fetch(value,{cache:'no-store',redirect:'error',signal});
   if(response.status===403) throw new Error('storage_legacy_temporarily_unavailable');
   return response;
 }

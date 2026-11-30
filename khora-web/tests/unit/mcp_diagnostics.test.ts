@@ -144,21 +144,32 @@ test("HTTP success bodies are not consumed or transformed; unknown exceptions ar
 
 function contentFixture(query: (sql: string) => Promise<any>) {
   const exports: any = {}, source = fs.readFileSync(path.join(root, "lib/server/mcp-tools.ts"), "utf8");
-  const modules: Record<string, any> = { "./mcp-diagnostics": diagnostics, "./mcp-db": { getMcpReadOnlyDb: () => ({ query }) }, "./cripto": { descifrarTexto: () => { throw new Error("synthetic-secret"); } } };
+  const columns = ["id", "folio", "titulo", "texto", "sha256", "chars", "origen", "usuario", "recibido_en", "estado", "audio_url", "audio_bytes", "duracion_seg", "fuente", "version_aprobada", "sha256_aprobado", "aprobado_en", "aprobador", "session_id"];
+  const guardedQuery = async (sql: string, params?: any[]) => {
+    if (sql.includes("custodia_readonly_role_guard")) return { rows: [{ is_superuser: false, bypasses_rls: false, has_unsafe_role_attributes: false, member_of_lector: true, lector_role_safe: true, has_required_select: true, has_no_extra_select: true, has_no_dml: true }] };
+    if (sql.includes("information_schema.columns")) return { rows: columns.map(column_name => ({ column_name })) };
+    return query(sql);
+  };
+  const modules: Record<string, any> = {
+    "./mcp-diagnostics": diagnostics,
+    "./mcp-db": { getMcpReadOnlyDb: () => ({ query: guardedQuery }) },
+    "./mcp-custodia": { assertCustodiaReadOnlyRole: async () => undefined },
+    "./cripto": { descifrarTexto: () => { throw new Error("synthetic-secret"); } }
+  };
   const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
   vm.runInNewContext(code, { exports, require: (name: string) => { assert.ok(Object.hasOwn(modules, name), name); return modules[name]; } }); return exports;
 }
 test("unreadable search rows report partial coverage, never a complete empty search", async () => {
   const tools = contentFixture(async sql => sql.includes("information_schema") ? { rows: [] } : { rows: [{ id: "synthetic-id", texto: "synthetic-ciphertext" }] });
-  const result = await tools.toolKhoraBuscarVolcados({ busqueda: "test" }); assert.equal(result.total_coincidencias, 0); assert.equal(result.completo, false); assert.equal(result.cobertura.ilegibles, 1); assert.equal(result.cobertura.examinados, 1); assert.equal(result.diagnosticos[0].code, "MCP_DECRYPTION_FAILED");
+  const result = await tools.toolKhoraBuscarVolcados("operator@example.test", { busqueda: "test" }); assert.equal(result.total_coincidencias, 0); assert.equal(result.completo, false); assert.equal(result.cobertura.ilegibles, 1); assert.equal(result.cobertura.examinados, 1); assert.equal(result.diagnosticos[0].code, "MCP_DECRYPTION_FAILED");
 });
 test("failed versions/audit queries are partial, distinguishable from confirmed empty lists", async () => {
   const tools = contentFixture(async sql => { if (sql.includes("FROM volcado WHERE")) return { rowCount: 1, rows: [{ id: "synthetic-id" }] }; throw { code: "42501", message: "synthetic-secret SQL" }; });
-  const result = await tools.toolKhoraVersionesVolcado({ volcado_id: "synthetic-id" }); assert.equal(result.completo, false); assert.equal(result.secciones_fallidas.join(","), "versiones,auditoria"); assert.equal(result.diagnosticos.length, 2); assert.ok(!JSON.stringify(result).includes("synthetic-secret"));
+  const result = await tools.toolKhoraVersionesVolcado("operator@example.test", { volcado_id: "synthetic-id" }); assert.equal(result.completo, false); assert.equal(result.secciones_fallidas.join(","), "versiones,auditoria"); assert.equal(result.diagnosticos.length, 2); assert.ok(!JSON.stringify(result).includes("synthetic-secret"));
 });
 test("historical decryption failure is flagged and cannot be represented as a successful verbatim read", async () => {
   const tools = contentFixture(async sql => sql.includes("information_schema") ? { rows: [] } : sql.includes("FROM volcado_version") ? { rowCount: 1, rows: [{ version: 1, texto: "synthetic-ciphertext" }] } : { rowCount: 1, rows: [{ id: "synthetic-id" }] });
-  const result = await tools.toolKhoraLeerVolcado({ id: "synthetic-id", version: 1 }); assert.equal(result.error_descifrado, true); assert.equal(result.diagnosticos[0].code, "MCP_DECRYPTION_FAILED"); const normalized = normalizeToolResult({ content: [{ type: "text", text: JSON.stringify(result) }] }, context); assert.equal(normalized.isError, true);
+  const result = await tools.toolKhoraLeerVolcado("operator@example.test", { id: "synthetic-id", version: 1 }); assert.equal(result.error_descifrado, true); assert.equal(result.diagnosticos[0].code, "MCP_DECRYPTION_FAILED"); const normalized = normalizeToolResult({ content: [{ type: "text", text: JSON.stringify(result) }] }, context); assert.equal(normalized.isError, true);
 });
 
 test("fixed HTTP input errors have actionable safe diagnoses; hostile details remain redacted", async () => {

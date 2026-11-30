@@ -3,6 +3,13 @@ import { z } from "zod";
 // Preserve the existing per-tool OAuth metadata. Effective dependencies are
 // documented separately: substantive tools also need a norm:turn cycle.
 export const MCP_TOOL_SCOPES = {
+  khora_custodia_catalogo: ["custodia:metadata:read"],
+  khora_custodia_archivos: ["custodia:metadata:read"],
+  khora_custodia_revisiones: ["custodia:metadata:read"],
+  khora_custodia_leer_recuperacion: ["custodia:content:read"],
+  khora_custodia_leer_archivo: ["custodia:content:read"],
+  khora_custodia_leer_audio: ["custodia:content:read"],
+  khora_custodia_verificar_integridad: ["custodia:integrity:verify"],
   khora_listar_audios: ["volcados:read"],
   khora_leer_audio: ["volcados:read"],
   khora_resumen: ["volcados:read"],
