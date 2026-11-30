@@ -64,6 +64,33 @@ function baselineMatches(row: Baseline) {
   );
 }
 
+const DB_HEARTBEAT_INTERVAL_MS = 30_000;
+
+function startTransactionHeartbeat(client: { query: (sql: string) => Promise<unknown> }) {
+  let active = true;
+  let pending: Promise<void> | null = null;
+  let failure: unknown = null;
+  const timer = setInterval(() => {
+    if (!active || pending || failure) return;
+    pending = client.query("SELECT 1")
+      .then(() => undefined)
+      .catch((error) => { failure = error; })
+      .finally(() => { pending = null; });
+  }, DB_HEARTBEAT_INTERVAL_MS);
+  timer.unref?.();
+
+  return async () => {
+    active = false;
+    clearInterval(timer);
+    if (pending) await pending;
+    if (failure) {
+      const error = new Error("checkpoint_backup_db_heartbeat_failed") as Error & { cause?: unknown };
+      error.cause = failure;
+      throw error;
+    }
+  };
+}
+
 
 async function* gzipStream(source: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
   const input = Readable.from(source);
@@ -203,6 +230,7 @@ export async function POST(req: NextRequest) {
   let transactionOpen = false;
   let truncateCommitAttempted = false;
   let truncateCommitted = false;
+  let stopHeartbeat: (() => Promise<void>) | null = null;
   let backup: Awaited<ReturnType<typeof putEncryptedObjectStream>> | null = null;
   let exportStats = { rows: 0, bytes: 0, plaintextSha256: null as string | null };
 
@@ -210,6 +238,10 @@ export async function POST(req: NextRequest) {
     await client.query("BEGIN");
     transactionOpen = true;
     await client.query("SET LOCAL lock_timeout = '30000ms'");
+    // Neon currently configures a 5-minute idle-in-transaction timeout on Production.
+    // Keep a bounded idle budget and heartbeat the same transaction during B2 network I/O.
+    await client.query("SET LOCAL idle_in_transaction_session_timeout = '240000ms'");
+    stopHeartbeat = startTransactionHeartbeat(client);
     const runLock = await client.query("SELECT pg_try_advisory_xact_lock(734561232345678901::bigint) AS acquired");
     if (runLock.rows[0]?.acquired !== true) throw new Error("checkpoint_backup_already_running");
     // SHARE blocks new INSERT/UPDATE/DELETE while preserving ordinary SELECT access.
@@ -269,6 +301,10 @@ export async function POST(req: NextRequest) {
       throw new Error("checkpoint_truncate_postcondition_failed");
     }
     truncateCommitAttempted = true;
+    if (stopHeartbeat) {
+      await stopHeartbeat();
+      stopHeartbeat = null;
+    }
     await client.query("COMMIT");
     truncateCommitted = true;
     transactionOpen = false;
@@ -336,8 +372,19 @@ export async function POST(req: NextRequest) {
     };
     return reply(result, rowsCurrent === "0" && writeProbe ? 200 : 207);
   } catch (error) {
+    if (stopHeartbeat) {
+      await stopHeartbeat().catch(() => undefined);
+      stopHeartbeat = null;
+    }
     if (transactionOpen) await client.query("ROLLBACK").catch(() => undefined);
-    const code = (error as Error & { code?: string }).code || null;
+    const diagnostic = error as Error & {
+      code?: string;
+      status?: number;
+      providerCode?: string;
+      attempts?: number;
+      partNumber?: number;
+    };
+    const code = diagnostic.code || null;
     const message = error instanceof Error ? error.message : "checkpoint_backup_failed";
     let actualRows: string | null = null;
     try {
@@ -354,6 +401,12 @@ export async function POST(req: NextRequest) {
       ok: false,
       error: message,
       sqlstate: code,
+      b2_upload: {
+        http_status: diagnostic.status ?? null,
+        provider_code: diagnostic.providerCode ?? null,
+        attempts: diagnostic.attempts ?? null,
+        part_number: diagnostic.partNumber ?? null,
+      },
       truncate_committed: knownCommitted ? true : truncateCommitAttempted ? "unknown" : false,
       truncate_outcome: knownCommitted ? "committed" : knownPreserved ? "rolled_back_preserved" : "unknown",
       original_rows_preserved: knownPreserved,
@@ -368,6 +421,7 @@ export async function POST(req: NextRequest) {
       exported_rows_before_failure: exportStats.rows,
     }, status);
   } finally {
+    if (stopHeartbeat) await stopHeartbeat().catch(() => undefined);
     client.release();
   }
 }
