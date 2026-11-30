@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PUT, GET } from "../../app/api/ocp/context/route";
-import { resetDbForTesting, setDbForTesting } from "../lib/server/neon";
+import { resetDbForTesting, setDbForTesting } from "../../lib/server/neon";
 
 const input = {
   frontId: "chat",
