@@ -26,10 +26,14 @@ def test_chat_runtime_uses_groq_and_disables_local_heavy_features(monkeypatch):
     assert os.environ.get("RAG_RERANKING_ENGINE") is None
     for name in (
         "ENABLE_WEB_SEARCH", "ENABLE_CODE_EXECUTION", "ENABLE_CODE_INTERPRETER",
-        "ENABLE_PLUGINS", "ENABLE_FUNCTIONS", "ENABLE_TOOLS", "ENABLE_TOOL_SERVERS",
-        "ENABLE_MEMORIES", "ENABLE_WEBSOCKET_SUPPORT",
+        "ENABLE_TOOLS", "ENABLE_MEMORIES", "ENABLE_WEBSOCKET_SUPPORT",
     ):
         assert os.environ.get(name) == "false", name
+    assert os.environ.get("ENABLE_PLUGINS") == "true"
+    assert os.environ.get("ENABLE_FUNCTIONS") == "true"
+    assert os.environ.get("ENABLE_TOOL_SERVERS") == "true"
+    assert os.environ.get("ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS") == "false"
+    assert os.environ.get("USER_PERMISSIONS_FEATURES_DIRECT_TOOL_SERVERS") == "false"
     assert os.environ.get("OFFLINE_MODE") == "true"
 
 
