@@ -57,11 +57,11 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415, headers: NO_STORE });
     }
     const contentLength = Number(request.headers.get("content-length") || 0);
-    if (Number.isFinite(contentLength) && contentLength > 8192) {
+    if (Number.isFinite(contentLength) && contentLength > 1048576) {
       return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: NO_STORE });
     }
     const raw = await request.text();
-    if (new TextEncoder().encode(raw).byteLength > 8192) {
+    if (new TextEncoder().encode(raw).byteLength > 1048576) {
       return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: NO_STORE });
     }
     let body: unknown;
