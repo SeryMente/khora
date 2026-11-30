@@ -65,12 +65,17 @@ const rawCanonicalUrl =
   };
 }
 
+export function isConfiguredMcpOwner(subject: string, config = getMcpConfig()): boolean {
+  return !!config && typeof subject === "string" && !!subject.trim() &&
+    subject.trim().toLowerCase() === config.allowedEmail.trim().toLowerCase();
+}
+
 export function getProtectedResourceMetadata(config = getMcpConfig()) {
   if (!config) return null;
   return {
     resource: config.canonicalUrl,
     authorization_servers: [config.issuer],
-    scopes_supported: ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"],
+    scopes_supported: ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "custodia:audio:read"],
   };
 }
 
