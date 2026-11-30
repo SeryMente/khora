@@ -145,17 +145,25 @@ app.add_middleware(
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
-    # Exclude OPTIONS (CORS preflight) and healthcheck endpoints
-    if request.method == "OPTIONS" or request.url.path in ["/health", "/health/live", "/api/v1/salud", "/api/v1/salud/grafo"]:
+    path = request.url.path
+    if path == "/health/live":
         return await call_next(request)
 
-    x_khora_key = request.headers.get("X-Khora-Key")
-    expected_key = os.getenv("KHORA_API_KEY")
+    chat_only = os.getenv("KHORA_CHAT_ONLY") == "1"
+    if chat_only:
+        if path != "/khora-chat" and not path.startswith("/khora-chat/"):
+            from fastapi.responses import JSONResponse
+            return JSONResponse(status_code=404, content={"detail": "not found"})
+        expected_key = os.getenv("KHORA_CHAT_API_KEY")
+    else:
+        if request.method == "OPTIONS" or path in ["/health", "/api/v1/salud", "/api/v1/salud/grafo"]:
+            return await call_next(request)
+        expected_key = os.getenv("KHORA_API_KEY")
 
+    x_khora_key = request.headers.get("X-Khora-Key")
     if not expected_key or x_khora_key != expected_key:
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=401, content={"detail": "unauthorized"})
-
     return await call_next(request)
 
 

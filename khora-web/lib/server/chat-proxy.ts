@@ -3,7 +3,7 @@ import { openWebUIPath } from "../chat-routes";
 
 const MAX_BODY = 1024 * 1024;
 const MAX_DURATION_MS = 270_000;
-const RENDER_ORIGIN = "https://khora-zy70.onrender.com";
+const RENDER_ORIGIN = "https://khora-chat-ocp20.onrender.com";
 const PROTOCOL = "khora-openwebui-proxy-v2";
 
 export type ChatProxyConfig = {

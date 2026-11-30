@@ -17,14 +17,14 @@ GROQ_API_BASE = "https://api.groq.com/openai/v1"
 
 
 def _configure_environment():
-    api_key = os.getenv("KHORA_API_KEY", "")
+    api_key = os.getenv("KHORA_CHAT_API_KEY", "")
     webui_secret = os.getenv("KHORA_CHAT_WEBUI_SECRET", "")
     web_origin = os.getenv("KHORA_WEB_ORIGIN", "")
     database_url = os.getenv("KHORA_CHAT_WEBUI_DATABASE_URL", "")
     groq_key = os.getenv("GROQ_API_KEY", "")
 
     if len(api_key) < 32 or len(webui_secret) < 32:
-        raise RuntimeError("Chat requires explicit private keys (minimum 32 characters).")
+        raise RuntimeError("KHORA_CHAT_API_KEY and KHORA_CHAT_WEBUI_SECRET require at least 32 characters.")
     if not web_origin.startswith("https://"):
         raise RuntimeError("KHORA_WEB_ORIGIN must be an HTTPS origin.")
     if not groq_key:
@@ -76,10 +76,6 @@ def _configure_environment():
         "ENABLE_MEMORIES": "false",
         "ENABLE_IMAGE_GENERATION": "false",
         "ENABLE_WEBSOCKET_SUPPORT": "false",
-        "RAG_EMBEDDING_ENGINE": "openai",
-        "RAG_EMBEDDING_MODEL": "text-embedding-3-small",
-        "RAG_EMBEDDING_MODEL_AUTO_UPDATE": "false",
-        "RAG_RERANKING_ENGINE": "external",
         "OFFLINE_MODE": "true",
         "HF_HUB_OFFLINE": "1",
         "ENABLE_VERSION_UPDATE_CHECK": "false",

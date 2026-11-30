@@ -6,7 +6,7 @@ from api.chat_runtime import ChatRuntimeMount, _configure_environment
 
 
 def test_chat_runtime_uses_groq_and_disables_local_heavy_features(monkeypatch):
-    monkeypatch.setenv("KHORA_API_KEY", "k" * 48)
+    monkeypatch.setenv("KHORA_CHAT_API_KEY", "k" * 48)
     monkeypatch.setenv("KHORA_CHAT_WEBUI_SECRET", "s" * 48)
     monkeypatch.setenv("KHORA_WEB_ORIGIN", "https://khora-web.vercel.app")
     monkeypatch.setenv("KHORA_CHAT_WEBUI_DATABASE_URL", "postgresql://u:p@localhost:5432/khora")
@@ -22,8 +22,8 @@ def test_chat_runtime_uses_groq_and_disables_local_heavy_features(monkeypatch):
     assert os.environ.get("ENABLE_OLLAMA_API") == "false"
     assert os.environ.get("ENABLE_PERSISTENT_CONFIG") == "false"
     assert os.environ.get("ENABLE_DB_MIGRATIONS") == "false"
-    assert os.environ.get("RAG_EMBEDDING_ENGINE") == "openai"
-    assert os.environ.get("RAG_RERANKING_ENGINE") == "external"
+    assert os.environ.get("RAG_EMBEDDING_ENGINE") is None
+    assert os.environ.get("RAG_RERANKING_ENGINE") is None
     for name in (
         "ENABLE_WEB_SEARCH", "ENABLE_CODE_EXECUTION", "ENABLE_CODE_INTERPRETER",
         "ENABLE_PLUGINS", "ENABLE_FUNCTIONS", "ENABLE_TOOLS", "ENABLE_TOOL_SERVERS",

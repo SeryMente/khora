@@ -6,7 +6,7 @@ import { chatSignature, chatSubject, proxyOpenWebUI } from "../../lib/server/cha
 const key = "k".repeat(48);
 const config = {
   enabled: true,
-  apiUrl: "https://khora-zy70.onrender.com",
+  apiUrl: "https://khora-chat-ocp20.onrender.com",
   apiKey: key,
   webOrigin: "https://khora-web.vercel.app",
 };
@@ -38,10 +38,11 @@ test("Chat proxy is disabled and unauthenticated requests fail closed", async ()
 test("Chat proxy refuses non-HTTPS or non-origin Render targets", async () => {
   for (const apiUrl of [
     "http://khora-zy70.onrender.com",
-    "https://khora-zy70.onrender.com/else",
+    "https://khora-chat-ocp20.onrender.com/else",
     "https://user:pass@khora-zy70.onrender.com",
     "https://evil.example",
-    "https://khora-zy70.onrender.com/?key=secret",
+    "https://khora-zy70.onrender.com",
+    "https://khora-chat-ocp20.onrender.com/?key=secret",
   ]) {
     assert.equal(
       (await proxyOpenWebUI(makeRequest(), "owner@example.test", { ...config, apiUrl }, failFetch)).status,
@@ -78,7 +79,7 @@ test("signed proxy binds canonical target, principal, origin, timestamp, nonce a
     upstream,
   );
   assert.equal(response.status, 200);
-  assert.equal(capturedUrl, "https://khora-zy70.onrender.com/khora-chat/api/chat/completions");
+  assert.equal(capturedUrl, "https://khora-chat-ocp20.onrender.com/khora-chat/api/chat/completions");
   assert.equal(capturedHeaders?.get("x-khora-key"), key);
   assert.equal(capturedHeaders?.get("cookie"), null);
   assert.equal(capturedHeaders?.get("x-khora-chat-subject"), chatSubject("owner@example.test", key));

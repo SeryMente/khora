@@ -9,3 +9,30 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.11
+  - type: web
+    name: khora-chat-ocp20
+    env: python
+    plan: free
+    region: oregon
+    branch: feat/ocp20-sprint1-render-20261130
+    buildCommand: bash api/build-chat-runtime.sh
+    startCommand: uvicorn api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health/live
+    autoDeploy: false
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      - key: KHORA_CHAT_ONLY
+        value: "1"
+      - key: KHORA_CHAT_ENABLED
+        value: "1"
+      - key: KHORA_WEB_ORIGIN
+        sync: false
+      - key: KHORA_CHAT_API_KEY
+        sync: false
+      - key: KHORA_CHAT_WEBUI_SECRET
+        sync: false
+      - key: KHORA_CHAT_WEBUI_DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false

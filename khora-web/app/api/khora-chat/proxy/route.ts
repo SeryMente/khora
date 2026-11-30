@@ -9,8 +9,8 @@ async function handle(request: Request): Promise<Response> {
   const session = await auth();
   return proxyOpenWebUI(request, session?.user?.email, {
     enabled: process.env.KHORA_CHAT_ENABLED === "1",
-    apiUrl: process.env.KHORA_API_URL,
-    apiKey: process.env.KHORA_API_KEY,
+    apiUrl: process.env.KHORA_CHAT_API_URL,
+    apiKey: process.env.KHORA_CHAT_API_KEY,
     webOrigin: process.env.KHORA_WEB_ORIGIN,
   });
 }
