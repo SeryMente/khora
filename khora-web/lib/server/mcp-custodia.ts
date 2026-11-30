@@ -652,9 +652,7 @@ export async function toolKhoraCustodiaVerificarMp3(
   let clear: Buffer | null = null;
   const startedAt = Date.now();
   try {
-    clear = await readBlob(String(row.blob_url), expectedBytes, expectedSha, {
-      maxResponseBytes: budgetLimits.maxBytes, timeoutMs: Math.min(30000, budgetLimits.maxMs),
-    });
+    clear = await readBlob(String(row.blob_url), expectedBytes, expectedSha);
     const actualSha = createHash("sha256").update(clear).digest("hex");
     const elapsedMs = Date.now() - startedAt;
     if (elapsedMs > budgetLimits.maxMs) return {
