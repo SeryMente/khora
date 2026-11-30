@@ -62,13 +62,10 @@ jobs:
       - name: Pull Vercel Project Settings
         run: npx vercel pull --yes --environment=production --token=${VERCEL_TOKEN}
 
-      - name: Build Vercel Project
-        run: npx vercel build --prod --token=${VERCEL_TOKEN}
-
       - name: Deploy to Vercel
         id: vercel_deploy
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prebuilt --prod --archive=tgz --token=${VERCEL_TOKEN})
+          DEPLOY_URL=$(npx vercel deploy --prod --archive=tgz --logs --token=${VERCEL_TOKEN})
           echo "DEPLOY_URL=$DEPLOY_URL" >> $GITHUB_ENV
           echo "Vercel Deployment URL: $DEPLOY_URL"
 
