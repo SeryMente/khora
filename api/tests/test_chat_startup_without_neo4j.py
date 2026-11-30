@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+import logging
 
 import pytest
 from fastapi.testclient import TestClient
@@ -53,3 +54,29 @@ def test_chat_only_service_starts_without_neo4j_and_rejects_other_routes(monkeyp
             "X-Khora-Key": "chat-key-" + ("c" * 48),
         })
         assert chat.status_code == 503
+
+
+def test_chat_runtime_startup_failure_does_not_log_dsn_or_traceback(monkeypatch, caplog):
+    for name in ("NEO4J_URI", "NEO4J_USER", "NEO4J_PASSWORD", "KHORA_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("KHORA_CHAT_ONLY", "1")
+    monkeypatch.setenv("KHORA_CHAT_ENABLED", "1")
+    monkeypatch.setenv("KHORA_CHAT_API_KEY", "chat-key-" + ("c" * 48))
+
+    main = importlib.reload(importlib.import_module("api.main"))
+
+    class BrokenChatRuntime:
+        def __init__(self):
+            raise RuntimeError("postgresql://private-user:private-password@db.invalid/khora")
+
+    import api.chat_runtime
+    monkeypatch.setattr(api.chat_runtime, "NativeChatRuntime", BrokenChatRuntime)
+
+    with caplog.at_level(logging.ERROR):
+        with TestClient(main.app) as client:
+            assert client.get("/health/live").status_code == 200
+
+    assert "RuntimeError" in caplog.text
+    assert "private-password" not in caplog.text
+    assert "db.invalid" not in caplog.text
+    assert "Traceback" not in caplog.text
