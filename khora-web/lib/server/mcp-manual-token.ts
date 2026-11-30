@@ -71,8 +71,6 @@ export async function createManualMcpToken(params: {
   if (scopes.some((scope) => ownerReadScopes.has(scope)) && !isOwner) {
     throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
   }
-  // Non-owner manual tokens remain limited to Jules scopes and norm:turn; the
-  // Jules service applies its independent per-user source/branch ACL.
   if (!isOwner && scopes.some((scope) => !["jules:read", "jules:write", "norm:turn"].includes(scope))) {
     throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
   }

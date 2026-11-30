@@ -54,10 +54,10 @@ role_state AS (
     r.rolsuper,
     r.rolbypassrls,
     (r.rolcreatedb OR r.rolcreaterole OR r.rolreplication) AS unsafe_attributes,
-    (current_user='khora_lector' OR pg_catalog.pg_has_role(current_user,'khora_lector','USAGE')) AS member_of_lector,
+    pg_catalog.pg_has_role(current_user,'khora_custodia_reader','USAGE') AS member_of_custodia_reader,
     (SELECT NOT l.rolcanlogin AND NOT l.rolsuper AND NOT l.rolbypassrls
        AND NOT l.rolcreatedb AND NOT l.rolcreaterole AND NOT l.rolreplication
-     FROM pg_catalog.pg_roles l WHERE l.rolname='khora_lector') AS lector_role_safe
+     FROM pg_catalog.pg_roles l WHERE l.rolname='khora_custodia_reader') AS custodia_role_safe
   FROM pg_catalog.pg_roles r
   WHERE r.rolname=current_user
 )
@@ -66,8 +66,8 @@ SELECT /* custodia_readonly_role_guard */
   rs.rolsuper AS is_superuser,
   rs.rolbypassrls AS bypasses_rls,
   rs.unsafe_attributes AS has_unsafe_role_attributes,
-  rs.member_of_lector,
-  COALESCE(rs.lector_role_safe,false) AS lector_role_safe,
+  rs.member_of_custodia_reader,
+  COALESCE(rs.custodia_role_safe,false) AS custodia_role_safe,
   (
     pg_catalog.has_column_privilege(current_user,'public.dictado_session','session_id','SELECT')
     AND pg_catalog.has_column_privilege(current_user,'public.dictado_session','volcado_id','SELECT')
@@ -196,8 +196,8 @@ export async function assertCustodiaReadOnlyRole(db: Db): Promise<void> {
     throw new Error("custodia_readonly_role_invalid");
   }
   if (!row || row.is_superuser !== false || row.bypasses_rls !== false ||
-      row.has_unsafe_role_attributes !== false || row.member_of_lector !== true ||
-      row.lector_role_safe !== true || row.has_required_select !== true ||
+      row.has_unsafe_role_attributes !== false || row.member_of_custodia_reader !== true ||
+      row.custodia_role_safe !== true || row.has_required_select !== true ||
       row.has_no_extra_select !== true || row.has_no_dml !== true) {
     throw new Error("custodia_readonly_role_invalid");
   }

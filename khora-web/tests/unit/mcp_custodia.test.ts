@@ -28,7 +28,7 @@ function mockDb(handler: (sql: string, params?: any[]) => any) {
     calls,
     query: async (sql: string, params?: any[]) => {
       calls.push({ sql, params });
-      if (sql.includes("custodia_readonly_role_guard")) return { rows: [{ is_superuser: false, bypasses_rls: false, has_unsafe_role_attributes: false, member_of_lector: true, lector_role_safe: true, has_required_select: true, has_no_extra_select: true, has_no_dml: true }] };
+      if (sql.includes("custodia_readonly_role_guard")) return { rows: [{ is_superuser: false, bypasses_rls: false, has_unsafe_role_attributes: false, member_of_custodia_reader: true, custodia_role_safe: true, has_required_select: true, has_no_extra_select: true, has_no_dml: true }] };
       if (sql.includes("SELECT s.session_id FROM dictado_session") && params?.[1] === ACTOR) return { rows: [sessionOwnerRow()] };
       return (await handler(sql, params)) ?? { rows: [] };
     },

@@ -146,7 +146,7 @@ function contentFixture(query: (sql: string) => Promise<any>) {
   const exports: any = {}, source = fs.readFileSync(path.join(root, "lib/server/mcp-tools.ts"), "utf8");
   const columns = ["id", "folio", "titulo", "texto", "sha256", "chars", "origen", "usuario", "recibido_en", "estado", "audio_url", "audio_bytes", "duracion_seg", "fuente", "version_aprobada", "sha256_aprobado", "aprobado_en", "aprobador", "session_id"];
   const guardedQuery = async (sql: string, params?: any[]) => {
-    if (sql.includes("custodia_readonly_role_guard")) return { rows: [{ is_superuser: false, bypasses_rls: false, has_unsafe_role_attributes: false, member_of_lector: true, lector_role_safe: true, has_required_select: true, has_no_extra_select: true, has_no_dml: true }] };
+    if (sql.includes("custodia_readonly_role_guard")) return { rows: [{ is_superuser: false, bypasses_rls: false, has_unsafe_role_attributes: false, member_of_custodia_reader: true, custodia_role_safe: true, has_required_select: true, has_no_extra_select: true, has_no_dml: true }] };
     if (sql.includes("information_schema.columns")) return { rows: columns.map(column_name => ({ column_name })) };
     return query(sql);
   };
