@@ -1,8 +1,10 @@
 """Opt-in Open WebUI 0.12.3 runtime, isolated from Khora's graph subsystem.
 
 The module is inert at import time. FastAPI lifespan creates the Open WebUI app
-only when KHORA_CHAT_ENABLED=1, and never binds a Kernel Pipe, Neo4j adapter,
-Kernel history or migration runner.
+only when KHORA_CHAT_ENABLED=1. It never initializes Neo4j, a KHORA Kernel Pipe,
+Kernel history or a migration runner. Admin-managed Open WebUI Functions/Pipes
+and remote MCP tool servers may be enabled explicitly; arbitrary Tools, direct
+user-managed MCP connections and frontmatter package installation remain disabled.
 """
 from __future__ import annotations
 
@@ -69,10 +71,12 @@ def _configure_environment():
         "ENABLE_SEARCH_QUERY_GENERATION": "false",
         "ENABLE_CODE_EXECUTION": "false",
         "ENABLE_CODE_INTERPRETER": "false",
-        "ENABLE_PLUGINS": "false",
-        "ENABLE_FUNCTIONS": "false",
+        "ENABLE_PLUGINS": "true",
+        "ENABLE_FUNCTIONS": "true",
         "ENABLE_TOOLS": "false",
-        "ENABLE_TOOL_SERVERS": "false",
+        "ENABLE_TOOL_SERVERS": "true",
+        "ENABLE_PIP_INSTALL_FRONTMATTER_REQUIREMENTS": "false",
+        "USER_PERMISSIONS_FEATURES_DIRECT_TOOL_SERVERS": "false",
         "ENABLE_MEMORIES": "false",
         "ENABLE_IMAGE_GENERATION": "false",
         "ENABLE_WEBSOCKET_SUPPORT": "false",
