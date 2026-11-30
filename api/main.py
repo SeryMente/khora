@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, model_validator
 import logging
 from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack
 
 from neo4j import GraphDatabase
 
@@ -71,41 +72,61 @@ def _graph_health_payload(checks: dict) -> dict:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     global neo4j_driver
-    missing_vars = []
+    neo4j_driver = None
+    neo4j_config.clear()
 
     uri = os.getenv("NEO4J_URI")
     user = os.getenv("NEO4J_USER")
     password = os.getenv("NEO4J_PASSWORD")
+    if uri and user and password:
+        if "aura" in uri.lower() and not uri.startswith("neo4j+s://"):
+            uri = uri.replace("neo4j://", "neo4j+s://").replace("bolt://", "neo4j+s://")
+        candidate = None
+        try:
+            candidate = GraphDatabase.driver(
+                uri,
+                auth=(user, password),
+                connection_timeout=5,
+                max_connection_pool_size=5,
+            )
+            candidate.verify_connectivity()
+            neo4j_driver = candidate
+            neo4j_config.update({"uri": uri, "user": user, "password": password})
+            logging.info("Khora graph connection ready.")
+        except Exception as exc:
+            if candidate:
+                candidate.close()
+            logging.warning("Khora graph unavailable; API remains alive: %s", type(exc).__name__)
+    else:
+        logging.info("Neo4j credentials absent; graph-dependent endpoints remain unavailable.")
 
-    if not uri:
-        missing_vars.append("NEO4J_URI")
-    if not user:
-        missing_vars.append("NEO4J_USER")
-    if not password:
-        missing_vars.append("NEO4J_PASSWORD")
-
-    if missing_vars:
-        raise RuntimeError(f"Missing required Neo4j environment variables: {', '.join(missing_vars)}")
-
-    if "aura" in uri.lower() and not uri.startswith("neo4j+s://"):
-        logging.info("Forcing neo4j+s:// scheme for AuraDB connection")
-        uri = uri.replace("neo4j://", "neo4j+s://").replace("bolt://", "neo4j+s://")
-
-    try:
-        neo4j_config.update({"uri": uri, "user": user, "password": password})
-        neo4j_driver = GraphDatabase.driver(uri, auth=(user, password))
-        # Test connection early
-        neo4j_driver.verify_connectivity()
-    except Exception as e:
-        # We fail fast here if Neo4j is unreachable during startup.
-        raise RuntimeError(f"Neo4j connection failed on startup: {e}")
-
-    yield
+    async with AsyncExitStack() as stack:
+        chat_mount.enabled = os.getenv("KHORA_CHAT_ENABLED") == "1"
+        chat_mount.set_target(None)
+        if chat_mount.enabled:
+            try:
+                from api.chat_runtime import NativeChatRuntime
+                runtime = NativeChatRuntime()
+                await stack.enter_async_context(runtime.lifespan())
+                chat_mount.set_target(runtime.asgi_app)
+                logging.info("Open WebUI chat runtime ready.")
+            except Exception as exc:
+                chat_mount.set_target(None)
+                logging.exception("Open WebUI chat runtime unavailable; API remains alive: %s", type(exc).__name__)
+        try:
+            yield
+        finally:
+            chat_mount.set_target(None)
 
     if neo4j_driver:
         neo4j_driver.close()
+        neo4j_driver = None
 
 app = FastAPI(title="Khora API Bridge", lifespan=lifespan)
+
+from api.chat_runtime import ChatRuntimeMount
+chat_mount = ChatRuntimeMount()
+app.mount("/khora-chat", chat_mount)
 
 origins = []
 if "KHORA_WEB_ORIGIN" in os.environ:
@@ -125,7 +146,7 @@ app.add_middleware(
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
     # Exclude OPTIONS (CORS preflight) and healthcheck endpoints
-    if request.method == "OPTIONS" or request.url.path in ["/health", "/api/v1/salud", "/api/v1/salud/grafo"]:
+    if request.method == "OPTIONS" or request.url.path in ["/health", "/health/live", "/api/v1/salud", "/api/v1/salud/grafo"]:
         return await call_next(request)
 
     x_khora_key = request.headers.get("X-Khora-Key")
@@ -558,6 +579,28 @@ async def endpoint_chat(req: ChatRequest):
             yield f"data: {json.dumps(payload_err, ensure_ascii=False)}\n\n"
 
     return StreamingResponse(sse_event_generator(), media_type="text/event-stream")
+
+
+@app.get("/health/live")
+async def endpoint_health_live():
+    return {"ok": True}
+
+
+@app.get("/health/graph")
+async def endpoint_health_graph():
+    if not neo4j_driver:
+        raise HTTPException(status_code=503, detail="Graph unavailable")
+    try:
+        with neo4j_driver.session() as session:
+            record = session.run("RETURN 1 AS num").single()
+            if record and record["num"] == 1:
+                return {"ok": True, "neo4j": True}
+        raise HTTPException(status_code=503, detail="Graph unavailable")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.warning("Graph health probe failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Graph unavailable")
 
 
 @app.get("/health")
