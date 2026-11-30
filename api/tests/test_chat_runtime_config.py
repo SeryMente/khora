@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from api.chat_runtime import ChatRuntimeMount, _configure_environment
 
 
@@ -15,21 +16,21 @@ def test_chat_runtime_uses_groq_and_disables_local_heavy_features(monkeypatch):
 
     assert key == "k" * 48
     assert origin == "https://khora-web.vercel.app"
-    assert monkeypatch.getenv("OPENAI_API_BASE_URL") == "https://api.groq.com/openai/v1"
-    assert monkeypatch.getenv("OPENAI_API_KEY") == "g" * 40
-    assert monkeypatch.getenv("ENABLE_OPENAI_API") == "true"
-    assert monkeypatch.getenv("ENABLE_OLLAMA_API") == "false"
-    assert monkeypatch.getenv("ENABLE_PERSISTENT_CONFIG") == "false"
-    assert monkeypatch.getenv("ENABLE_DB_MIGRATIONS") == "false"
-    assert monkeypatch.getenv("RAG_EMBEDDING_ENGINE") == "openai"
-    assert monkeypatch.getenv("RAG_RERANKING_ENGINE") == "external"
+    assert os.environ.get("OPENAI_API_BASE_URL") == "https://api.groq.com/openai/v1"
+    assert os.environ.get("OPENAI_API_KEY") == "g" * 40
+    assert os.environ.get("ENABLE_OPENAI_API") == "true"
+    assert os.environ.get("ENABLE_OLLAMA_API") == "false"
+    assert os.environ.get("ENABLE_PERSISTENT_CONFIG") == "false"
+    assert os.environ.get("ENABLE_DB_MIGRATIONS") == "false"
+    assert os.environ.get("RAG_EMBEDDING_ENGINE") == "openai"
+    assert os.environ.get("RAG_RERANKING_ENGINE") == "external"
     for name in (
         "ENABLE_WEB_SEARCH", "ENABLE_CODE_EXECUTION", "ENABLE_CODE_INTERPRETER",
         "ENABLE_PLUGINS", "ENABLE_FUNCTIONS", "ENABLE_TOOLS", "ENABLE_TOOL_SERVERS",
         "ENABLE_MEMORIES", "ENABLE_WEBSOCKET_SUPPORT",
     ):
-        assert monkeypatch.getenv(name) == "false", name
-    assert monkeypatch.getenv("OFFLINE_MODE") == "true"
+        assert os.environ.get(name) == "false", name
+    assert os.environ.get("OFFLINE_MODE") == "true"
 
 
 def test_chat_mount_fails_closed_before_runtime_is_ready():
