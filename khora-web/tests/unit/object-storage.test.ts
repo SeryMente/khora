@@ -107,15 +107,15 @@ test('B2 multipart refreshes expired auth and retries transient part failures th
    const url=String(input),headers=new Headers(init?.headers);
    if(url.endsWith('/b2api/v4/b2_authorize_account')){
     authorizeCalls++;
-    return new Response(JSON.stringify({accountId:'master-id',authorizationToken:'multipart-account-token-'+authorizeCalls,apiInfo:{storageApi:{apiUrl:'https://api.multipart.test.b2',downloadUrl:'https://download.multipart.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}}),{status:200});
+    return new Response(JSON.stringify({accountId:'master-id',authorizationToken:'multipart-account-token-'+authorizeCalls,apiInfo:{storageApi:{apiUrl:'https://api.test.b2',downloadUrl:'https://f001.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}}),{status:200});
    }
    if(url.endsWith('/b2api/v4/b2_list_buckets'))return new Response(JSON.stringify({buckets:[{accountId:'master-id',bucketId:'bucket-123',bucketName:c.bucket,bucketType:'allPrivate',defaultServerSideEncryption:{isClientAuthorizedToRead:true,value:{mode:'SSE-B2',algorithm:'AES256'}}}]}),{status:200});
    if(url.endsWith('/b2api/v4/b2_start_large_file'))return new Response(JSON.stringify({fileId:'multipart-file-id'}),{status:200});
    if(url.endsWith('/b2api/v4/b2_get_upload_part_url')){
     partUrlCalls++;
-    return new Response(JSON.stringify({fileId:'multipart-file-id',uploadUrl:'https://pod.multipart.test.b2/b2api/v4/b2_upload_part',authorizationToken:'multipart-part-token-'+partUrlCalls}),{status:200});
+    return new Response(JSON.stringify({fileId:'multipart-file-id',uploadUrl:'https://pod.test.b2/b2api/v4/b2_upload_part',authorizationToken:'multipart-part-token-'+partUrlCalls}),{status:200});
    }
-   if(url==='https://pod.multipart.test.b2/b2api/v4/b2_upload_part'){
+   if(url==='https://pod.test.b2/b2api/v4/b2_upload_part'){
     uploadCalls++;
     if(uploadCalls===1)return fail(401,'expired_auth_token');
     if(uploadCalls===2||uploadCalls===3)return fail(503,'service_unavailable');
@@ -124,7 +124,7 @@ test('B2 multipart refreshes expired auth and retries transient part failures th
     return new Response(JSON.stringify({fileId:'multipart-file-id',partNumber,contentLength:Number(headers.get('Content-Length'))}),{status:200});
    }
    if(url.endsWith('/b2api/v4/b2_finish_large_file'))return new Response(JSON.stringify({fileId:'multipart-file-id'}),{status:200});
-   if(url.startsWith('https://download.multipart.test.b2/file/'))return new Response(new Uint8Array(payload),{status:200});
+   if(url.startsWith('https://f001.test.b2/file/'))return new Response(new Uint8Array(payload),{status:200});
    throw new Error('unexpected fetch '+url);
   }) as typeof fetch;
   const result=await putEncryptedObjectStream(
