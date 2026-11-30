@@ -17,10 +17,10 @@ test('transport rejects cleartext before network access',async()=>{await assert.
 test('new B2 writes fail closed when provider flag is not enabled; no Blob fallback',async()=>{const previous=process.env.KHORA_OBJECT_STORAGE;delete process.env.KHORA_OBJECT_STORAGE;const encrypted=Buffer.concat([Buffer.from('KHC1'),Buffer.alloc(32)]);try{await assert.rejects(()=>putEncryptedObject('dictado/test.khc',encrypted,{access:'public'}),/storage_b2_not_enabled/);await assert.rejects(()=>putStagingChunk(session,createStagingUploadId(),0,Buffer.alloc(100)),/storage_b2_not_enabled/);}finally{if(previous===undefined)delete process.env.KHORA_OBJECT_STORAGE;else process.env.KHORA_OBJECT_STORAGE=previous;}});
 test('chunk size and total hash bounds are enforced before network access',async()=>{const previous=process.env.KHORA_OBJECT_STORAGE;process.env.KHORA_OBJECT_STORAGE='b2';try{await assert.rejects(()=>putStagingChunk(session,createStagingUploadId(),0,Buffer.alloc(STAGING_CHUNK_BYTES+1)),/storage_staging_chunk_invalid/);await assert.rejects(()=>finalizeStagingUpload(session,createStagingUploadId(),1024,1,'bad'),/storage_staging_invalid/);}finally{if(previous===undefined)delete process.env.KHORA_OBJECT_STORAGE;else process.env.KHORA_OBJECT_STORAGE=previous;}});
 test('untrusted stored URLs are rejected before network access',async()=>{await assert.rejects(()=>fetchStoredObject('http://127.0.0.1/private'),/reference_not_allowed/);});
-test('staging deletion rejects original audio URLs',async()=>{await assert.rejects(()=>deleteStagedObject('https://store.public.blob.vercel-storage.com/dictado/x/1.khc',session),/not_staging/);});
+test('staging deletion rejects original audio URLs',async()=>{await assert.rejects(()=>deleteStagedObject('https://0123456789abcdef.public.blob.vercel-storage.com/dictado/x/1.khc',session),/not_staging/);});
 test('legacy Blob objects are classified as pending and reads are paused without contacting Blob',async()=>{
  const previous=process.env.KHORA_LEGACY_BLOB_READS_ENABLED;delete process.env.KHORA_LEGACY_BLOB_READS_ENABLED;
- const url='https://store.public.blob.vercel-storage.com/dictado/historical.khc';
+ const url='https://0123456789abcdef.public.blob.vercel-storage.com/dictado/historical.khc';
  try {
   assert.deepEqual(describeStoredObject(url),{storage_provider:'vercel_blob_legacy',storage_generation:'legacy',availability:'temporarily_unavailable',migration_status:'pending'});
   await assert.rejects(()=>fetchStoredObject(url),/storage_legacy_temporarily_unavailable/);
