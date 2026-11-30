@@ -123,3 +123,12 @@ test("BOC read-back comparison is independent of JSON object key ordering", asyn
   const saved = await saveOcpWorkingContext(db, "owner@example.test", input);
   assert.equal(saved.version, 1);
 });
+
+
+test("BOC JSONB size scanner handles escaped quotes, backslashes and delimiters inside strings", () => {
+  const payload = {
+    objective: 'quoted "value", with colon: and slash \\\\ tail',
+    phase: "1A",
+  };
+  assert.doesNotThrow(() => parseOcpContextInput({ ...input, boc: payload }));
+});

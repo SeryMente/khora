@@ -84,7 +84,7 @@ function postgresJsonbTextLength(value: unknown): number {
   for (const character of compact) {
     if (inString) {
       if (escaped) escaped = false;
-      else if (character === "\\\\") escaped = true;
+      else if (character.charCodeAt(0) === 92) escaped = true;
       else if (character === '"') inString = false;
       continue;
     }
