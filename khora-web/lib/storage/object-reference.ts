@@ -27,7 +27,7 @@ export type LegacyBlobReference = { pathname: string; access: 'public' | 'privat
 export function parseLegacyBlobReference(value: string): LegacyBlobReference | null {
   try {
     const url = new URL(value);
-    const match = url.hostname.toLowerCase().match(/^([a-z0-9]{16})\\.(public|private)\\.blob\\.vercel-storage\\.com$/);
+    const match = url.hostname.toLowerCase().match(/^([a-z0-9]{16})\.(public|private)\.blob\.vercel-storage\.com$/);
     if (
       url.protocol !== 'https:' ||
       !match ||
@@ -45,7 +45,7 @@ export function parseLegacyBlobReference(value: string): LegacyBlobReference | n
       !pathname ||
       pathname.startsWith('/') ||
       pathname.includes('\\\\') ||
-      pathname.includes('\\0') ||
+      pathname.includes(String.fromCharCode(0)) ||
       pathname.includes('?') ||
       pathname.includes('#') ||
       pathname.split('/').some(part => !part || part === '.' || part === '..')
