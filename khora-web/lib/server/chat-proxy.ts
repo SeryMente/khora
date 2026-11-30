@@ -102,12 +102,12 @@ export async function proxyOpenWebUI(
     return failure(403, "Origin rejected");
   }
 
+  if (!["GET", "HEAD", "POST", "PATCH", "DELETE"].includes(request.method)) {
+    return failure(405, "Method not allowed");
+  }
   const rawPath = source.searchParams.get("path");
   if (!rawPath || !openWebUIPath(rawPath, request.method)) {
     return failure(404, "Not found");
-  }
-  if (!["GET", "HEAD", "POST", "PATCH", "DELETE"].includes(request.method)) {
-    return failure(405, "Method not allowed");
   }
   if (request.method !== "GET" && request.method !== "HEAD" &&
       request.headers.get("origin") !== expectedOrigin) {

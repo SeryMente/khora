@@ -18,9 +18,13 @@ const makeRequest = (path = "/", method = "GET", headers: Record<string, string>
 const failFetch = (async () => { throw new Error("unexpected upstream request"); }) as typeof fetch;
 
 test("Chat allowlist is deny-by-default and leaves Khora routes outside the runtime", () => {
-  for (const path of ["/", "/api/version", "/api/config", "/api/v1/models", "/api/v1/chats", "/api/v1/chats/new", "/api/v1/auths/signin", "/static/app.js"]) {
-    assert.equal(openWebUIPath(path), true, path);
-  }
+  const allowed: Array<[string, string]> = [
+    ["/", "GET"], ["/api/version", "GET"], ["/api/config", "GET"],
+    ["/api/v1/models", "GET"], ["/api/v1/chats", "GET"],
+    ["/api/v1/chats/new", "POST"], ["/api/v1/auths/signin", "POST"],
+    ["/static/app.js", "GET"],
+  ];
+  for (const [path, method] of allowed) assert.equal(openWebUIPath(path, method), true, path);
   for (const path of ["/sistema/consulta", "/api/consulta", "/api/chat", "/api/ingesta", "/api/v1/functions", "/api/v1/memories", "/api/v1/files", "/api/v1/auths/signup", "/api/v1/users/admin", "/../private", "/%2e%2e/private", "//evil.test"]) {
     assert.equal(openWebUIPath(path), false, path);
   }
