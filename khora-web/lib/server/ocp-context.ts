@@ -76,6 +76,34 @@ function serializedJson(value: unknown): string {
   return text;
 }
 
+function postgresJsonbTextLength(value: unknown): number {
+  const compact = serializedJson(value);
+  let inString = false;
+  let escaped = false;
+  let spaces = 0;
+  for (const character of compact) {
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (character === "\\\\") escaped = true;
+      else if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') inString = true;
+    else if (character === "," || character === ":") spaces += 1;
+  }
+  return compact.length + spaces;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
+  if (value && typeof value === "object" && isPlainObject(value)) {
+    return "{" + Object.keys(value).sort().map((key) =>
+      JSON.stringify(key) + ":" + stableJson(value[key])
+    ).join(",") + "}";
+  }
+  return JSON.stringify(value);
+}
+
 export function parseOcpContextInput(value: unknown): OcpWorkingContextInput {
   if (!isPlainObject(value)) throw new Error("OCP_CONTEXT_INVALID");
   const frontId = value.frontId;
@@ -90,7 +118,7 @@ export function parseOcpContextInput(value: unknown): OcpWorkingContextInput {
   if (typeof projectId !== "string" || !PROJECT_RE.test(projectId)) throw new Error("PROJECT_ID_INVALID");
   if (!isPlainObject(boc)) throw new Error("BOC_OBJECT_INVALID");
   inspectBoc(boc);
-  if (serializedJson(boc).length > 1500) throw new Error("BOC_TOO_LARGE");
+  if (postgresJsonbTextLength(boc) > 1500) throw new Error("BOC_TOO_LARGE");
   if (typeof ipz !== "string" || ipz.trim().length === 0 || ipz.length > 256) {
     throw new Error("IPZ_INVALID");
   }
@@ -209,8 +237,8 @@ export async function saveOcpWorkingContext(
     persisted.ipz !== input.ipz ||
     persisted.chatId !== input.chatId ||
     persisted.version !== input.expectedVersion + 1 ||
-    JSON.stringify(persisted.boc) !== JSON.stringify(input.boc) ||
-    JSON.stringify(persisted.sourceHashes) !== JSON.stringify(input.sourceHashes)
+    stableJson(persisted.boc) !== stableJson(input.boc) ||
+    stableJson(persisted.sourceHashes) !== stableJson(input.sourceHashes)
   ) {
     throw new Error("OCP_CONTEXT_READBACK_MISMATCH");
   }

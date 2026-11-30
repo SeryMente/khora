@@ -46,11 +46,15 @@ export async function PUT(request: Request) {
   if (!owner) return NextResponse.json({ error: "Auth required" }, { status: 401, headers: NO_STORE });
 
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) {
+  if (!origin || origin !== new URL(request.url).origin) {
     return NextResponse.json({ error: "Origin rejected" }, { status: 403, headers: NO_STORE });
   }
 
   try {
+    const contentType = request.headers.get("content-type") || "";
+    if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
+      return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415, headers: NO_STORE });
+    }
     const contentLength = Number(request.headers.get("content-length") || 0);
     if (Number.isFinite(contentLength) && contentLength > 8192) {
       return NextResponse.json({ error: "Payload too large" }, { status: 413, headers: NO_STORE });

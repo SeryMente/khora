@@ -37,7 +37,7 @@ test("BOC upsert uses authenticated owner and optimistic version, then reads bac
         if (!state && expected !== 0) return { rows: [], rowCount: 0 };
         state = {
           owner_email: owner, front_id: front, project_id: project,
-          boc: JSON.parse(String(boc)), ipz, source_hashes: JSON.parse(String(hashes)),
+          boc: Object.fromEntries(Object.entries(JSON.parse(String(boc))).sort(([a], [b]) => a.localeCompare(b))), ipz, source_hashes: JSON.parse(String(hashes)),
           chat_id: chat, version: state ? Number(state.version) + 1 : 1,
           updated_at: "2026-11-30T00:00:00.000Z",
         };
@@ -89,4 +89,37 @@ test("context read is scoped by owner, front and project", async () => {
   };
   assert.equal(await getOcpWorkingContext(db, "OWNER@example.test", "chat", "ocp20"), null);
   assert.deepEqual(captured, ["owner@example.test", "chat", "ocp20"]);
+});
+
+
+test("JSONB's stored representation, not only compact input JSON, is capped at 1500 characters", () => {
+  const dense = Object.fromEntries(Array.from({ length: 140 }, (_, index) => ["k" + index, "v"]));
+  assert.ok(JSON.stringify(dense).length <= 1500);
+  assert.throws(() => parseOcpContextInput({ ...input, boc: dense }), /BOC_TOO_LARGE/);
+});
+
+test("BOC read-back comparison is independent of JSON object key ordering", async () => {
+  const db: OcpContextQueryable = {
+    async query(sql, values = []) {
+      if (sql.includes("INSERT INTO public.ocp_working_context")) {
+        return {
+          rows: [{
+            owner_email: values[0],
+            front_id: values[1],
+            project_id: values[2],
+            boc: { constraints: ["No production writes"], objective: "Maintain the active working context" },
+            ipz: values[4],
+            source_hashes: JSON.parse(String(values[5])),
+            chat_id: values[6],
+            version: 1,
+            updated_at: "2026-11-30T00:00:00.000Z",
+          }],
+          rowCount: 1,
+        };
+      }
+      throw new Error("Unexpected SQL: " + sql);
+    },
+  };
+  const saved = await saveOcpWorkingContext(db, "owner@example.test", input);
+  assert.equal(saved.version, 1);
 });
