@@ -40,7 +40,7 @@ function isExpiredB2AuthToken(error: unknown) {
 function isRetryableB2PartError(error: unknown) {
   const { status } = b2ErrorDetails(error);
   if (status !== undefined) {
-    return status === 401 || status === 408 || status === 425 || status === 429 || status >= 500;
+    return isExpiredB2AuthToken(error) || status === 408 || status === 425 || status === 429 || status >= 500;
   }
   const value = error as Error & { code?: string };
   return error instanceof TypeError ||
