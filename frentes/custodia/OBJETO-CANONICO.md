@@ -951,4 +951,21 @@ Se incorpora [GUIA-PERSISTENCIA-B2-MASTER.md](GUIA-PERSISTENCIA-B2-MASTER.md), p
 3. Repetir `vercel build`; solo si produce Build Output API íntegro, intentar `vercel deploy --prebuilt` a Preview (nunca `--prod` en esta prueba) para medir si la cuota 402 cedió.
 4. No ejecutar el respaldo ni el `TRUNCATE` hasta corregir el read-back lógico y desplegar la revisión aceptada. No ejecutar T-05 hasta que Neon acepte escrituras y la revisión final esté desplegada y validada.
 
+## Retoma documental y transferencia · 2026-11-30 · CUSTODIA-v0.50
 
+### Conversación incorporada
+
+- **Fuente original:** `C:\Users\PC 13\Downloads\ChatGPT-CUSTODIA-20261130-0958.md`; 2,065 líneas, 83,500 bytes; SHA-256 `1681EB00A07C57383DAB41D739B222EFBB11116ECC39BA5D903193531AFDDE71`. Original preservado sin cambios.
+- **Copia sanitizada:** `frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-0958-SANITIZADO.md`; 2074 líneas, 83839 bytes; SHA-256 `5037e7d9626b549280c63dd4b9758b2708ee11da28c45482bec4ef2505a72996`; Git blob `5c28fd647265dff1c739fce0234abfb0dd6fcfd1`; commit `67b707e4ec4e2c925b2702fca8c88d125c3e7b66`. Lectura de vuelta exacta verificada.
+- **Sanitización:** enlace privado de la conversación, enlace/código OAuth temporal y UUID de las revisiones mínima/máxima de checkpoint. Los UUIDv7 locales de continuidad se conservaron como identificadores locales, no como IDs nativos.
+
+### Continuidad funcional
+
+- **Objetivo:** respaldar los 11,413 registros históricos en B2, demostrar su recuperación completa antes de ejecutar `TRUNCATE`, liberar espacio en Neon, verificar escritura sin `SQLSTATE 53100` y completar T-05 C1–C4 en Production.
+- **Estado importado:** la conversación termina solicitando autorización para desplegar temporalmente el endpoint protegido en Production. Esa autorización específica no aparece concedida en la exportación.
+- **Salvaguardas:** no ejecutar TRUNCATE sin read-back físico y lógico, descifrado KHC2, descompresión, SHA-256, manifiesto y conteo exactos. No se registra respaldo B2 ni truncado como ejecutados.
+- **Preferencia operativa:** respuestas breves; informar en cada paso el objetivo funcional y cualquier bloqueo.
+
+### Titularidad
+
+Retoma documental autorizada por instrucción directa del operador del 2026-11-30; transferencia de generación 14→15 conforme a DUG Samantha v400 / NX-400m, P039. Se conserva el alcance técnico previo, sin ampliar permisos ni levantar exclusiones.
