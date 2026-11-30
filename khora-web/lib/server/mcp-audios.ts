@@ -27,9 +27,9 @@ export async function toolKhoraLeerAudio(actor:string,args:{id:string;formato?:"
   }
   if(args.sha256_esperado&&asset.sha256!==args.sha256_esperado)throw new Error("revision_audio_no_disponible");
   const bytes=await leerBlobVerificado(asset.blob_url,Number(asset.bytes),asset.sha256);
+  const bytesTotal=bytes.length;
   const offset=Math.max(0,Math.trunc(args.offset_bytes||0)),size=Math.min(262144,Math.max(1,Math.trunc(args.limite_bytes||65536)));
   if(offset>bytesTotal)throw new Error("offset_fuera_de_rango");
-  const bytesTotal=bytes.length;
   const end=Math.min(bytesTotal,offset+size);
   const audioBase64=bytes.subarray(offset,end).toString("base64");
   bytes.fill(0);

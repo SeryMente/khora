@@ -550,6 +550,5 @@ test("remote recovery text is owner-bound, SHA-verified and excludes local Index
   assert.equal(result.audio.physicalBytesVerified, false);
   assert.equal("snapshot" in result, false);
   const readQuery = db.calls.find(call => call.sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"));
-  assert.equal(readQuery?.params[0], SESSION);
-  assert.equal(readQuery?.params[1], ACTOR);
+  assert.deepEqual(readQuery?.params, [SESSION, ACTOR]);
 });
