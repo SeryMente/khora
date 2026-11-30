@@ -1,6 +1,7 @@
 import { registrarEventoServicio } from "@/lib/server/service-observability";
 import { withHttpDiagnostics } from "@/lib/server/mcp-diagnostic-boundary";
 import { auth } from "@/auth";
+import { isConfiguredMcpOwner } from "@/lib/server/mcp-config";
 import {
   createManualMcpToken,
   listManualMcpTokens,
@@ -34,6 +35,7 @@ async function handleGET() {
   if (!userEmail) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
   }
+  if (!isConfiguredMcpOwner(userEmail)) return NextResponse.json({ error: "MCP_OWNER_REQUIRED" }, { status: 403, headers: noStore() });
 
   const tokens = await listManualMcpTokens(userEmail);
   return NextResponse.json(
@@ -55,6 +57,7 @@ async function handlePOST(req: NextRequest) {
   if (!userEmail) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
   }
+  if (!isConfiguredMcpOwner(userEmail)) return NextResponse.json({ error: "MCP_OWNER_REQUIRED" }, { status: 403, headers: noStore() });
 
   let body: { scopes?: unknown; expires_in_days?: unknown; etiqueta?: unknown };
   try {
@@ -101,6 +104,7 @@ async function handleDELETE(req: NextRequest) {
   if (!userEmail) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
   }
+  if (!isConfiguredMcpOwner(userEmail)) return NextResponse.json({ error: "MCP_OWNER_REQUIRED" }, { status: 403, headers: noStore() });
 
   let body: { id?: unknown };
   try {
