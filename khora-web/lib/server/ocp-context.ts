@@ -100,9 +100,10 @@ export function parseOcpContextInput(value: unknown): OcpWorkingContextInput {
   if (typeof projectId !== "string" || !PROJECT_RE.test(projectId)) throw new Error("PROJECT_ID_INVALID");
   if (!isPlainObject(boc)) throw new Error("BOC_OBJECT_INVALID");
   inspectBoc(boc);
-    if (typeof ipz !== "string" || Array.from(ipz.trim()).length === 0 || Array.from(ipz.trim()).length > 1500) {
-    throw new Error("IPZ_INVALID");
-  }
+  if (typeof ipz !== "string") throw new Error("IPZ_INVALID");
+  const normalizedIpz = ipz.trim();
+  const ipzLength = Array.from(normalizedIpz).length;
+  if (ipzLength === 0 || ipzLength > 1500) throw new Error("IPZ_INVALID");
   if (!Array.isArray(sourceHashes) || sourceHashes.length > 16 ||
       !sourceHashes.every((item) => typeof item === "string" && SHA_RE.test(item))) {
     throw new Error("SOURCE_HASH_INVALID");
@@ -120,7 +121,7 @@ export function parseOcpContextInput(value: unknown): OcpWorkingContextInput {
     frontId,
     projectId,
     boc,
-    ipz: ipz.trim(),
+    ipz: normalizedIpz,
     sourceHashes: [...sourceHashes] as string[],
     chatId: chatId as string | null,
     expectedVersion: expectedVersion as number,
