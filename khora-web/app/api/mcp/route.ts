@@ -1,5 +1,12 @@
 import { toolKhoraListarAudios, toolKhoraLeerAudio } from "@/lib/server/mcp-audios";
 import {
+  toolKhoraCustodiaCatalogo,
+  toolKhoraCustodiaArchivos,
+  toolKhoraCustodiaRevisiones,
+  toolKhoraCustodiaLeerRecuperacion,
+  toolKhoraCustodiaVerificarIntegridad,
+} from "@/lib/server/mcp-custodia";
+import {
   approvePlan as julesApprovePlan,
   createSession as julesCreateSession,
   getSession as julesGetSession,
@@ -191,12 +198,25 @@ async function handleMcpRequest(req: NextRequest) {
   if (
     !actor ||
     !Number.isSafeInteger(tokenGeneration) ||
-    (!scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
+    (!scopes.includes("custodia:metadata:read") && !scopes.includes("custodia:content:read") && !scopes.includes("custodia:integrity:verify") && !scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
   ) {
     return makeUnauthorizedResponse(config);
   }
 
-  const requireScope = (scope: "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
+  // Every read-capable identity is pinned to the single configured Custodia owner.
+  // Tool SQL predicates remain mandatory; this is the global authentication boundary.
+  const ownerReadScopes = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
+  if (scopes.some((scope) => ownerReadScopes.has(scope))) {
+    if (actor.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) {
+      return NextResponse.json(
+        { error: "forbidden", error_description: "Read access is restricted to the configured owner", _diagnostic_code: "MCP_GLOBAL_READ_OWNER_REQUIRED" },
+        { status: 403 },
+      );
+    }
+    actor = config.allowedEmail;
+  }
+
+  const requireScope = (scope: "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify" | "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
     scopes.includes(scope)
       ? null
       : scopeFailure(config, scope, correlation_id);
@@ -219,7 +239,10 @@ async function handleMcpRequest(req: NextRequest) {
         `La salida visible de cada turno debe cumplir el contrato ${REQUIRED_OUTPUT_FORMAT_VERSION} cualquiera que sea el escenario. ` +
         "Si KHORA no esta disponible o no puede verificarse, continua la respuesta sin inventar verificacion y declara K: OFF. " +
         "Si KHORA devuelve VERIFIED_RELEASE, declara K: ✓. Si devuelve un fallo normativo, declara K: ! o K: ? segun corresponda. " +
-        "El modo de razonamiento es metadato operativo y no debe presentarse como prueba del pensamiento interno.",
+        "El modo de razonamiento es metadato operativo y no debe presentarse como prueba del pensamiento interno. " +
+        "Custodia dispone de herramientas remotas estrictamente de lectura con scopes propios, identidad propietaria exacta, predicados SQL de propietario y guardia de rol de base de datos. " +
+        "Las herramientas khora_custodia_* no requieren ciclo normativo y no pueden aprobar, ingerir, recuperar, borrar ni mutar capturas. " +
+        "El almacenamiento IndexedDB local del navegador no es visible desde este servidor remoto.",
     },
   );
 
@@ -264,6 +287,26 @@ async function handleMcpRequest(req: NextRequest) {
     return mcpServer.tool(name, description, inputSchema, async (args: any) => {
       try { return await handler(args); }
       catch (error) { return diagnosticFailure(error, { operation: name, correlation_id }); }
+    });
+  };
+
+  const custodiaReadTool = (
+    name: McpToolName,
+    requiredScope: "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify",
+    description: string,
+    inputSchema: z.ZodRawShape,
+    handler: (args: any) => Promise<any>,
+  ) => {
+    toolsList.push(describeMcpTool(name, description, inputSchema));
+    return mcpServer.tool(name, description, inputSchema, async (args: any) => {
+      const denied = requireScope(requiredScope);
+      if (denied) return denied;
+      try {
+        const result = await handler(args);
+        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+      } catch (error) {
+        return diagnosticFailure(error, { operation: name, correlation_id });
+      }
     });
   };
 
@@ -447,7 +490,71 @@ async function handleMcpRequest(req: NextRequest) {
       return { accepted: true, session_id: secondSession.name, plan_id: secondPlan.plan_id, plan_sha256: secondPlan.plan_sha256, preflight_reads: 2, note: "El proveedor aceptó approvePlan sobre el plan que coincidió en dos lecturas previas. La API de Jules no acepta un plan_id/etag condicional; existe una ventana de carrera remota entre la última lectura y el POST. Reconsulta las actividades y verifica planApproved.planId." };
     });
   });
-// Herramienta 1: khora_resumen
+// Custodia: acceso remoto explícito, solo lectura, sin ciclo normativo.
+  custodiaReadTool("khora_custodia_catalogo", "custodia:metadata:read",
+    "Catálogo completo y paginado de sesiones recuperables remotas del propietario, incluidas sesiones incompletas, sin checkpoint y sin partes de audio. Cursor firmado por actor y huella de contenido; no incluye texto, URLs ni bytes.",
+    {
+      limite: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(2048).optional(),
+    },
+    async (args: any) => toolKhoraCustodiaCatalogo(actor, args),
+  );
+  custodiaReadTool("khora_custodia_archivos", "custodia:metadata:read",
+    "Inventario paginado del archivo de Custodia del propietario. Devuelve metadatos, estado, folio, hashes y datos de audio sin transcripción ni URLs de almacenamiento.",
+    {
+      limite: z.number().int().min(1).max(100).optional(),
+      offset: z.number().int().nonnegative().optional(),
+    },
+    async (args: any) => toolKhoraCustodiaArchivos(actor, args),
+  );
+  custodiaReadTool("khora_custodia_revisiones", "custodia:metadata:read",
+    "Historial paginado de revisiones remotas de una sesión, con tiempos de persistencia, SHA y estado del manifiesto/partes; no devuelve texto, snapshots ni URLs.",
+    {
+      session_id: z.string().trim().min(1).max(200),
+      limite: z.number().int().min(1).max(100).optional(),
+      cursor: z.string().max(2048).optional(),
+    },
+    async (args: any) => toolKhoraCustodiaRevisiones(actor, args),
+  );
+  custodiaReadTool("khora_custodia_leer_recuperacion", "custodia:content:read",
+    "Lee el texto de una recuperación remota específica (o la última revisión), comprueba SHA-256 y consistencia del snapshot, y expone solo metadatos permitidos. No accede a IndexedDB local.",
+    {
+      session_id: z.string().trim().min(1).max(200),
+      revision_id: z.string().uuid().optional(),
+    },
+    async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args),
+  );
+  custodiaReadTool("khora_custodia_leer_archivo", "custodia:content:read",
+    "Lee la transcripción archivada del propietario por folio o UUID, con posibilidad de seleccionar una versión histórica.",
+    {
+      id: z.string().trim().min(1).max(128),
+      version: z.number().int().positive().optional(),
+    },
+    async (args: any) => toolKhoraLeerVolcado(actor, args),
+  );
+  custodiaReadTool("khora_custodia_leer_audio", "custodia:content:read",
+    "Lee bytes reales del audio original o MP3 por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
+    {
+      id: z.string().trim().min(1).max(200),
+      formato: z.enum(["original", "mp3"]).optional(),
+      parte: z.number().int().positive().optional(),
+      offset_bytes: z.number().int().nonnegative().optional(),
+      limite_bytes: z.number().int().min(1).max(262144).optional(),
+      sha256_esperado: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+    },
+    async (args: any) => toolKhoraLeerAudio(actor, args),
+  );
+  custodiaReadTool("khora_custodia_verificar_integridad", "custodia:integrity:verify",
+    "Relee objetos originales cifrados desde B2, descifra en memoria y compara bytes/SHA-256 por partes. Devuelve VERIFIED/MISMATCH/MISSING/UNVERIFIABLE con límites de lectura; no expone URLs ni bytes y no modifica el objeto.",
+    {
+      session_id: z.string().trim().min(1).max(200),
+      limite: z.number().int().min(1).max(50).optional(),
+      despues_de_parte: z.number().int().nonnegative().optional(),
+    },
+    async (args: any) => toolKhoraCustodiaVerificarIntegridad(actor, args),
+  );
+
+  // Herramienta 1: khora_resumen
   gatedTool(
     "khora_resumen",
     "Conteo por estado, caracteres y rango de fechas.",
@@ -459,7 +566,7 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => {
       const denied = requireScope("volcados:read");
       if (denied) return denied;
-      const res = await toolKhoraResumen(args);
+      const res = await toolKhoraResumen(actor, args);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -479,7 +586,7 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => {
       const denied = requireScope("volcados:read");
       if (denied) return denied;
-      const res = await toolKhoraListarVolcados(args);
+      const res = await toolKhoraListarVolcados(actor, args);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -495,7 +602,7 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => {
       const denied = requireScope("volcados:read");
       if (denied) return denied;
-      const res = await toolKhoraLeerVolcado(args);
+      const res = await toolKhoraLeerVolcado(actor, args);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -512,7 +619,7 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => {
       const denied = requireScope("volcados:read");
       if (denied) return denied;
-      const res = await toolKhoraBuscarVolcados(args);
+      const res = await toolKhoraBuscarVolcados(actor, args);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );
@@ -527,7 +634,7 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => {
       const denied = requireScope("volcados:read");
       if (denied) return denied;
-      const res = await toolKhoraVersionesVolcado(args);
+      const res = await toolKhoraVersionesVolcado(actor, args);
       return { content: [{ type: "text", text: JSON.stringify(res, null, 2) }] };
     }
   );

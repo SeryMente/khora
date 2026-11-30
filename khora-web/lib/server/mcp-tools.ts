@@ -2,6 +2,7 @@ import { McpDiagnosticError, diagnose, type McpDiagnostic } from "./mcp-diagnost
 // @l0 L0-002 §4 · @req MCP-TOOL-01/REQ-1
 import { getMcpReadOnlyDb } from "./mcp-db";
 import { descifrarTexto } from "./cripto";
+import { assertCustodiaReadOnlyRole } from "./mcp-custodia";
 
 /**
  * Mapeo 1:1 para plegar acentos preservando exactamente las posiciones de los índices
@@ -49,27 +50,42 @@ async function obtenerColumnasTabla(tabla: string): Promise<string[]> {
 /**
  * Resuelve folio o UUID a UUID de volcado
  */
-async function resolverVolcadoId(idOFolio: string): Promise<string | null> {
+async function resolverVolcadoId(actor: string, idOFolio: string): Promise<string | null> {
   const db = getMcpReadOnlyDb();
-  if (/^\d+$/.test(idOFolio.trim())) {
-    const res = await db.query<{ id: string }>(
-      `SELECT id FROM volcado WHERE folio = $1`,
-      [parseInt(idOFolio.trim(), 10)]
-    );
-    return res.rowCount && res.rows[0] ? res.rows[0].id : null;
+  const value = idOFolio.trim();
+  const res = await db.query<{ id: string }>(
+    "SELECT id::text AS id FROM volcado WHERE usuario=$1 AND (id::text=$2 OR folio::text=$2) LIMIT 1",
+    [actor, value],
+  );
+  return res.rowCount && res.rows[0] ? res.rows[0].id : null;
+}
+
+const VOLCADO_READ_COLUMNS = [
+  "id", "folio", "titulo", "texto", "sha256", "chars", "origen", "usuario",
+  "recibido_en", "estado", "audio_url", "audio_bytes", "duracion_seg", "fuente",
+  "version_aprobada", "sha256_aprobado", "aprobado_en", "aprobador", "session_id",
+] as const;
+
+async function columnasVolcadoLectura(): Promise<string[]> {
+  const current = await obtenerColumnasTabla("volcado");
+  const allowed = new Set<string>(VOLCADO_READ_COLUMNS);
+  const selected = current.filter((name) => allowed.has(name));
+  if (!selected.includes("id") || !selected.includes("usuario") || !selected.includes("texto")) {
+    throw new McpDiagnosticError("MCP_VOLCADO_SCHEMA_INCOMPLETE");
   }
-  return idOFolio;
+  return selected;
 }
 
 // 1. khora_resumen
-export async function toolKhoraResumen(args: {
+export async function toolKhoraResumen(actor: string, args: {
   fecha_inicio?: string;
   fecha_fin?: string;
   estado?: string;
 }) {
   const db = getMcpReadOnlyDb();
-  const where: string[] = [];
-  const params: any[] = [];
+  await assertCustodiaReadOnlyRole(db);
+  const where: string[] = ["usuario=$1"];
+  const params: any[] = [actor];
 
   if (args.fecha_inicio) {
     params.push(args.fecha_inicio);
@@ -110,7 +126,7 @@ export async function toolKhoraResumen(args: {
 }
 
 // 2. khora_listar_volcados
-export async function toolKhoraListarVolcados(args: {
+export async function toolKhoraListarVolcados(actor: string, args: {
   estado?: string;
   fecha_inicio?: string;
   fecha_fin?: string;
@@ -119,11 +135,11 @@ export async function toolKhoraListarVolcados(args: {
   offset?: number;
 }) {
   const db = getMcpReadOnlyDb();
-  const columnas = await obtenerColumnasTabla("volcado");
-  const selectCols = columnas.length > 0 ? columnas.map((c) => `"${c}"`).join(", ") : "*";
-
-  const where: string[] = [];
-  const params: any[] = [];
+  await assertCustodiaReadOnlyRole(db);
+  const columnas = await columnasVolcadoLectura();
+  const selectCols = columnas.map((c) => `"${c}"`).join(", ");
+  const where: string[] = ["usuario=$1"];
+  const params: any[] = [actor];
 
   if (args.estado) {
     params.push(args.estado);
@@ -191,22 +207,22 @@ export async function toolKhoraListarVolcados(args: {
 }
 
 // 3. khora_leer_volcado
-export async function toolKhoraLeerVolcado(args: {
-  id: string; // Folio o UUID
+export async function toolKhoraLeerVolcado(actor: string, args: {
+  id: string;
   version?: number;
 }) {
   const db = getMcpReadOnlyDb();
-  const volcadoId = await resolverVolcadoId(args.id);
+  await assertCustodiaReadOnlyRole(db);
+  const volcadoId = await resolverVolcadoId(actor, args.id);
 
   if (!volcadoId) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
   }
 
-  // Leer volcado principal con SELECT dinámico
-  const columnas = await obtenerColumnasTabla("volcado");
-  const selectCols = columnas.length > 0 ? columnas.map((c) => `"${c}"`).join(", ") : "*";
-
-  const res = await db.query(`SELECT ${selectCols} FROM volcado WHERE id = $1`, [volcadoId]);
+  // Selección explícita y filtro obligatorio del propietario.
+  const columnas = await columnasVolcadoLectura();
+  const selectCols = columnas.map((c) => `"${c}"`).join(", ");
+  const res = await db.query(`SELECT ${selectCols} FROM volcado WHERE id = $1 AND usuario=$2`, [volcadoId, actor]);
   if (res.rowCount === 0) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
   }
@@ -216,10 +232,11 @@ export async function toolKhoraLeerVolcado(args: {
   if (args.version !== undefined && args.version !== null) {
     // Buscar versión específica
     const vRes = await db.query(
-      `SELECT version, texto, sha256, motivo, creado_en, usuario
+      `SELECT version, texto, sha256, motivo, creado_en
        FROM volcado_version
-       WHERE volcado_id = $1 AND version = $2`,
-      [volcadoId, args.version]
+       WHERE volcado_id = $1 AND version = $2
+          AND EXISTS (SELECT 1 FROM volcado owner_row WHERE owner_row.id=volcado_version.volcado_id AND owner_row.usuario=$3)`,
+      [volcadoId, args.version, actor]
     );
 
     if (vRes.rowCount === 0) {
@@ -245,7 +262,7 @@ export async function toolKhoraLeerVolcado(args: {
       sha256: vRow.sha256,
       motivo: vRow.motivo,
       creado_en: vRow.creado_en,
-      usuario: vRow.usuario,
+      usuario: volcado.usuario,
       es_version_historica: true,
       error_descifrado: errorDescifrado,
       ...(errorDescifrado ? { diagnosticos: [diagnose(new McpDiagnosticError("MCP_DECRYPTION_FAILED"), { operation: "khora_leer_volcado" })] } : {}),
@@ -273,7 +290,7 @@ export async function toolKhoraLeerVolcado(args: {
 }
 
 // 4. khora_buscar_volcados
-export async function toolKhoraBuscarVolcados(args: {
+export async function toolKhoraBuscarVolcados(actor: string, args: {
   busqueda: string;
   limite?: number;
   offset?: number;
@@ -281,16 +298,16 @@ export async function toolKhoraBuscarVolcados(args: {
   if (!args.busqueda || !args.busqueda.trim()) {
     throw new McpDiagnosticError("MCP_INPUT_INVALID");
   }
-
   const db = getMcpReadOnlyDb();
-  const columnas = await obtenerColumnasTabla("volcado");
-  const selectCols = columnas.length > 0 ? columnas.map((c) => `"${c}"`).join(", ") : "*";
+  await assertCustodiaReadOnlyRole(db);
+  const columnas = await columnasVolcadoLectura();
+  const selectCols = columnas.map((c) => `"${c}"`).join(", ");
 
   const limite = Math.min(Math.max(args.limite || 20, 1), 100);
   const offset = Math.max(args.offset || 0, 0);
 
   // Obtener volcados para filtrado y búsqueda de acentos en memoria
-  const res = await db.query(`SELECT ${selectCols} FROM volcado ORDER BY recibido_en DESC`);
+  const res = await db.query(`SELECT ${selectCols} FROM volcado WHERE usuario=$1 ORDER BY recibido_en DESC`, [actor]);
 
   const busquedaFolded = foldAccents(args.busqueda.trim());
   const resultados: any[] = [];
@@ -341,11 +358,12 @@ export async function toolKhoraBuscarVolcados(args: {
 }
 
 // 5. khora_versiones_volcado
-export async function toolKhoraVersionesVolcado(args: {
-  volcado_id: string; // Folio o UUID
+export async function toolKhoraVersionesVolcado(actor: string, args: {
+  volcado_id: string;
 }) {
   const db = getMcpReadOnlyDb();
-  const id = await resolverVolcadoId(args.volcado_id);
+  await assertCustodiaReadOnlyRole(db);
+  const id = await resolverVolcadoId(actor, args.volcado_id);
 
   if (!id) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
@@ -354,8 +372,8 @@ export async function toolKhoraVersionesVolcado(args: {
   // Verificar existencia de volcado y versión aprobada
   const vRes = await db.query(
     `SELECT id, folio, titulo, estado, version_aprobada, sha256_aprobado, aprobado_en, aprobador
-     FROM volcado WHERE id = $1`,
-    [id]
+     FROM volcado WHERE id = $1 AND usuario=$2`,
+    [id, actor]
   );
 
   if (vRes.rowCount === 0) {
@@ -370,14 +388,16 @@ export async function toolKhoraVersionesVolcado(args: {
   let versiones: any[] = [];
   try {
     const verRes = await db.query(
-      `SELECT version, sha256, motivo, creado_en, usuario
+      `SELECT version, sha256, motivo, creado_en
        FROM volcado_version
        WHERE volcado_id = $1
+         AND EXISTS (SELECT 1 FROM volcado owner_row WHERE owner_row.id=volcado_version.volcado_id AND owner_row.usuario=$2)
        ORDER BY version ASC`,
-      [id]
+      [id, actor]
     );
     versiones = verRes.rows.map((r) => ({
       ...r,
+      usuario: actor,
       es_aprobada: volcado.version_aprobada === r.version,
     }));
   } catch (e) {
@@ -393,8 +413,9 @@ export async function toolKhoraVersionesVolcado(args: {
       `SELECT accion, estado_anterior, estado_nuevo, version, sha256, usuario, created_at
        FROM volcado_revision_auditoria
        WHERE volcado_id = $1
+         AND EXISTS (SELECT 1 FROM volcado owner_row WHERE owner_row.id=volcado_revision_auditoria.volcado_id AND owner_row.usuario=$2)
        ORDER BY created_at ASC`,
-      [id]
+      [id, actor]
     );
     auditoria = audRes.rows;
   } catch (e) {

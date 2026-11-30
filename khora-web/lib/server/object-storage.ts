@@ -1,7 +1,7 @@
 /** Native Backblaze B2 transport. Master credentials and account token remain server-only. */
 import { createHash, randomUUID } from 'node:crypto';
-import { del as delBlob } from '@vercel/blob';
-import { b2ObjectUrl, parseB2ObjectUrl, legacyBlobUrl, safeObjectKey, stagingKeyForSession } from '../storage/object-reference';
+import { del as delBlob, get as getBlob } from '@vercel/blob';
+import { b2ObjectUrl, parseB2ObjectUrl, legacyBlobUrl, parseLegacyBlobReference, safeObjectKey, stagingKeyForSession } from '../storage/object-reference';
 
 type B2Auth = {
   accountId: string;
@@ -16,6 +16,31 @@ export const B2_MULTIPART_PART_SIZE = 16 * 1024 * 1024;
 const B2_MULTIPART_PART_RETRIES = 3;
 const B2_MULTIPART_RETRY_BASE_DELAY_MS = 500;
 const B2_MULTIPART_PART_TIMEOUT_MS = 60000;
+
+type LegacyBlobReader = (pathname: string, access: 'public' | 'private', signal: AbortSignal) => Promise<Response>;
+
+const readLegacyBlob: LegacyBlobReader = async (pathname, access, signal) => {
+  // Pass a pathname, never a database-supplied URL, to the official SDK.
+  // The SDK constructs the Blob origin from the configured store token.
+  const encodedPathname = pathname.split('/').map(encodeURIComponent).join('/');
+  try {
+    const result = await getBlob(encodedPathname, { access, abortSignal: signal });
+    if (!result) return new Response(null, { status: 404 });
+    return new Response(result.stream, { status: result.statusCode, headers: Object.fromEntries(result.headers.entries()) });
+  } catch (error) {
+    if (error instanceof Error && /\b403\b/.test(error.message)) {
+      throw new Error('storage_legacy_temporarily_unavailable');
+    }
+    throw error;
+  }
+};
+
+let legacyBlobReader: LegacyBlobReader = readLegacyBlob;
+
+/** Test seam: keeps legacy reads deterministic without contacting Blob. */
+export function setLegacyBlobReaderForTesting(reader: LegacyBlobReader | null) {
+  legacyBlobReader = reader ?? readLegacyBlob;
+}
 
 type B2HttpError = Error & {
   status?: number;
@@ -149,7 +174,7 @@ export async function inspectB2ReadOnly() {
     sseB2:bucket.defaultServerSideEncryption?.isClientAuthorizedToRead===true && bucket.defaultServerSideEncryption?.value?.mode==='SSE-B2' && bucket.defaultServerSideEncryption?.value?.algorithm==='AES256',
     corsRules:bucket.corsRules||[] };
 }
-export function isStoredObjectUrl(value:string) { return legacyBlobUrl(value) || parseB2ObjectUrl(value,storageLocation())!==null; }
+export function isStoredObjectUrl(value:string) { return parseLegacyBlobReference(value)!==null || parseB2ObjectUrl(value,storageLocation())!==null; }
 export function legacyBlobReadsEnabled() { return process.env.KHORA_LEGACY_BLOB_READS_ENABLED === 'true'; }
 export function describeStoredObject(value:string) {
   const c=storageLocation();
@@ -170,17 +195,18 @@ export function describeStoredObject(value:string) {
 export function isLegacyBlobTemporarilyUnavailable(error:unknown) {
   return error instanceof Error && error.message === 'storage_legacy_temporarily_unavailable';
 }
-export async function fetchStoredObject(value:string,_init?:RequestInit):Promise<Response> {
+export async function fetchStoredObject(value:string,init?:RequestInit):Promise<Response> {
   const c=storageLocation(),key=parseB2ObjectUrl(value,c);
+  const timeoutSignal=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const signal=init?.signal ? AbortSignal.any([init.signal,timeoutSignal]) : timeoutSignal;
   if(key!==null) {
     const auth=await authorize();
-    return fetch(fileDownloadUrl(auth,c.bucket,key),{headers:{Authorization:auth.authorizationToken},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
+    return fetch(fileDownloadUrl(auth,c.bucket,key),{headers:{Authorization:auth.authorizationToken},cache:'no-store',redirect:'error',signal});
   }
-  if(!legacyBlobUrl(value)) throw new Error('storage_reference_not_allowed');
+  const legacy = parseLegacyBlobReference(value);
+  if(!legacy) throw new Error('storage_reference_not_allowed');
   if(!legacyBlobReadsEnabled()) throw new Error('storage_legacy_temporarily_unavailable');
-  const response=await fetch(value,{cache:'no-store',redirect:'error',signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS)});
-  if(response.status===403) throw new Error('storage_legacy_temporarily_unavailable');
-  return response;
+  return legacyBlobReader(legacy.pathname, legacy.access, signal);
 }
 export async function putEncryptedObject(pathname:string,data:Buffer,options:{access:'public';contentType?:string;addRandomSuffix?:boolean}) {
   if(data.length<32||data.subarray(0,4).toString('ascii')!=='KHC1') throw new Error('storage_requires_encrypted_envelope');
@@ -262,12 +288,18 @@ export async function finalizeStagingUpload(sessionId:string,uploadId:string,tot
 export function isStagingObject(value:string,sessionId:string) {
   const c=storageLocation(),key=parseB2ObjectUrl(value,c);
   if(key!==null)return stagingKeyForSession(key,sessionId);
-  return legacyBlobUrl(value)&&new URL(value).pathname.startsWith(`/staging/audio/${sessionId}/`);
+  const legacy = parseLegacyBlobReference(value);
+  return legacy !== null && legacy.pathname.startsWith(`staging/audio/${sessionId}/`);
 }
 export async function deleteStagedObject(value:string,sessionId:string) {
   if(!isStagingObject(value,sessionId))throw new Error('storage_delete_not_staging');
   const c=storageLocation(),key=parseB2ObjectUrl(value,c);
-  if(key===null){await delBlob(value);return;}
+  if(key===null){
+    const legacy = parseLegacyBlobReference(value);
+    if(!legacy) throw new Error('storage_delete_not_staging');
+    await delBlob(legacy.pathname);
+    return;
+  }
   const auth=await authorize();
   const versions=await b2Json<{files:Array<{fileName:string;fileId:string;action:string}>;nextFileName?:string|null;nextFileId?:string|null}>(auth,'b2_list_file_versions',
     {bucketId:c.bucketId,prefix:key,maxFileCount:10});

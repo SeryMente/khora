@@ -61,6 +61,33 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
     assert.equal(inserted.token_prefix, result.token.slice(0, 21));
     assert.notEqual(inserted.token_hash, result.token);
 
+    const custodyToken = await createManualMcpToken({
+      usuario: "operador@khora.app",
+      scopes: ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"],
+      expiresInDays: 90,
+      label: "Custodia read-only",
+    });
+    assert.equal(custodyToken.record.scope, "custodia:metadata:read custodia:content:read custodia:integrity:verify");
+
+    await assert.rejects(
+      createManualMcpToken({
+        usuario: "intruso@example.invalid",
+        scopes: ["custodia:metadata:read"],
+        expiresInDays: 90,
+        label: "not owner",
+      }),
+      /MCP_GLOBAL_READ_OWNER_REQUIRED/,
+    );
+
+    const julesOnlyToken = await createManualMcpToken({
+      usuario: "jules-user@example.invalid",
+      scopes: ["jules:read", "norm:turn"],
+      expiresInDays: 30,
+      label: "Jules ACL user",
+    });
+    assert.equal(julesOnlyToken.record.usuario, "jules-user@example.invalid");
+    assert.equal(julesOnlyToken.record.scope, "norm:turn jules:read");
+
     const julesReadToken = await createManualMcpToken({
       usuario: "operador@khora.app",
       scopes: ["jules:read"],

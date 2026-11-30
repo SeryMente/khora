@@ -14,7 +14,7 @@ export const runtime = "nodejs";
 async function getUserEmail() {
   const session = await auth();
   const userEmail = session?.user?.email;
-  return typeof userEmail === "string" && userEmail.trim() ? userEmail : null;
+  return typeof userEmail === "string" && userEmail.trim() ? userEmail.trim() : null;
 }
 
 function sameOrigin(req: NextRequest) {

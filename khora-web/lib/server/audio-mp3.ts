@@ -13,15 +13,68 @@ import { asegurarCustodiaContinua } from "./custodia-schema";
 import { evaluarCustodiaAudio } from "../audio/custodia";
 export const MAX_AUDIO_BYTES=128*1024*1024;
 export const hashAudio=(b:Buffer)=>createHash("sha256").update(b).digest("hex");
-export async function leerBlobVerificado(url:string,bytes:number,sha:string):Promise<Buffer>{
-  if(!isStoredObjectUrl(url))throw new Error("blob_host_no_permitido");
-  if(!Number.isSafeInteger(bytes)||bytes<=0||bytes>MAX_AUDIO_BYTES||!/^[a-f0-9]{64}$/i.test(sha))throw new Error("audio_manifest_invalido");
-  const r=await fetchStoredObject(url,{cache:"no-store",signal:AbortSignal.timeout(30000),redirect:"error"});
-  if(!r.ok||!r.body)throw new Error("blob_inaccesible");
-  const reader=r.body.getReader();const chunks:Buffer[]=[];let total=0;
-  try {while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>MAX_AUDIO_BYTES+1024){await reader.cancel();throw new Error("audio_demasiado_grande");}chunks.push(Buffer.from(value));}}finally{reader.releaseLock();}
-  const clear=descifrarBytes(Buffer.concat(chunks));
-  if(clear.length!==bytes||hashAudio(clear)!==sha.toLowerCase())throw new Error("audio_integridad_rota");
+export type LeerBlobOptions = {
+  maxResponseBytes?: number;
+  timeoutMs?: number;
+  onBytesRead?: (bytes: number) => void;
+};
+
+export async function leerBlobVerificado(
+  url: string,
+  bytes: number,
+  sha: string,
+  options: LeerBlobOptions = {},
+): Promise<Buffer> {
+  if (!isStoredObjectUrl(url)) throw new Error("blob_host_no_permitido");
+  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_AUDIO_BYTES || !/^[a-f0-9]{64}$/i.test(sha)) {
+    throw new Error("audio_manifest_invalido");
+  }
+  const maxResponseBytes = Math.min(MAX_AUDIO_BYTES + 1024, options.maxResponseBytes ?? MAX_AUDIO_BYTES + 1024);
+  const timeoutMs = Math.min(30000, Math.max(1, options.timeoutMs ?? 30000));
+  if (!Number.isSafeInteger(maxResponseBytes) || maxResponseBytes < 1) throw new Error("audio_manifest_invalido");
+  if (bytes > maxResponseBytes) throw new Error("audio_custodia_byte_budget_exceeded");
+
+  const response = await fetchStoredObject(url, {
+    cache: "no-store",
+    signal: AbortSignal.timeout(timeoutMs),
+    redirect: "error",
+  });
+  if (!response.ok || !response.body) {
+    if (response.status === 404) throw new Error("blob_no_encontrado");
+    throw new Error("blob_inaccesible");
+  }
+  const contentLength = Number(response.headers.get("content-length") || 0);
+  if (Number.isSafeInteger(contentLength) && contentLength > maxResponseBytes) {
+    await response.body.cancel().catch(() => undefined);
+    throw new Error("audio_custodia_byte_budget_exceeded");
+  }
+  const reader = response.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      options.onBytesRead?.(value.length);
+      if (total > maxResponseBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new Error("audio_custodia_byte_budget_exceeded");
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const encrypted = Buffer.concat(chunks);
+  for (const chunk of chunks) chunk.fill(0);
+  let clear: Buffer;
+  try { clear = descifrarBytes(encrypted); }
+  finally { encrypted.fill(0); }
+  if (clear.length !== bytes || hashAudio(clear) !== sha.toLowerCase()) {
+    clear.fill(0);
+    throw new Error("audio_integridad_rota");
+  }
   return clear;
 }
 async function ffmpeg(args:string[]):Promise<number>{

@@ -3,7 +3,7 @@ import { getDb } from "./neon";
 import { getMcpConfig } from "./mcp-config";
 
 export const MANUAL_MCP_TOKEN_PREFIX = "khora_mcp_v1_";
-export const MANUAL_MCP_SCOPES = ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
+export const MANUAL_MCP_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
 export const MANUAL_MCP_DEFAULT_EXPIRY_DAYS = 90;
 
 type ManualScope = (typeof MANUAL_MCP_SCOPES)[number];
@@ -66,12 +66,21 @@ export async function createManualMcpToken(params: {
   const expiresInDays = normalizeExpiryDays(params.expiresInDays);
   const config = getMcpConfig();
   if (!config) throw new Error("MCP_CONFIG_MISSING");
+  const ownerReadScopes = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
+  const isOwner = params.usuario.trim().toLowerCase() === config.allowedEmail.trim().toLowerCase();
+  if (scopes.some((scope) => ownerReadScopes.has(scope)) && !isOwner) {
+    throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
+  }
+  if (!isOwner && scopes.some((scope) => !["jules:read", "jules:write", "norm:turn"].includes(scope))) {
+    throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
+  }
+  const canonicalActor = isOwner ? config.allowedEmail : params.usuario.trim();
 
   const rawToken = MANUAL_MCP_TOKEN_PREFIX + generateRandomToken(32);
   const tokenHash = hashString(rawToken);
   const tokenPrefix = rawToken.slice(0, MANUAL_MCP_TOKEN_PREFIX.length + 8);
   const etiqueta = normalizeLabel(params.label);
-  const generacion = await obtenerGeneracionRevocacion(params.usuario);
+  const generacion = await obtenerGeneracionRevocacion(canonicalActor);
   const expiraEn = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000);
 
   const db = getDb();
@@ -80,7 +89,7 @@ export async function createManualMcpToken(params: {
       "(token_hash, token_prefix, usuario, resource, scope, generacion, etiqueta, expira_en) " +
       "VALUES ($1,$2,$3,$4,$5,$6,$7,$8) " +
       "RETURNING id::text AS id, token_prefix, usuario, resource, scope, generacion, etiqueta, emitido_en, expira_en, ultimo_uso_en, revocado_en",
-    [tokenHash, tokenPrefix, params.usuario, config.canonicalUrl, scopes.join(" "), generacion, etiqueta, expiraEn]
+    [tokenHash, tokenPrefix, canonicalActor, config.canonicalUrl, scopes.join(" "), generacion, etiqueta, expiraEn]
   );
 
   return {
