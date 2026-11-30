@@ -113,6 +113,13 @@ export function routeFixture(options: { scopes?: string[]; revoked?: boolean; de
       normalizeSourceName: mockNormalizeSourceName,
     },
     "@/lib/server/mcp-audios": { toolKhoraListarAudios: (_actor:string,args:unknown)=>business("ListarAudios")(args), toolKhoraLeerAudio: (_actor:string,args:unknown)=>business("LeerAudio")(args) },
+    "@/lib/server/mcp-custodia": {
+      toolKhoraCustodiaCatalogo: (_actor: string, args: unknown) => business("CustodiaCatalogo")(args),
+      toolKhoraCustodiaArchivos: (_actor: string, args: unknown) => business("CustodiaArchivos")(args),
+      toolKhoraCustodiaRevisiones: (_actor: string, args: unknown) => business("CustodiaRevisiones")(args),
+      toolKhoraCustodiaLeerRecuperacion: (_actor: string, args: unknown) => business("CustodiaLeerRecuperacion")(args),
+      toolKhoraCustodiaVerificarIntegridad: (_actor: string, args: unknown) => business("CustodiaVerificarIntegridad")(args),
+    },
     "@/lib/server/mcp-tools": Object.fromEntries(["Resumen", "ListarVolcados", "LeerVolcado", "BuscarVolcados", "VersionesVolcado"].map(n => ["toolKhora" + n, business(n)])),
     "@/lib/server/mcp-ui-review": { toolKhoraUiReview: business("UiReview") },
     "@/lib/server/mcp-observability": Object.fromEntries(["EstadoVivo", "EventosRecientes", "ObservacionInstantanea", "EventosDesde"].map(n => ["toolKhora" + n, business(n)])),
