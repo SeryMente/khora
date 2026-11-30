@@ -1,18 +1,23 @@
 # Deploy to Production Workflow
 
 This workflow automates the deployment of the `khora-web` application to Vercel upon pushing to the `main` branch.
-This automates the previously manual process executed via the local terminal (using `npx vercel --prod`), effectively completing the CI/CD pipeline allowing `post-deploy-smoke.yml` to trigger automatically off the deployment status.
 
-## Required Secrets
+## Required GitHub Secrets
 
-For this workflow to function correctly, the following secrets must be properly configured in the GitHub repository's secrets settings:
+- `VERCEL_TOKEN`: Vercel personal access token for deployment.
+- `VERCEL_ORG_ID`: Vercel team/organization ID.
+- `VERCEL_PROJECT_ID`: Vercel project ID for `khora-web`.
 
-*   **`VERCEL_TOKEN`**: A personal access token from Vercel used to authenticate the deployment.
-*   **`VERCEL_ORG_ID`**: The Vercel organization ID where the project is hosted.
-*   **`VERCEL_PROJECT_ID`**: The unique project ID for `khora-web` in Vercel.
+If any are missing, the workflow will fail to deploy but will not prevent pushing to `main`.
 
-If any of these secrets are missing, the workflow will fail to deploy to Vercel but won't prevent pushing to `main`.
+## Database migration boundary
 
-## Race Conditions Note
+Database schema migrations are released separately through the Neon migration procedure: prepare on a temporary branch, run the application's read-only/schema guards there, then apply to the production branch and verify by read-back before deploying code that depends on the schema.
 
-If a manual deployment via the Vercel CLI (`npx vercel --prod`) is run simultaneously with this GitHub Action workflow, both deployments can coexist as there are no locks enforced by Vercel. It is recommended to rely solely on the automated GitHub Actions deployment. If manual deployments are performed, their results will not trigger the post-deploy smoke tests unless a manual GitHub deployment is also simulated.
+The deploy runner deliberately does **not** retrieve `DATABASE_URL` from Vercel. Vercel Secret values are not readable through `vercel pull` or `vercel env run`; the CLI replaces them with `[SENSITIVE]` or omits them. Passing those placeholders to a database client is invalid and can cause DNS errors. Do not downgrade database credentials to plain/config variables to make CI migrations work.
+
+The existing `khora-web/scripts/migrate-runtime.mjs` remains available for a controlled environment that already has a valid `DATABASE_URL` in its process environment. It is not invoked by this deploy workflow. Before any production deployment that introduces a schema dependency, apply and verify the required migration through Neon first. The runtime migrations in `migrate-runtime.mjs` (023–029 and 032) were checked on production on 2026-11-30; migration 034 was also applied and verified.
+
+## Race conditions
+
+If a manual deployment via the Vercel CLI (`npx vercel --prod`) runs simultaneously with this GitHub Action, both deployments can coexist because Vercel does not enforce a shared lock. Prefer the automated GitHub Actions deployment. A manual deployment does not automatically trigger the post-deploy smoke tests unless a corresponding GitHub Deployment status is also created.
