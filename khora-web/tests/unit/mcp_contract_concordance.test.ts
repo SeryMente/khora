@@ -495,13 +495,13 @@ test("Jules approval rejects a changed plan fingerprint even when the plan id st
   } finally { await client.close(); await fixture.close(); }
 });
 test("Jules ACL uses the authenticated OAuth subject, never a caller-supplied identity", async () => {
-  const readFixture = routeFixture(); const readClient = await connect(readFixture);
+  const readFixture = routeFixture({ scopes: ["jules:read"], subject: "fixture-actor" }); const readClient = await connect(readFixture);
   try {
     const read = await readClient.callTool({ name: "jules_list_sources", arguments: input("jules_list_sources") });
     assert.notEqual(read.isError, true);
     assert.deepEqual(readFixture.aclSubjects, ["fixture-actor"]);
   } finally { await readClient.close(); await readFixture.close(); }
-  const writeFixture = routeFixture(); const writeClient = await connect(writeFixture);
+  const writeFixture = routeFixture({ scopes: ["jules:write"], subject: "fixture-actor" }); const writeClient = await connect(writeFixture);
   try {
     const write = await writeClient.callTool({ name: "jules_create_session", arguments: input("jules_create_session") });
     assert.notEqual(write.isError, true);
