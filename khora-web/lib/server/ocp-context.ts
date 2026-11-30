@@ -50,7 +50,7 @@ function inspectBoc(value: unknown, depth = 0): void {
     return;
   }
   if (Array.isArray(value)) {
-    if (value.length > 512) throw new Error("BOC_ARRAY_TOO_LARGE");
+    if (value.length > 24) throw new Error("BOC_ARRAY_TOO_LARGE");
     for (const item of value) inspectBoc(item, depth + 1);
     return;
   }
@@ -103,7 +103,7 @@ export function parseOcpContextInput(value: unknown): OcpWorkingContextInput {
     if (typeof ipz !== "string" || Array.from(ipz.trim()).length === 0 || Array.from(ipz.trim()).length > 1500) {
     throw new Error("IPZ_INVALID");
   }
-  if (!Array.isArray(sourceHashes) || sourceHashes.length > 512 ||
+  if (!Array.isArray(sourceHashes) || sourceHashes.length > 16 ||
       !sourceHashes.every((item) => typeof item === "string" && SHA_RE.test(item))) {
     throw new Error("SOURCE_HASH_INVALID");
   }
