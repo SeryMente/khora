@@ -70,7 +70,7 @@ def _allowed_path(path, method):
 
 
 class ChatIdentityGuard:
-    def __init__(self, app, *, key, allowed_origin, clock=time.time):
+    def __init__(self, app, *, key, allowed_origin, clock=time.time, polling=None):
         if not isinstance(key, str) or len(key) < 32:
             raise ValueError("KHORA_API_KEY debe contener al menos 32 caracteres.")
         if not isinstance(allowed_origin, str) or not allowed_origin.startswith("https://"):
@@ -79,6 +79,7 @@ class ChatIdentityGuard:
         self.key = key
         self.allowed_origin = allowed_origin.rstrip("/")
         self.clock = clock
+        self.polling = polling
         self._nonces = OrderedDict()
         self._nonce_lock = threading.Lock()
 
@@ -103,7 +104,7 @@ class ChatIdentityGuard:
             if nonce in self._nonces:
                 return False
             if len(self._nonces) >= MAX_NONCES:
-                self._nonces.popitem(last=False)
+                return False
             self._nonces[nonce] = now + NONCE_TTL_SECONDS
             return True
 
@@ -193,6 +194,11 @@ class ChatIdentityGuard:
         if not self._claim_nonce(nonce, now):
             return await self._fail(send, 401)
 
+        is_polling = path.rstrip("/") == "/ws/socket.io"
+        if is_polling:
+            if self.polling is None or not await self.polling.authorize(scope, subject, bytes(body)):
+                return await self._fail(send, 403)
+
         filtered = [
             (name, value) for name, value in scope.get("headers", [])
             if not name.lower().startswith((b"x-khora", b"x-openwebui", b"x-forwarded", b"remote-user"))
@@ -215,4 +221,6 @@ class ChatIdentityGuard:
                 return {"type": "http.request", "body": bytes(body), "more_body": False}
             return await receive()
 
+        if is_polling:
+            return await self.polling.run(self.app, child, replay_body, send, subject)
         return await self.app(child, replay_body, send)

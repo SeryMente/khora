@@ -124,10 +124,18 @@ class NativeChatRuntime:
         self.key, self.origin = _configure_environment()
         from open_webui.main import app as native_app
         self.native_app = native_app
+        from api.chat_polling import NativePollingGate
+        from open_webui.utils.auth import get_verified_user_by_token
+
+        async def resolve_token(token):
+            return await get_verified_user_by_token(token, getattr(native_app.state, "redis", None))
+
+        polling = NativePollingGate(resolve_token)
         self.asgi_app = ChatIdentityGuard(
             native_app,
             key=self.key,
             allowed_origin=self.origin,
+            polling=polling,
         )
 
     @asynccontextmanager

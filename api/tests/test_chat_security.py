@@ -127,3 +127,17 @@ def test_wrong_origin_and_duplicate_authority_headers_are_rejected():
     headers = signed_headers("GET", "/api/v1/chats")
     headers["x-khora-key"] = "another"
     assert status(asyncio.run(invoke(guard, headers=headers))) == 401
+
+
+def test_socket_io_rejects_websocket_upgrade_and_non_polling_transport():
+    async def app(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    guard = ChatIdentityGuard(app, key=KEY, allowed_origin=ORIGIN)
+    headers = signed_headers("GET", "/ws/socket.io", b"EIO=3&transport=polling")
+    rejected = asyncio.run(invoke(
+        guard, method="GET", path="/ws/socket.io",
+        query=b"EIO=3&transport=polling", headers=headers,
+    ))
+    assert status(rejected) == 403
