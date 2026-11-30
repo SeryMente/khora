@@ -1,5 +1,9 @@
 import { toolKhoraListarAudios, toolKhoraLeerAudio } from "@/lib/server/mcp-audios";
 import {
+  toolKhoraCustodiaCatalogo, toolKhoraCustodiaRevisiones, toolKhoraCustodiaLeerRevision,
+  toolKhoraCustodiaMp3Historial, toolKhoraCustodiaVerificarIntegridad, toolKhoraCustodiaVerificarMp3,
+} from "@/lib/server/mcp-custodia";
+import {
   approvePlan as julesApprovePlan,
   createSession as julesCreateSession,
   getSession as julesGetSession,
@@ -16,7 +20,7 @@ import { McpDiagnosticError, diagnosticFailure, diagnose } from "@/lib/server/mc
 import { installMcpDiagnostics, withHttpDiagnostics } from "@/lib/server/mcp-diagnostic-boundary";
 // @l0 L0-002 §4 · @req MCP-ROUTE-01/REQ-1
 import { NextRequest, NextResponse } from "next/server";
-import { getMcpConfig } from "@/lib/server/mcp-config";
+import { getMcpConfig, isConfiguredMcpOwner } from "@/lib/server/mcp-config";
 import { verifyJwtDetailed } from "@/lib/server/jwt";
 import { obtenerGeneracionRevocacion } from "@/lib/server/oauth";
 import { isProductionEnv } from "@/lib/server/mcp-db";
@@ -81,6 +85,7 @@ const NORM_THINKING_MODE = z.enum(REASONING_MODES).describe(
   "Modo de razonamiento observado para el turno. Usa THINKING cuando la plataforma lo exponga; usa UNKNOWN/UNAVAILABLE cuando no exista una señal operativa. Es metadato, no bloquea la salida."
 );
 const NORM_OUTPUT_FORMAT_VERSION = z.literal(REQUIRED_OUTPUT_FORMAT_VERSION);
+const OWNER_ONLY_MCP_SCOPES = new Set(["volcados:read","runtime:read","norm:turn","custodia:metadata:read","custodia:content:read","custodia:integrity:verify","custodia:audio:read"]);
 
 function withNormTurn<T extends z.ZodRawShape>(fields: T): T & { _norm_turn_token: typeof NORM_TURN_TOKEN; _thinking_mode: typeof NORM_THINKING_MODE; _output_format_version: typeof NORM_OUTPUT_FORMAT_VERSION } {
   return {
@@ -191,15 +196,18 @@ async function handleMcpRequest(req: NextRequest) {
   if (
     !actor ||
     !Number.isSafeInteger(tokenGeneration) ||
-    (!scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
+    (!scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write") && !scopes.some(scope => OWNER_ONLY_MCP_SCOPES.has(scope)))
   ) {
     return makeUnauthorizedResponse(config);
   }
 
-  const requireScope = (scope: "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
-    scopes.includes(scope)
-      ? null
-      : scopeFailure(config, scope, correlation_id);
+  const isOwner = isConfiguredMcpOwner(actor, config);
+  const requireScope = (scope: "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write" | "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify" | "custodia:audio:read") => {
+    if (OWNER_ONLY_MCP_SCOPES.has(scope) && !isOwner) {
+      return diagnosticFailure("MCP_OWNER_REQUIRED", { operation: "authorization", correlation_id });
+    }
+    return scopes.includes(scope) ? null : scopeFailure(config, scope, correlation_id);
+  };
 
   // Verificar revocación de generación para ambos tipos de Bearer.
   const currentGen = await obtenerGeneracionRevocacion(actor);
@@ -235,6 +243,10 @@ async function handleMcpRequest(req: NextRequest) {
     const observedHandler = async (args: any, requireTurn: boolean) => {
       const context = { operation: name, correlation_id };
       try {
+        const toolScopes = MCP_TOOL_SCOPES[name] as readonly string[];
+        if (!isOwner && toolScopes.some(scope => OWNER_ONLY_MCP_SCOPES.has(scope))) {
+          return diagnosticFailure("MCP_OWNER_REQUIRED", { operation: name, correlation_id });
+        }
         if (requireTurn) {
           const denied = await requireNormativeTurn(actor, args._norm_turn_token, args._thinking_mode, args._output_format_version, context);
           if (denied) return denied;
@@ -534,10 +546,50 @@ async function handleMcpRequest(req: NextRequest) {
 
   gatedTool("khora_listar_audios", "Índice paginado de audio original y MP3, incluidas capturas aún abiertas. Solo del propietario autenticado.", {
     limite:z.number().int().min(1).max(100).optional(),offset:z.number().int().nonnegative().optional(),
-  },async(args:any)=>{const denied=requireScope("volcados:read");if(denied)return denied;return {content:[{type:"text",text:JSON.stringify(await toolKhoraListarAudios(actor,args))}]};});
+  },async(args:any)=>{const denied=requireScope("custodia:metadata:read");if(denied)return denied;return {content:[{type:"text",text:JSON.stringify(await toolKhoraListarAudios(actor,args))}]};});
   gatedTool("khora_leer_audio", "Obtiene bytes auténticos verificados de un original o MP3 en bloques Base64. No crea audio ni altera datos. Continuar con siguiente_offset y sha256_esperado fijado al sha256 recibido hasta null. Una captura abierta devuelve un prefijo identificado, no una grabación completa.", {
     id:z.string().describe("Sesión, UUID de volcado o folio"),formato:z.enum(["original","mp3"]).optional(),parte:z.number().int().positive().optional(),offset_bytes:z.number().int().nonnegative().optional(),limite_bytes:z.number().int().min(1).max(262144).optional(),sha256_esperado:z.string().regex(/^[a-f0-9]{64}$/i).optional(),
-  },async(args:any)=>{const denied=requireScope("volcados:read");if(denied)return denied;return {content:[{type:"text",text:JSON.stringify(await toolKhoraLeerAudio(actor,args))}]};});
+  },async(args:any)=>{const denied=requireScope("custodia:audio:read");if(denied)return denied;return {content:[{type:"text",text:JSON.stringify(await toolKhoraLeerAudio(actor,args))}]};});
+
+
+  // Custodia read-only inventory and evidence. No restore, archive, edit, approval or deletion tool is exposed here.
+  gatedTool("khora_custodia_catalogo", "Inventario paginado del servidor Custodia: sesiones abiertas y selladas vinculadas; checkpoints remotos, estado de partes y MP3. No incluye copias locales de IndexedDB.", {
+    limite: z.number().int().min(1).max(100).optional(),
+    cursor: z.string().max(2048).optional(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:metadata:read"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaCatalogo(actor, args)) }] };
+  });
+  gatedTool("khora_custodia_revisiones", "Historial paginado de revisiones de una sesión propia; incluye fechas, SHA y estado de sincronización, sin texto ni snapshots.", {
+    session_id: z.string().uuid(), limite: z.number().int().min(1).max(100).optional(), cursor: z.string().max(2048).optional(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:metadata:read"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaRevisiones(actor, args)) }] };
+  });
+  gatedTool("khora_custodia_leer_revision", "Lee una revisión de texto concreta del propietario. Devuelve el texto solo si el SHA-256 almacenado coincide; no expone el snapshot cifrado ni URLs de objetos.", {
+    session_id: z.string().uuid(), revision_id: z.string().uuid(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:content:read"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaLeerRevision(actor, args)) }] };
+  });
+  gatedTool("khora_custodia_mp3_historial", "Lista metadatos y SHA-256 de versiones MP3 históricas de una sesión. La disponibilidad física debe verificarse por separado.", {
+    session_id: z.string().uuid(), limite: z.number().int().min(1).max(100).optional(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:metadata:read"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaMp3Historial(actor, args)) }] };
+  });
+  gatedTool("khora_custodia_verificar_integridad", "Relee físicamente una página acotada de partes originales y coteja longitud/SHA-256. No devuelve bytes ni localizadores; límite de 32 MiB y 45 s por invocación.", {
+    session_id: z.string().uuid(), limite: z.number().int().min(1).max(50).optional(), despues_de_parte: z.number().int().nonnegative().optional(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:integrity:verify"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaVerificarIntegridad(actor, args)) }] };
+  });
+  gatedTool("khora_custodia_verificar_mp3", "Verifica físicamente el MP3 actual o una versión histórica cotejando longitud/SHA-256. No devuelve el archivo ni el localizador; límite de 32 MiB y 45 s por invocación.", {
+    session_id: z.string().uuid(), sha256: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
+  }, async (args: any) => {
+    const denied = requireScope("custodia:integrity:verify"); if (denied) return denied;
+    return { content: [{ type: "text", text: JSON.stringify(await toolKhoraCustodiaVerificarMp3(actor, args)) }] };
+  });
 
   // Herramienta 6: khora_ui_review
   gatedTool(
@@ -799,7 +851,8 @@ async function handleMcpRequest(req: NextRequest) {
       const requiredScopes = tool.securitySchemes.flatMap((scheme) => scheme.scopes ?? []);
       const properties = (tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
       const requiresNormativeTurn = Object.hasOwn(properties, "_norm_turn_token");
-      return requiredScopes.every((scope) => scopes.includes(scope)) &&
+      const ownerOnly = requiredScopes.some((scope) => OWNER_ONLY_MCP_SCOPES.has(scope));
+      return (!ownerOnly || isOwner) && requiredScopes.every((scope) => scopes.includes(scope)) &&
         (!requiresNormativeTurn || scopes.includes("norm:turn"));
     }),
   }));
