@@ -52,7 +52,8 @@ export async function PUT(request: Request) {
 
   try {
     const contentType = request.headers.get("content-type") || "";
-    if (!/^application\\/json(?:\\s*;|$)/i.test(contentType)) {
+    const normalizedContentType = contentType.toLowerCase();
+    if (normalizedContentType !== "application/json" && !normalizedContentType.startsWith("application/json;")) {
       return NextResponse.json({ error: "Content-Type must be application/json" }, { status: 415, headers: NO_STORE });
     }
     const contentLength = Number(request.headers.get("content-length") || 0);
