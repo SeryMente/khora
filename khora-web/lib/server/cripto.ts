@@ -1,8 +1,7 @@
-import { createCipheriv, createDecipheriv, randomBytes, scryptSync, type DecipherGCM } from "crypto"
+import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "crypto"
 
 const MARCA_TEXTO = "khc1."
 const MARCA_BIN = Buffer.from("KHC1")
-const MARCA_STREAM = Buffer.from("KHC2")
 
 function llave(): Buffer {
   const cruda = process.env.X_KHORA_KEY || ""
@@ -39,68 +38,8 @@ export function cifrarBytes(datos: Buffer): Buffer {
 }
 
 export function descifrarBytes(datos: Buffer): Buffer {
-  if (datos.length >= 32 && datos.subarray(0, 4).equals(MARCA_BIN)) {
-    const descifrador = createDecipheriv("aes-256-gcm", llave(), datos.subarray(4, 16))
-    descifrador.setAuthTag(datos.subarray(16, 32))
-    return Buffer.concat([descifrador.update(datos.subarray(32)), descifrador.final()])
-  }
-  if (datos.length >= 32 && datos.subarray(0, 4).equals(MARCA_STREAM)) {
-    const descifrador = createDecipheriv("aes-256-gcm", llave(), datos.subarray(4, 16))
-    descifrador.setAuthTag(datos.subarray(datos.length - 16))
-    return Buffer.concat([descifrador.update(datos.subarray(16, datos.length - 16)), descifrador.final()])
-  }
-  return datos
-}
-
-/**
- * KHC2 streaming envelope: magic(4) + IV(12) + ciphertext + GCM tag(16).
- * The tag is emitted last so multi-gigabyte payloads never need to be materialized.
- */
-export async function* cifrarStream(datos: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
-  const iv = randomBytes(12)
-  const cifrador = createCipheriv("aes-256-gcm", llave(), iv)
-  yield Buffer.concat([MARCA_STREAM, iv])
-  for await (const chunk of datos) {
-    if (!chunk.byteLength) continue
-    const encrypted = cifrador.update(Buffer.from(chunk))
-    if (encrypted.length) yield encrypted
-  }
-  const final = cifrador.final()
-  if (final.length) yield final
-  yield cifrador.getAuthTag()
-}
-
-/** Streaming KHC2 decoder for future restore tooling; it buffers only the final GCM tag. */
-export async function* descifrarStream(datos: AsyncIterable<Uint8Array>): AsyncGenerator<Buffer> {
-  let pending = Buffer.alloc(0);
-  let decipher: DecipherGCM | null = null;
-
-  for await (const raw of datos) {
-    const chunk = Buffer.from(raw);
-    if (!chunk.length) continue;
-    pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-
-    if (!decipher) {
-      if (pending.length < 16) continue;
-      if (!pending.subarray(0, 4).equals(MARCA_STREAM)) {
-        throw new Error("khc2_stream_invalid_header");
-      }
-      decipher = createDecipheriv("aes-256-gcm", llave(), pending.subarray(4, 16));
-      pending = pending.subarray(16);
-    }
-
-    // Keep the final 16 bytes until the end; they are the GCM authentication tag.
-    if (pending.length > 16) {
-      const ciphertext = pending.subarray(0, pending.length - 16);
-      pending = pending.subarray(pending.length - 16);
-      const clear = decipher.update(ciphertext);
-      if (clear.length) yield clear;
-    }
-  }
-
-  if (!decipher) throw new Error("khc2_stream_truncated_header");
-  if (pending.length !== 16) throw new Error("khc2_stream_truncated_tag");
-  decipher.setAuthTag(pending);
-  const final = decipher.final();
-  if (final.length) yield final;
+  if (datos.length < 32 || !datos.subarray(0, 4).equals(MARCA_BIN)) return datos
+  const descifrador = createDecipheriv("aes-256-gcm", llave(), datos.subarray(4, 16))
+  descifrador.setAuthTag(datos.subarray(16, 32))
+  return Buffer.concat([descifrador.update(datos.subarray(32)), descifrador.final()])
 }
