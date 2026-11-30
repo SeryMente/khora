@@ -26,7 +26,7 @@ const readLegacyBlob: LegacyBlobReader = async (pathname, access, signal) => {
   try {
     const result = await getBlob(encodedPathname, { access, abortSignal: signal });
     if (!result) return new Response(null, { status: 404 });
-    return new Response(result.stream, { status: result.statusCode, headers: result.headers });
+    return new Response(result.stream, { status: result.statusCode, headers: Object.fromEntries(result.headers.entries()) });
   } catch (error) {
     if (error instanceof Error && /\b403\b/.test(error.message)) {
       throw new Error('storage_legacy_temporarily_unavailable');
