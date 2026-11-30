@@ -44,6 +44,9 @@ async function routeContracts() {
   } finally { await client.close(); await fixture.close(); }
 }
 function input(name: McpToolName): Record<string, unknown> {
+  if (name === "khora_custodia_catalogo" || name === "khora_custodia_archivos") return {};
+  if (name === "khora_custodia_revisiones" || name === "khora_custodia_verificar_integridad" || name === "khora_custodia_leer_recuperacion") return { session_id: "fixture-session" };
+  if (name === "khora_custodia_leer_archivo" || name === "khora_custodia_leer_audio") return { id: "1" };
   if (name === "khora_mcp_health" || name === "khora_norm_open_turn") return { thinking_mode: "UNKNOWN", output_format_version: REQUIRED_OUTPUT_FORMAT_VERSION };
   if (name === "khora_norm_apply_principle") return { turn_token: controls._norm_turn_token, folio: "P001", status: "A", anchor: "ContractTest" };
   if (name === "khora_norm_verify_turn") return { turn_token: controls._norm_turn_token, receipt: receipt() };
@@ -57,9 +60,9 @@ function input(name: McpToolName): Record<string, unknown> {
   return { ...controls, ...business };
 }
 
-test("all 24 real registration shapes generate valid schemas and accept advertised examples", async () => {
+test("all 31 real registration shapes generate valid schemas and accept advertised examples", async () => {
   const contracts = await routeContracts();
-  assert.equal(contracts.length, 24);
+  assert.equal(contracts.length, 31);
   assert.deepEqual(contracts.map(x => x.name).sort(), Object.keys(MCP_TOOL_SCOPES).sort());
   const validator = new AjvJsonSchemaValidator();
   for (const contract of contracts) {
@@ -170,12 +173,34 @@ test("tools/list exposes Jules read and write actions through their own scopes w
   } finally { await writeClient.close(); await writeFixture.close(); }
 });
 
-test("real route: HTTP discovery and all 24 calls agree; malformed input cannot reach service", async () => {
+test("Custodia tools use their own read scopes without opening a normative turn", async () => {
+  const groups = [
+    { scope: "custodia:metadata:read", names: ["khora_custodia_catalogo", "khora_custodia_archivos", "khora_custodia_revisiones"] },
+    { scope: "custodia:content:read", names: ["khora_custodia_leer_recuperacion", "khora_custodia_leer_archivo", "khora_custodia_leer_audio"] },
+    { scope: "custodia:integrity:verify", names: ["khora_custodia_verificar_integridad"] },
+  ] as const;
+  for (const group of groups) {
+    const fixture = routeFixture({ scopes: [group.scope], denyTurn: true });
+    const client = await connect(fixture);
+    try {
+      const listed = await client.listTools();
+      assert.deepEqual(listed.tools.map(tool => tool.name).sort(), [...group.names].sort());
+      for (const name of group.names as readonly McpToolName[]) {
+        const result = await client.callTool({ name, arguments: input(name) });
+        assert.notEqual(result.isError, true, name);
+      }
+      assert.equal(fixture.calls.length, group.names.length);
+    } finally { await client.close(); await fixture.close(); }
+  }
+});
+
+test("real route: HTTP discovery and all visible scoped tools agree; malformed input cannot reach service", async () => {
   const fixture = routeFixture(); const client = await connect(fixture);
   try {
     const listed = await client.listTools();
-    assert.equal(listed.tools.length, 24);
-    assert.deepEqual(listed.tools.map(x => x.name).sort(), Object.keys(MCP_TOOL_SCOPES).sort());
+    const defaultVisibleTools = Object.keys(MCP_TOOL_SCOPES).filter(name => !name.startsWith("khora_custodia_")).sort();
+    assert.equal(listed.tools.length, defaultVisibleTools.length);
+    assert.deepEqual(listed.tools.map(x => x.name).sort(), defaultVisibleTools);
     for (const tool of listed.tools) {
       const contract = fixture.schemas.get(tool.name as McpToolName)!;
       assert.deepEqual(tool.inputSchema, JSON.parse(JSON.stringify(describeMcpTool(tool.name as McpToolName, contract.description, contract.shape).inputSchema)));
@@ -210,7 +235,7 @@ test("real route: missing/revoked auth and missing configuration fail before ser
 });
 
 test("real route: every substantive tool is blocked by scope or denied turn; norm opening requires scope", async () => {
-  const substantive = Object.keys(MCP_TOOL_SCOPES).filter(n => n !== "khora_mcp_health" && !n.startsWith("khora_norm_") && !n.startsWith("jules_")) as McpToolName[];
+  const substantive = Object.keys(MCP_TOOL_SCOPES).filter(n => n !== "khora_mcp_health" && !n.startsWith("khora_norm_") && !n.startsWith("jules_") && !n.startsWith("khora_custodia_")) as McpToolName[];
   for (const options of [{ scopes: ["norm:turn"] }, { denyTurn: true }]) {
     const fixture = routeFixture(options); const client = await connect(fixture);
     try {
@@ -222,6 +247,17 @@ test("real route: every substantive tool is blocked by scope or denied turn; nor
       assert.equal(fixture.calls.length, 0);
     } finally { await client.close(); await fixture.close(); }
   }
+  const custodyWithoutCustodyScope = routeFixture({ scopes: ["norm:turn"] });
+  const custodyClient = await connect(custodyWithoutCustodyScope);
+  try {
+    for (const name of Object.keys(MCP_TOOL_SCOPES).filter(n => n.startsWith("khora_custodia_")) as McpToolName[]) {
+      const denied = await custodyClient.callTool({ name, arguments: input(name) });
+      assert.equal(denied.isError, true, name);
+      assert.match(JSON.stringify(denied), /insufficient_scope/, name);
+    }
+    assert.equal(custodyWithoutCustodyScope.calls.length, 0);
+  } finally { await custodyClient.close(); await custodyWithoutCustodyScope.close(); }
+
   const fixture = routeFixture({ scopes: ["runtime:read"] }); const client = await connect(fixture);
   try {
     assert.equal((await client.callTool({ name: "khora_norm_open_turn", arguments: input("khora_norm_open_turn") })).isError, true);
