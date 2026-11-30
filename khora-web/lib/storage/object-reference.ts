@@ -22,9 +22,43 @@ export function parseB2ObjectUrl(value: string, c: B2Location): string | null {
     return u.pathname.startsWith(prefix) ? safeObjectKey(u.pathname.slice(prefix.length)) : null;
   } catch { return null; }
 }
+export type LegacyBlobReference = { pathname: string; access: 'public' | 'private' };
+
+export function parseLegacyBlobReference(value: string): LegacyBlobReference | null {
+  try {
+    const url = new URL(value);
+    const match = url.hostname.toLowerCase().match(/^([a-z0-9]{16})\\.(public|private)\\.blob\\.vercel-storage\\.com$/);
+    if (
+      url.protocol !== 'https:' ||
+      !match ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.search ||
+      url.hash ||
+      /%(?:2f|5c)/i.test(url.pathname) ||
+      url.pathname.includes('\\\\')
+    ) return null;
+
+    const pathname = decodeURIComponent(url.pathname.slice(1));
+    if (
+      !pathname ||
+      pathname.startsWith('/') ||
+      pathname.includes('\\\\') ||
+      pathname.includes('\\0') ||
+      pathname.includes('?') ||
+      pathname.includes('#') ||
+      pathname.split('/').some(part => !part || part === '.' || part === '..')
+    ) return null;
+
+    return { pathname, access: match[2] as 'public' | 'private' };
+  } catch {
+    return null;
+  }
+}
+
 export function legacyBlobUrl(value: string): boolean {
-  try { const u = new URL(value);return u.protocol === 'https:' && !u.username && !u.password && !u.port
-    && !u.hash && !u.search && u.hostname.endsWith('.blob.vercel-storage.com'); } catch { return false; }
+  return parseLegacyBlobReference(value) !== null;
 }
 export function stagingKeyForSession(key: string, sessionId: string): boolean {
   return /^[0-9a-f-]{36}$/i.test(sessionId) && safeObjectKey(key).startsWith(`khora/staging/audio/${sessionId}/`)
