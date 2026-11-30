@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { openWebUIPath } from "../chat-routes";
 
 const MAX_BODY = 1024 * 1024;

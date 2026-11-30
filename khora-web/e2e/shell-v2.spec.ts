@@ -46,7 +46,9 @@ test.describe('Shell Navegación v3', () => {
     await expect(page.locator('[data-testid="khora-splash"]')).toHaveCount(0, { timeout: 3000 });
 
     await expect(page.locator('[data-navigation-entry]')).toHaveCount(7);
-    await expect(page.getByRole('link', { name: 'Ingreso', exact: true })).toBeVisible();\n    await expect(page.getByRole('link', { name: 'Chat', exact: true })).toHaveCount(1);\n    await expect(page.getByRole('link', { name: 'Consulta', exact: true })).toHaveAttribute('href', '/sistema/consulta');
+    await expect(page.getByRole('link', { name: 'Ingreso', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Chat', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('link', { name: 'Consulta', exact: true })).toHaveAttribute('href', '/sistema/consulta');
     for (const name of ['Grafo', 'Seguridad', 'Sistema']) {
       await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
     }
