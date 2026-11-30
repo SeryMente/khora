@@ -99,17 +99,17 @@ test('B2 multipart refreshes expired auth and retries transient part failures th
  const payload=Buffer.concat([Buffer.from('KHC2'),Buffer.alloc(5*1024*1024-4,0x37),Buffer.from('tail')]);
  const fail=(status:number,code:string)=>new Response(JSON.stringify({status,code,message:'synthetic transient B2 failure'}),{status});
  try{
-  process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID='multipart-master-id';
-  process.env.KHORA_B2_MASTER_APPLICATION_KEY='synthetic-multipart-master-secret';
+  process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID='master-id';
+  process.env.KHORA_B2_MASTER_APPLICATION_KEY='synthetic-master-secret';
   process.env.KHORA_B2_BUCKET_NAME=c.bucket;process.env.KHORA_B2_BUCKET_ID='bucket-123';
   process.env.KHORA_B2_REGION=c.region;process.env.KHORA_OBJECT_STORAGE='b2';
   globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
    const url=String(input),headers=new Headers(init?.headers);
    if(url.endsWith('/b2api/v4/b2_authorize_account')){
     authorizeCalls++;
-    return new Response(JSON.stringify({accountId:'multipart-master-id',authorizationToken:'multipart-account-token-'+authorizeCalls,apiInfo:{storageApi:{apiUrl:'https://api.multipart.test.b2',downloadUrl:'https://download.multipart.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}}),{status:200});
+    return new Response(JSON.stringify({accountId:'master-id',authorizationToken:'multipart-account-token-'+authorizeCalls,apiInfo:{storageApi:{apiUrl:'https://api.multipart.test.b2',downloadUrl:'https://download.multipart.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}}),{status:200});
    }
-   if(url.endsWith('/b2api/v4/b2_list_buckets'))return new Response(JSON.stringify({buckets:[{accountId:'multipart-master-id',bucketId:'bucket-123',bucketName:c.bucket,bucketType:'allPrivate',defaultServerSideEncryption:{isClientAuthorizedToRead:true,value:{mode:'SSE-B2',algorithm:'AES256'}}}]}),{status:200});
+   if(url.endsWith('/b2api/v4/b2_list_buckets'))return new Response(JSON.stringify({buckets:[{accountId:'master-id',bucketId:'bucket-123',bucketName:c.bucket,bucketType:'allPrivate',defaultServerSideEncryption:{isClientAuthorizedToRead:true,value:{mode:'SSE-B2',algorithm:'AES256'}}}]}),{status:200});
    if(url.endsWith('/b2api/v4/b2_start_large_file'))return new Response(JSON.stringify({fileId:'multipart-file-id'}),{status:200});
    if(url.endsWith('/b2api/v4/b2_get_upload_part_url')){
     partUrlCalls++;
