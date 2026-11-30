@@ -128,7 +128,7 @@ async def lifespan(app: FastAPI):
                 logging.info("Open WebUI chat runtime ready.")
             except Exception as exc:
                 chat_mount.set_target(None)
-                logging.exception("Open WebUI chat runtime unavailable; API remains alive: %s", type(exc).__name__)
+                logging.error("Open WebUI chat runtime unavailable; API remains alive: %s", type(exc).__name__)
         try:
             yield
         finally:
