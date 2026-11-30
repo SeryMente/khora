@@ -75,12 +75,28 @@ async def lifespan(app: FastAPI):
     neo4j_driver = None
     neo4j_config.clear()
 
-    uri = os.getenv("NEO4J_URI")
-    user = os.getenv("NEO4J_USER")
-    password = os.getenv("NEO4J_PASSWORD")
-    if uri and user and password:
+    chat_only = os.getenv("KHORA_CHAT_ONLY") == "1"
+    if not chat_only:
+        uri = os.getenv("NEO4J_URI")
+        user = os.getenv("NEO4J_USER")
+        password = os.getenv("NEO4J_PASSWORD")
+
+        missing_vars = [
+            name for name, value in (
+                ("NEO4J_URI", uri),
+                ("NEO4J_USER", user),
+                ("NEO4J_PASSWORD", password),
+            )
+            if not value
+        ]
+        if missing_vars:
+            raise RuntimeError(
+                "Missing required Neo4j environment variables: " + ", ".join(missing_vars)
+            )
+
         if "aura" in uri.lower() and not uri.startswith("neo4j+s://"):
             uri = uri.replace("neo4j://", "neo4j+s://").replace("bolt://", "neo4j+s://")
+
         candidate = None
         try:
             candidate = GraphDatabase.driver(
@@ -96,9 +112,9 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             if candidate:
                 candidate.close()
-            logging.warning("Khora graph unavailable; API remains alive: %s", type(exc).__name__)
+            raise RuntimeError(f"Neo4j connection failed on startup: {exc}") from exc
     else:
-        logging.info("Neo4j credentials absent; graph-dependent endpoints remain unavailable.")
+        logging.info("KHORA_CHAT_ONLY=1; Neo4j is intentionally not initialized.")
 
     async with AsyncExitStack() as stack:
         chat_mount.enabled = os.getenv("KHORA_CHAT_ENABLED") == "1"
