@@ -66,7 +66,6 @@ const authMiddleware = auth((req) => {
       cameFromChatFrame = false;
     }
   }
-  const pathname = req.nextUrl.pathname;
   const frameRoot = pathname === "/chat/frame";
   const contextualRoot = ["/", "/api/version", "/manifest.json"].includes(pathname);
   const isChatUpstreamRoute = frameRoot ||
