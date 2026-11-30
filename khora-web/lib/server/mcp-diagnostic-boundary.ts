@@ -78,7 +78,7 @@ export function withHttpDiagnostics<T extends unknown[]>(operation: string, work
       "PKCE public clients using authorization_code are required": "MCP_OAUTH_METADATA_INVALID",
     };
     const safeReason = [body.error_description, body.error].filter(value => typeof value === "string" && Object.hasOwn(fixedReasons, value)).map(value => fixedReasons[value])[0];
-    const manualReason = typeof body.error === "string" && /^MANUAL_TOKEN_(SCOPE_INVALID|SCOPE_REQUIRED|EXPIRY_INVALID|ACTOR_INVALID|ID_REQUIRED|ID_INVALID)$/.test(body.error) ? body.error : null;
+    const manualReason = typeof body.error === "string" && /^(?:MANUAL_TOKEN_(SCOPE_INVALID|SCOPE_REQUIRED|EXPIRY_INVALID|ACTOR_INVALID|ID_REQUIRED|ID_INVALID)|MCP_OWNER_REQUIRED)$/.test(body.error) ? body.error : null;
     const code = response.status === 401 ? "MCP_ACCESS_DENIED" : safeReason || manualReason || (standard === "invalid_grant" ? "MCP_OAUTH_GRANT_INVALID" : standard === "invalid_scope" ? "MCP_OAUTH_SCOPE_INVALID" : standard === "unsupported_grant_type" ? "MCP_OAUTH_GRANT_UNSUPPORTED" : response.status === 503 ? "MCP_CONFIG_MISSING" : response.status < 500 ? "MCP_PROTOCOL_INVALID" : "MCP_INTERNAL_ERROR");
     const diagnostic = diagnose(code, { operation, correlation_id });
     const internal = typeof body._diagnostic_code === "string" ? diagnose(body._diagnostic_code, { operation, correlation_id }) : diagnostic;
