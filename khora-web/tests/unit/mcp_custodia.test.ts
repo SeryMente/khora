@@ -420,17 +420,17 @@ test("Blob reader uses the canonical Vercel Blob store and verifies SHA-256", as
   const clear = Buffer.from("synthetic Blob bytes");
   const encrypted = cifrarBytes(clear);
   const digest = createHash("sha256").update(clear).digest("hex");
-  let request: { pathname: string; access: string; signal: AbortSignal } | null = null;
+  const requests: Array<{ pathname: string; access: string; signal: AbortSignal }> = [];
   setLegacyBlobReaderForTesting(async (pathname, access, signal) => {
-    request = { pathname, access, signal };
+    requests.push({ pathname, access, signal });
     return new Response(Buffer.from(encrypted), { status: 200, headers: { "content-length": String(encrypted.length) } });
   });
   try {
     const result = await leerBlobVerificado("https://0123456789abcdef.public.blob.vercel-storage.com/audio", clear.length, digest);
     assert.deepEqual(result, clear);
-    assert.deepEqual(request && { pathname: request.pathname, access: request.access }, { pathname: "audio", access: "public" });
-    assert.ok(request?.signal instanceof AbortSignal);
-    assert.equal(request?.signal.aborted, false);
+    assert.deepEqual(requests[0] && { pathname: requests[0].pathname, access: requests[0].access }, { pathname: "audio", access: "public" });
+    assert.ok(requests[0]?.signal instanceof AbortSignal);
+    assert.equal(requests[0]?.signal.aborted, false);
     result.fill(0);
   } finally {
     setLegacyBlobReaderForTesting(null);
