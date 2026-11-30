@@ -9,7 +9,7 @@ Toda capacidad de producto que tenga una ruta operativa debe tener una entrada a
 
 ## Navegación principal
 
-La barra inferior contiene seis dominios primarios de uso frecuente más el control de tema:
+La barra inferior contiene siete dominios primarios de uso frecuente más el control de tema:
 
 - Custodia → `/sistema/custodia`
 - Ingreso → `/sistema/ingreso`
@@ -20,7 +20,7 @@ La barra inferior contiene seis dominios primarios de uso frecuente más el cont
 
 **Decisión semántica:** Capturar, Dictado, Edición e Ingesta no son dominios primarios independientes. Son fases/capacidades del mismo ciclo de entrada de memoria y se alojan dentro del workspace canónico **Ingreso**.
 
-## Workspace Ingreso
+## Consulta y Chat\n\nConsulta permanece en `/sistema/consulta`; conserva su página, API y recuperador GraphRAG. Chat es una superficie independiente en `/chat`; el navegador solo se comunica con Vercel y el servidor Next.js firma las solicitudes hacia el runtime. Las rutas desconocidas de Open WebUI permanecen denegadas.\n\n## Workspace Ingreso
 
 La única superficie de producto para el ciclo de entrada es:
 
@@ -112,7 +112,7 @@ La navegación se protege con:
 
 - `app/navigation/registry.ts`: fuente declarativa única.
 - `scripts/check_navigation_contract.ts`: cobertura bidireccional y clasificación de rutas.
-- `tests/unit/system_navigation_hardened.test.ts`: límites, agrupación semántica, ausencia de overflow y affordance de flechas.
+- `tests/unit/system_navigation_hardened.test.ts`: límites, agrupación semántica, Consulta/Chat independientes y ausencia de overflow.\n- `tests/unit/chat_proxy.test.ts`: allowlist, target HTTPS fijo, firma de autoridad y streaming del proxy.
 - `e2e/shell-v2.spec.ts`: apertura real de los tres submenús restantes, bounds del viewport en 1440/1024/768/390 y cierre; Ingreso se valida como enlace directo y workspace de modos.
 - `e2e/ui-quality.spec.ts`: navegación y accesibilidad por escritorio y móvil.
 

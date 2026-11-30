@@ -1,5 +1,6 @@
 // @l0 L0-002 §4 · @req AUTH-F1-01/REQ-1 · @acr ACR-1.2 · @req UI-REVIEW/SECURITY
 import { auth } from "@/auth";
+import { openWebUIPath } from "./lib/chat-routes";
 import { NextFetchEvent, NextRequest, NextResponse } from "next/server";
 import { resolverGeneracion } from "./lib/server/generacion";
 
@@ -9,7 +10,7 @@ const RUTAS_OS = new Set<string>(["/"]);
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|ep-main-live\\.json$|auth/signin|api/auth|api/version|api/eventos|\\.well-known).*)",
+    "/((?!_next/static|_next/image|favicon.ico|ep-main-live\\.json$|auth/signin|api/auth|api/eventos|\\.well-known).*)",
   ],
 };
 
@@ -50,6 +51,31 @@ const authMiddleware = auth((req) => {
     const url = new URL("/api/auth/signin", req.nextUrl.origin);
     url.searchParams.set("callbackUrl", req.nextUrl.pathname + req.nextUrl.search);
     return NextResponse.redirect(url);
+  }
+
+  // Chat is a same-origin server proxy. Only the frame context can claim the
+  // upstream root; all other Open WebUI routes remain method-allowlisted.
+  const referer = req.headers.get("referer");
+  let cameFromChatFrame = false;
+  if (referer) {
+    try {
+      const parsedReferer = new URL(referer);
+      cameFromChatFrame = parsedReferer.origin === req.nextUrl.origin &&
+        parsedReferer.pathname === "/chat/frame";
+    } catch {
+      cameFromChatFrame = false;
+    }
+  }
+  const pathname = req.nextUrl.pathname;
+  const frameRoot = pathname === "/chat/frame";
+  const contextualRoot = ["/", "/api/version", "/manifest.json"].includes(pathname);
+  const isChatUpstreamRoute = frameRoot ||
+    (contextualRoot ? cameFromChatFrame : openWebUIPath(pathname, req.method));
+  if (process.env.KHORA_CHAT_ENABLED === "1" && isChatUpstreamRoute) {
+    const destino = req.nextUrl.clone();
+    destino.pathname = "/api/khora-chat/proxy";
+    destino.searchParams.set("path", frameRoot ? "/" : pathname);
+    return NextResponse.rewrite(destino);
   }
 
   const generacion = resolverGeneracion(pathname, process.env.KHORA_SHELL, RUTAS_OS);

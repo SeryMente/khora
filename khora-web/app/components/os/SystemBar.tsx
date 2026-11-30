@@ -31,6 +31,7 @@ const ICONS: Record<NavigationIcon, LucideIcon> = {
   Container: Icons.Container,
   LockKeyhole: Icons.LockKeyhole,
   KeyRound: Icons.KeyRound,
+  Bot: Icons.Bot,
 };
 
 function normalizePath(href: string): string {

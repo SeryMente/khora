@@ -82,3 +82,18 @@ test("shell renders the registry and keeps menu panels un-clipped", () => {
   assert.match(bar, /ChevronUp/);
   assert.match(bar, /ChevronDown/);
 });
+
+test("Chat is an independent primary surface and Consulta remains unchanged", () => {
+  const chat = NAVIGATION_REGISTRY.find((entry) => entry.id === "chat");
+  const consulta = NAVIGATION_REGISTRY.find((entry) => entry.id === "consulta");
+  assert.ok(chat);
+  assert.ok(consulta);
+  assert.equal(chat.href, "/chat");
+  assert.deepEqual(chat.coverage, ["/chat", "/chat/frame"]);
+  assert.equal(consulta.href, "/sistema/consulta");
+  assert.deepEqual(consulta.coverage, ["/sistema/consulta"]);
+  assert.equal(NAVIGATION_LEGACY_ALIASES.has("/sistema/consulta"), false);
+  assert.match(readFileSync(join(root, "app/sistema/consulta/page.tsx"), "utf8"), /ConsultaView/);
+  assert.match(readFileSync(join(root, "app/api/consulta/route.ts"), "utf8"), /\/api\/v1\/consulta/);
+  assert.match(readFileSync(join(root, "app/chat/page.tsx"), "utf8"), /src="\/chat\/frame"/);
+});
