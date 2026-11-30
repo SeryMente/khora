@@ -8,10 +8,10 @@ const root = process.cwd();
 const bar = readFileSync(join(root, "app/components/os/SystemBar.tsx"), "utf8");
 
 test("primary navigation stays bounded and registry-driven", () => {
-  assert.equal(NAVIGATION_REGISTRY.length, 6);
+  assert.equal(NAVIGATION_REGISTRY.length, 7);
   assert.ok(NAVIGATION_REGISTRY.length <= MAX_PRIMARY_NAVIGATION_ITEMS);
   assert.deepEqual(NAVIGATION_REGISTRY.map((entry) => entry.id), [
-    "ingreso", "custodia", "grafo", "consulta", "seguridad", "sistema",
+    "ingreso", "custodia", "grafo", "consulta", "chat", "seguridad", "sistema",
   ]);
 });
 
