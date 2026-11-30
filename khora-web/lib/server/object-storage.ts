@@ -12,6 +12,46 @@ type B2Bucket = { accountId:string; bucketId:string; bucketName:string; bucketTy
 let authCache: { auth:B2Auth; expiresAt:number } | null = null;
 const API_VERSION = 'v4';
 const REQUEST_TIMEOUT_MS = 30000;
+export const B2_MULTIPART_PART_SIZE = 16 * 1024 * 1024;
+const B2_MULTIPART_PART_RETRIES = 3;
+const B2_MULTIPART_RETRY_BASE_DELAY_MS = 500;
+const B2_MULTIPART_PART_TIMEOUT_MS = 60000;
+
+type B2HttpError = Error & {
+  status?: number;
+  providerCode?: string;
+  providerMessage?: string;
+};
+
+function b2ErrorDetails(error: unknown) {
+  const value = error as B2HttpError;
+  return {
+    status: Number.isInteger(value?.status) ? value.status! : undefined,
+    providerCode: typeof value?.providerCode === 'string' ? value.providerCode : undefined,
+  };
+}
+
+function isExpiredB2AuthToken(error: unknown) {
+  const details = b2ErrorDetails(error);
+  return details.status === 401 ||
+    ['expired_auth_token', 'bad_auth_token', 'invalid_auth_token'].includes(details.providerCode || '');
+}
+
+function isRetryableB2PartError(error: unknown) {
+  const { status } = b2ErrorDetails(error);
+  if (status !== undefined) {
+    return status === 401 || status === 408 || status === 425 || status === 429 || status >= 500;
+  }
+  const value = error as Error & { code?: string };
+  return error instanceof TypeError ||
+    value?.name === 'AbortError' ||
+    value?.name === 'TimeoutError' ||
+    ['ECONNRESET', 'ETIMEDOUT', 'EPIPE', 'ECONNREFUSED', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(value?.code || '');
+}
+
+function wait(ms: number) {
+  return new Promise<void>((resolve) => setTimeout(resolve, ms));
+}
 
 export function storageLocation() {
   return { bucket: process.env.KHORA_B2_BUCKET_NAME || '', bucketId: process.env.KHORA_B2_BUCKET_ID || '', region: process.env.KHORA_B2_REGION || 'us-east-005' };
@@ -25,7 +65,14 @@ function credentials() {
 }
 function apiUrl(auth:B2Auth, operation:string) { return `${auth.apiInfo.storageApi.apiUrl}/b2api/${API_VERSION}/${operation}`; }
 async function jsonResponse<T>(response:Response, code:string):Promise<T> {
-  if (!response.ok) { const error = new Error(code) as Error & { status: number }; error.status = response.status; throw error; }
+  if (!response.ok) {
+    const payload = await response.clone().json().catch(() => null) as { code?: unknown; message?: unknown } | null;
+    const error = new Error(code) as B2HttpError;
+    error.status = response.status;
+    if (typeof payload?.code === 'string') error.providerCode = payload.code;
+    if (typeof payload?.message === 'string') error.providerMessage = payload.message.slice(0, 240);
+    throw error;
+  }
   try { return await response.json() as T; } catch { throw new Error(`${code}_invalid_response`); }
 }
 async function b2Json<T>(auth:B2Auth, operation:string, payload:Record<string,unknown>):Promise<T> {
@@ -254,16 +301,15 @@ export async function putEncryptedObjectStream(
     throw new Error('storage_b2_logical_readback_verifier_required');
   }
   const MIN_PART = 5 * 1024 * 1024;
-  const DEFAULT_PART = 100 * 1024 * 1024;
   const MAX_PART = 5 * 1024 * 1024 * 1024;
-  const partSize = options.partSize ?? DEFAULT_PART;
+  const partSize = options.partSize ?? B2_MULTIPART_PART_SIZE;
   if (!Number.isSafeInteger(partSize) || partSize < MIN_PART || partSize > MAX_PART) {
     throw new Error('storage_b2_multipart_part_size_invalid');
   }
   if (!b2Enabled()) throw new Error('storage_b2_not_enabled');
   const c = storageLocation();
   if (!c.bucket || !c.bucketId) throw new Error('storage_b2_bucket_config_missing');
-  const auth = await authorize();
+  let auth = await authorize();
   const bucket = await bucketMetadata(auth);
   const encryption = bucket.defaultServerSideEncryption;
   if (
@@ -331,7 +377,8 @@ export async function putEncryptedObjectStream(
 
   async function uploadPart(partNumber: number, part: Buffer): Promise<string> {
     const digest = createHash('sha1').update(part).digest('hex');
-    const send = async (target: { uploadUrl: string; authorizationToken: string }) => {
+    const send = async (target: { fileId: string; uploadUrl: string; authorizationToken: string }) => {
+      if (target.fileId !== fileId) throw new Error('storage_b2_upload_part_file_mismatch');
       const response = await fetch(target.uploadUrl, {
         method: 'POST',
         headers: {
@@ -344,34 +391,78 @@ export async function putEncryptedObjectStream(
         body: new Uint8Array(part),
         cache: 'no-store',
         redirect: 'error',
-        signal: AbortSignal.timeout(120000),
+        signal: AbortSignal.timeout(B2_MULTIPART_PART_TIMEOUT_MS),
       });
-      return jsonResponse<{ fileId: string; partNumber: number; contentLength: number }>(
+      const result = await jsonResponse<{ fileId: string; partNumber: number; contentLength: number }>(
         response,
         'storage_b2_upload_part_failed',
       );
+      if (result.partNumber !== partNumber || result.contentLength !== part.length) {
+        throw new Error('storage_b2_upload_part_response_mismatch');
+      }
     };
 
-    let target = await b2Json<{ fileId: string; uploadUrl: string; authorizationToken: string }>(
-      auth,
-      'b2_get_upload_part_url',
-      { fileId },
-    );
-    try {
-      await send(target);
-    } catch (error) {
-      const status = (error as Error & { status?: number }).status;
-      if (status !== undefined && status < 500) throw new Error('storage_b2_upload_part_failed');
-      target = await b2Json(
-        auth,
-        'b2_get_upload_part_url',
-        { fileId },
-      );
-      await send(target).catch(() => {
-        throw new Error('storage_b2_upload_part_failed');
-      });
+    let refreshAuth = false;
+    let lastError: unknown = new Error('storage_b2_upload_part_failed');
+    for (let attempt = 0; attempt <= B2_MULTIPART_PART_RETRIES; attempt += 1) {
+      try {
+        if (refreshAuth) {
+          authCache = null;
+          auth = await authorize();
+          refreshAuth = false;
+        }
+        // A new part URL and upload token are requested for every attempt.
+        const target = await b2Json<{ fileId: string; uploadUrl: string; authorizationToken: string }>(
+          auth,
+          'b2_get_upload_part_url',
+          { fileId },
+        );
+        await send(target);
+        return digest;
+      } catch (error) {
+        lastError = error;
+        const details = b2ErrorDetails(error);
+        const retryable = isRetryableB2PartError(error);
+        const willRetry = retryable && attempt < B2_MULTIPART_PART_RETRIES;
+        const delayMs = willRetry ? B2_MULTIPART_RETRY_BASE_DELAY_MS * (2 ** attempt) : 0;
+
+        console[willRetry ? 'warn' : 'error']('[storage] B2 multipart part upload attempt failed', {
+          partNumber,
+          attempt: attempt + 1,
+          maxAttempts: B2_MULTIPART_PART_RETRIES + 1,
+          httpStatus: details.status ?? null,
+          providerCode: details.providerCode ?? null,
+          retrying: willRetry,
+          nextDelayMs: delayMs,
+        });
+
+        if (!willRetry) {
+          const failure = new Error('storage_b2_upload_part_failed') as B2HttpError & {
+            attempts?: number;
+            partNumber?: number;
+          };
+          failure.status = details.status;
+          failure.providerCode = details.providerCode;
+          failure.attempts = attempt + 1;
+          failure.partNumber = partNumber;
+          console.error('[storage] B2 multipart part upload exhausted retries', {
+            partNumber,
+            attempts: failure.attempts,
+            httpStatus: failure.status ?? null,
+            providerCode: failure.providerCode ?? null,
+          });
+          throw failure;
+        }
+
+        if (isExpiredB2AuthToken(error)) {
+          authCache = null;
+          refreshAuth = true;
+        }
+        await wait(delayMs);
+      }
     }
-    return digest;
+
+    throw lastError;
   }
 
   try {
