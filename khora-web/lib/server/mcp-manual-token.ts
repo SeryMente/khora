@@ -3,7 +3,7 @@ import { getDb } from "./neon";
 import { getMcpConfig } from "./mcp-config";
 
 export const MANUAL_MCP_TOKEN_PREFIX = "khora_mcp_v1_";
-export const MANUAL_MCP_SCOPES = ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
+export const MANUAL_MCP_SCOPES = ["runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "custodia:audio:read"] as const;
 export const MANUAL_MCP_DEFAULT_EXPIRY_DAYS = 90;
 
 type ManualScope = (typeof MANUAL_MCP_SCOPES)[number];
@@ -66,6 +66,7 @@ export async function createManualMcpToken(params: {
   const expiresInDays = normalizeExpiryDays(params.expiresInDays);
   const config = getMcpConfig();
   if (!config) throw new Error("MCP_CONFIG_MISSING");
+  if (params.usuario.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) throw new Error("MCP_OWNER_REQUIRED");
 
   const rawToken = MANUAL_MCP_TOKEN_PREFIX + generateRandomToken(32);
   const tokenHash = hashString(rawToken);
@@ -116,6 +117,8 @@ export async function authenticateManualMcpToken(rawToken: string): Promise<Manu
 
 export async function listManualMcpTokens(usuario: string): Promise<ManualMcpTokenRecord[]> {
   if (!validActor(usuario)) throw new Error("MANUAL_TOKEN_ACTOR_INVALID");
+  const config = getMcpConfig();
+  if (!config || usuario.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) throw new Error("MCP_OWNER_REQUIRED");
   const generacion = await obtenerGeneracionRevocacion(usuario);
   const db = getDb();
   const result = await db.query<ManualMcpTokenRecord>(
@@ -130,6 +133,8 @@ export async function listManualMcpTokens(usuario: string): Promise<ManualMcpTok
 
 export async function revokeManualMcpToken(usuario: string, id: string): Promise<boolean> {
   if (!validActor(usuario)) throw new Error("MANUAL_TOKEN_ACTOR_INVALID");
+  const config = getMcpConfig();
+  if (!config || usuario.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) throw new Error("MCP_OWNER_REQUIRED");
   if (typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id)) throw new Error("MANUAL_TOKEN_ID_INVALID");
 
   const db = getDb();
