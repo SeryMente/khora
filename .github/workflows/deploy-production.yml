@@ -62,12 +62,8 @@ jobs:
       - name: Pull Vercel Project Settings
         run: npx vercel pull --yes --environment=production --token=${VERCEL_TOKEN}
 
-      - name: Apply runtime database migration
-        working-directory: khora-web
-        run: npx vercel env run --environment=production --token=${VERCEL_TOKEN} -- node scripts/migrate-runtime.mjs
-
       - name: Build Vercel Project
-        run: npx vercel env run --environment=production --token=${VERCEL_TOKEN} -- npx vercel build --prod --token=${VERCEL_TOKEN}
+        run: npx vercel build --prod --token=${VERCEL_TOKEN}
 
       - name: Deploy to Vercel
         id: vercel_deploy
