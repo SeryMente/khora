@@ -11,6 +11,7 @@ import {
 } from "../../lib/server/mcp-custodia";
 import { cifrarBytes, cifrarTexto } from "../../lib/server/cripto";
 import { leerBlobVerificado } from "../../lib/server/audio-mp3";
+import { setLegacyBlobReaderForTesting } from "../../lib/server/object-storage";
 
 process.env.X_KHORA_KEY = "synthetic-custodia-test-key-never-for-production";
 process.env.MCP_JWT_SECRET = "synthetic-custodia-cursor-secret-never-for-production-32-bytes";
@@ -414,26 +415,26 @@ test("integrity rejects continuation beyond explicit declared manifest", async (
   await assert.rejects(toolKhoraCustodiaVerificarIntegridad(ACTOR, { session_id: SESSION, despues_de_parte: 3 }, db), /cursor_fuera_de_rango/);
 });
 
-test("Blob reader validates host, redirect policy, decrypts and verifies SHA-256; clears encrypted copy", async () => {
+test("Blob reader uses the canonical Vercel Blob store and verifies SHA-256", async () => {
   const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
-  const originalFetch = globalThis.fetch;
   const clear = Buffer.from("synthetic Blob bytes");
   const encrypted = cifrarBytes(clear);
   const digest = createHash("sha256").update(clear).digest("hex");
-  let options: any = null;
-  globalThis.fetch = (async (_url: any, init: any) => {
-    options = init;
-    return new Response(Buffer.from(encrypted), { status: 200 });
-  }) as typeof fetch;
+  let request: { pathname: string; access: string; signal: AbortSignal } | null = null;
+  setLegacyBlobReaderForTesting(async (pathname, access, signal) => {
+    request = { pathname, access, signal };
+    return new Response(Buffer.from(encrypted), { status: 200, headers: { "content-length": String(encrypted.length) } });
+  });
   try {
-    const result = await leerBlobVerificado("https://file.blob.vercel-storage.com/audio", clear.length, digest);
+    const result = await leerBlobVerificado("https://0123456789abcdef.public.blob.vercel-storage.com/audio", clear.length, digest);
     assert.deepEqual(result, clear);
-    assert.equal(options.redirect, "error");
-    assert.equal(options.cache, "no-store");
+    assert.deepEqual(request && { pathname: request.pathname, access: request.access }, { pathname: "audio", access: "public" });
+    assert.ok(request?.signal instanceof AbortSignal);
+    assert.equal(request?.signal.aborted, false);
     result.fill(0);
   } finally {
+    setLegacyBlobReaderForTesting(null);
     restoreLegacyBlobReads();
-    globalThis.fetch = originalFetch;
     encrypted.fill(0);
     clear.fill(0);
   }
@@ -441,19 +442,18 @@ test("Blob reader validates host, redirect policy, decrypts and verifies SHA-256
 
 test("Blob reader enforces per-call response-byte caps before decrypting", async () => {
   const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
-  const originalFetch = globalThis.fetch;
   const clear = Buffer.from("synthetic oversized Blob");
   const encrypted = cifrarBytes(clear);
   const sha = createHash("sha256").update(clear).digest("hex");
   try {
-    let bytesRead = 0;
-    globalThis.fetch = (async () => new Response(Buffer.from(encrypted), {
+    setLegacyBlobReaderForTesting(async () => new Response(Buffer.from(encrypted), {
       status: 200,
       headers: { "content-length": String(encrypted.length) },
-    })) as typeof fetch;
+    }));
+    let bytesRead = 0;
     await assert.rejects(
       leerBlobVerificado(
-        "https://file.blob.vercel-storage.com/oversized",
+        "https://0123456789abcdef.public.blob.vercel-storage.com/oversized",
         clear.length,
         sha,
         { maxResponseBytes: encrypted.length - 1, onBytesRead: (bytes) => { bytesRead += bytes; } },
@@ -462,15 +462,15 @@ test("Blob reader enforces per-call response-byte caps before decrypting", async
     );
     assert.equal(bytesRead, 0, "known oversize response must be rejected before body bytes are read");
 
-    globalThis.fetch = (async () => new Response(new ReadableStream({
+    setLegacyBlobReaderForTesting(async () => new Response(new ReadableStream({
       start(controller) {
         controller.enqueue(new Uint8Array(encrypted));
         controller.close();
       },
-    }), { status: 200 })) as typeof fetch;
+    }), { status: 200 }));
     await assert.rejects(
       leerBlobVerificado(
-        "https://file.blob.vercel-storage.com/chunked",
+        "https://0123456789abcdef.public.blob.vercel-storage.com/chunked",
         clear.length,
         sha,
         { maxResponseBytes: encrypted.length - 1, onBytesRead: (bytes) => { bytesRead += bytes; } },
@@ -479,8 +479,8 @@ test("Blob reader enforces per-call response-byte caps before decrypting", async
     );
     assert.equal(bytesRead, encrypted.length, "an oversized delivered chunk is accounted before stream cancellation");
   } finally {
+    setLegacyBlobReaderForTesting(null);
     restoreLegacyBlobReads();
-    globalThis.fetch = originalFetch;
     encrypted.fill(0);
     clear.fill(0);
   }
@@ -488,20 +488,19 @@ test("Blob reader enforces per-call response-byte caps before decrypting", async
 
 test("Blob reader rejects disallowed hosts and maps provider 404 separately from transient failures", async () => {
   const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
-  const originalFetch = globalThis.fetch;
   let calls = 0;
-  globalThis.fetch = (async () => {
+  setLegacyBlobReaderForTesting(async () => {
     calls++;
     return new Response(null, { status: 404 });
-  }) as typeof fetch;
+  });
   try {
     await assert.rejects(leerBlobVerificado("http://evil.example/object", 4, "e".repeat(64)), /blob_host_no_permitido/);
     assert.equal(calls, 0);
-    await assert.rejects(leerBlobVerificado("https://file.blob.vercel-storage.com/object", 4, "e".repeat(64)), /blob_no_encontrado/);
+    await assert.rejects(leerBlobVerificado("https://0123456789abcdef.public.blob.vercel-storage.com/object", 4, "e".repeat(64)), /blob_no_encontrado/);
     assert.equal(calls, 1);
   } finally {
+    setLegacyBlobReaderForTesting(null);
     restoreLegacyBlobReads();
-    globalThis.fetch = originalFetch;
   }
 });
 
