@@ -35,6 +35,15 @@ function mockDb(handler: (sql: string, params?: any[]) => any) {
   };
 }
 
+function enableLegacyBlobReadsForTest() {
+  const previous = process.env.KHORA_LEGACY_BLOB_READS_ENABLED;
+  process.env.KHORA_LEGACY_BLOB_READS_ENABLED = "true";
+  return () => {
+    if (previous === undefined) delete process.env.KHORA_LEGACY_BLOB_READS_ENABLED;
+    else process.env.KHORA_LEGACY_BLOB_READS_ENABLED = previous;
+  };
+}
+
 function sessionOwnerRow() {
   return { session_id: SESSION };
 }
@@ -406,6 +415,7 @@ test("integrity rejects continuation beyond explicit declared manifest", async (
 });
 
 test("Blob reader validates host, redirect policy, decrypts and verifies SHA-256; clears encrypted copy", async () => {
+  const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
   const originalFetch = globalThis.fetch;
   const clear = Buffer.from("synthetic Blob bytes");
   const encrypted = cifrarBytes(clear);
@@ -422,6 +432,7 @@ test("Blob reader validates host, redirect policy, decrypts and verifies SHA-256
     assert.equal(options.cache, "no-store");
     result.fill(0);
   } finally {
+    restoreLegacyBlobReads();
     globalThis.fetch = originalFetch;
     encrypted.fill(0);
     clear.fill(0);
@@ -429,6 +440,7 @@ test("Blob reader validates host, redirect policy, decrypts and verifies SHA-256
 });
 
 test("Blob reader enforces per-call response-byte caps before decrypting", async () => {
+  const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
   const originalFetch = globalThis.fetch;
   const clear = Buffer.from("synthetic oversized Blob");
   const encrypted = cifrarBytes(clear);
@@ -467,6 +479,7 @@ test("Blob reader enforces per-call response-byte caps before decrypting", async
     );
     assert.equal(bytesRead, encrypted.length, "an oversized delivered chunk is accounted before stream cancellation");
   } finally {
+    restoreLegacyBlobReads();
     globalThis.fetch = originalFetch;
     encrypted.fill(0);
     clear.fill(0);
@@ -474,6 +487,7 @@ test("Blob reader enforces per-call response-byte caps before decrypting", async
 });
 
 test("Blob reader rejects disallowed hosts and maps provider 404 separately from transient failures", async () => {
+  const restoreLegacyBlobReads = enableLegacyBlobReadsForTest();
   const originalFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = (async () => {
@@ -486,6 +500,7 @@ test("Blob reader rejects disallowed hosts and maps provider 404 separately from
     await assert.rejects(leerBlobVerificado("https://file.blob.vercel-storage.com/object", 4, "e".repeat(64)), /blob_no_encontrado/);
     assert.equal(calls, 1);
   } finally {
+    restoreLegacyBlobReads();
     globalThis.fetch = originalFetch;
   }
 });
