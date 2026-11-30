@@ -47,6 +47,7 @@ const CUSTODIA_READONLY_ROLE_CHECK = [
   "(current_user='khora_custodia_reader' OR pg_catalog.pg_has_role(current_user,'khora_custodia_reader','USAGE')) AS member_of_custodia_reader,",
   "(SELECT NOT l.rolcanlogin AND NOT l.rolsuper AND NOT l.rolbypassrls AND NOT l.rolcreatedb AND NOT l.rolcreaterole AND NOT l.rolreplication FROM pg_catalog.pg_roles l WHERE l.rolname='khora_custodia_reader') AS lector_role_safe,",
   "(SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members am JOIN pg_catalog.pg_roles granted ON granted.oid=am.roleid JOIN pg_catalog.pg_roles member ON member.oid=am.member WHERE member.rolname=current_user AND granted.rolname <> 'khora_custodia_reader')) AS has_only_expected_membership,",
+  "(SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members am JOIN pg_catalog.pg_roles member ON member.oid=am.member WHERE member.rolname='khora_custodia_reader')) AS reader_has_no_parent_role,
   "(",
   " pg_catalog.has_column_privilege(current_user,'public.dictado_session','session_id','SELECT')",
   " AND pg_catalog.has_column_privilege(current_user,'public.dictado_session','volcado_id','SELECT')",
@@ -100,7 +101,7 @@ const CUSTODIA_READONLY_ROLE_CHECK = [
   "    AND pg_catalog.has_column_privilege(current_user,scope.relid,a.attname,'SELECT')",
   " )",
   ") AS has_no_extra_select,",
-  "NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p','v','m','f') AND c.relname NOT IN ('dictado_session','dictado_audio_parte','dictado_checkpoint','dictado_mp3','dictado_mp3_historial','volcado') AND (pg_catalog.has_table_privilege(current_user,c.oid,'SELECT') OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND pg_catalog.has_column_privilege(current_user,c.oid,a.attnum,'SELECT')))) AS no_select_elsewhere,",
+  "NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname NOT IN ('pg_catalog','information_schema') AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%' AND c.relkind IN ('r','p','v','m','f') AND NOT (n.nspname='public' AND c.relname IN ('dictado_session','dictado_audio_parte','dictado_checkpoint','dictado_mp3','dictado_mp3_historial','volcado')) AND (pg_catalog.has_table_privilege(current_user,c.oid,'SELECT') OR EXISTS (SELECT 1 FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped AND pg_catalog.has_column_privilege(current_user,c.oid,a.attnum,'SELECT')))) AS no_select_elsewhere,",
   "NOT (",
   " pg_catalog.has_table_privilege(current_user,'public.dictado_session','INSERT') OR pg_catalog.has_table_privilege(current_user,'public.dictado_session','UPDATE') OR pg_catalog.has_table_privilege(current_user,'public.dictado_session','DELETE') OR pg_catalog.has_table_privilege(current_user,'public.dictado_session','TRUNCATE') OR pg_catalog.has_any_column_privilege(current_user,'public.dictado_session','INSERT') OR pg_catalog.has_any_column_privilege(current_user,'public.dictado_session','UPDATE') OR",
   " pg_catalog.has_table_privilege(current_user,'public.dictado_audio_parte','INSERT') OR pg_catalog.has_table_privilege(current_user,'public.dictado_audio_parte','UPDATE') OR pg_catalog.has_table_privilege(current_user,'public.dictado_audio_parte','DELETE') OR pg_catalog.has_table_privilege(current_user,'public.dictado_audio_parte','TRUNCATE') OR pg_catalog.has_any_column_privilege(current_user,'public.dictado_audio_parte','INSERT') OR pg_catalog.has_any_column_privilege(current_user,'public.dictado_audio_parte','UPDATE') OR",
@@ -123,7 +124,7 @@ export async function assertCustodiaReadOnlyRole(db: Db): Promise<void> {
   if (!row || row.effective_role !== "khora_custodia_mcp" || row.expected_login_role !== true ||
       row.is_superuser !== false || row.bypasses_rls !== false ||
       row.has_unsafe_role_attributes !== false || row.member_of_custodia_reader !== true ||
-      row.lector_role_safe !== true || row.has_only_expected_membership !== true ||
+      row.lector_role_safe !== true || row.has_only_expected_membership !== true || row.reader_has_no_parent_role !== true ||
       row.has_required_select !== true || row.has_no_extra_select !== true ||
       row.no_select_elsewhere !== true || row.has_no_dml !== true) {
     throw new Error("custodia_readonly_role_invalid");
