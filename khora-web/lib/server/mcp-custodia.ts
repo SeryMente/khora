@@ -41,10 +41,12 @@ const OWNER_SESSION = "LOWER(COALESCE(s.custodia_owner,s.checkpoint_usuario,v.us
 
 const CUSTODIA_READONLY_ROLE_CHECK = [
   "SELECT /* custodia_readonly_role_guard */ current_user AS effective_role,",
-  "r.rolsuper AS is_superuser,r.rolbypassrls AS bypasses_rls, "(current_user='khora_custodia_mcp' AND session_user='khora_custodia_mcp') AS expected_login_role,",
+  "r.rolsuper AS is_superuser,r.rolbypassrls AS bypasses_rls,",
+  "(current_user='khora_custodia_mcp' AND session_user='khora_custodia_mcp') AS expected_login_role,",
   "(r.rolcreatedb OR r.rolcreaterole OR r.rolreplication) AS has_unsafe_role_attributes,",
   "(current_user='khora_custodia_reader' OR pg_catalog.pg_has_role(current_user,'khora_custodia_reader','USAGE')) AS member_of_custodia_reader,",
-  "(SELECT NOT l.rolcanlogin AND NOT l.rolsuper AND NOT l.rolbypassrls AND NOT l.rolcreatedb AND NOT l.rolcreaterole AND NOT l.rolreplication FROM pg_catalog.pg_roles l WHERE l.rolname='khora_custodia_reader') AS lector_role_safe," "(SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members am JOIN pg_catalog.pg_roles granted ON granted.oid=am.roleid JOIN pg_catalog.pg_roles member ON member.oid=am.member WHERE member.rolname=current_user AND granted.rolname <> 'khora_custodia_reader')) AS has_only_expected_membership,",
+  "(SELECT NOT l.rolcanlogin AND NOT l.rolsuper AND NOT l.rolbypassrls AND NOT l.rolcreatedb AND NOT l.rolcreaterole AND NOT l.rolreplication FROM pg_catalog.pg_roles l WHERE l.rolname='khora_custodia_reader') AS lector_role_safe,",
+  "(SELECT NOT EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members am JOIN pg_catalog.pg_roles granted ON granted.oid=am.roleid JOIN pg_catalog.pg_roles member ON member.oid=am.member WHERE member.rolname=current_user AND granted.rolname <> 'khora_custodia_reader')) AS has_only_expected_membership,",
   "(",
   " pg_catalog.has_column_privilege(current_user,'public.dictado_session','session_id','SELECT')",
   " AND pg_catalog.has_column_privilege(current_user,'public.dictado_session','volcado_id','SELECT')",
