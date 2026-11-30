@@ -51,3 +51,15 @@ def test_chat_mount_fails_closed_before_runtime_is_ready():
     messages.clear()
     asyncio.run(mount(scope, receive, send))
     assert next(m["status"] for m in messages if m["type"] == "http.response.start") == 503
+
+
+def test_chat_runtime_does_not_fall_back_to_the_general_khora_api_key(monkeypatch):
+    import pytest
+    monkeypatch.setenv("KHORA_API_KEY", "general-api-key-" + ("x" * 40))
+    monkeypatch.delenv("KHORA_CHAT_API_KEY", raising=False)
+    monkeypatch.setenv("KHORA_CHAT_WEBUI_SECRET", "s" * 48)
+    monkeypatch.setenv("KHORA_WEB_ORIGIN", "https://khora-web.vercel.app")
+    monkeypatch.setenv("KHORA_CHAT_WEBUI_DATABASE_URL", "postgresql://u:p@localhost:5432/khora")
+    monkeypatch.setenv("GROQ_API_KEY", "g" * 40)
+    with pytest.raises(RuntimeError, match="KHORA_CHAT_API_KEY"):
+        _configure_environment()
