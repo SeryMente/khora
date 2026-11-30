@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { b2Endpoint,b2ObjectUrl,parseB2ObjectUrl,legacyBlobUrl,safeObjectKey,stagingKeyForSession } from '../../lib/storage/object-reference';
-import { fetchStoredObject,putEncryptedObject,deleteStagedObject,createStagingUploadId,STAGING_CHUNK_BYTES,putStagingChunk,finalizeStagingUpload,inspectB2ReadOnly,describeStoredObject,isStagingObject } from '../../lib/server/object-storage';
+import { fetchStoredObject,putEncryptedObject,putEncryptedObjectStream,deleteStagedObject,createStagingUploadId,STAGING_CHUNK_BYTES,putStagingChunk,finalizeStagingUpload,inspectB2ReadOnly,describeStoredObject,isStagingObject,B2_MULTIPART_PART_SIZE } from '../../lib/server/object-storage';
 const c={bucket:'khora-test-private',region:'us-east-005'};
 const session='12345678-1234-1234-1234-123456789012';
 test('B2 region cannot become an SSRF host',()=>assert.throws(()=>b2Endpoint('us-east-005.evil.invalid')));
@@ -90,4 +90,57 @@ test('native B2 encrypted writes use only the server-side bucket upload token',a
   await assert.rejects(()=>putEncryptedObject('dictado/unit-test-mismatch.khc',payload,{access:'public'}),/storage_b2_readback_integrity_failed/);
   assert.equal(calls.some(x=>x.url.includes('amazonaws.com')||x.url.includes('s3.us-east-005')),false);
  }finally{globalThis.fetch=originalFetch;for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}}
+});
+
+test('B2 multipart refreshes expired auth and retries transient part failures three times with fresh upload URLs',async()=>{
+ const names=['KHORA_B2_MASTER_APPLICATION_KEY_ID','KHORA_B2_MASTER_APPLICATION_KEY','KHORA_B2_BUCKET_NAME','KHORA_B2_BUCKET_ID','KHORA_B2_REGION','KHORA_OBJECT_STORAGE'];
+ const before=Object.fromEntries(names.map(k=>[k,process.env[k]]));const originalFetch=globalThis.fetch;
+ let authorizeCalls=0,partUrlCalls=0,uploadCalls=0;const uploaded=new Map<number,Buffer>();
+ const payload=Buffer.concat([Buffer.from('KHC2'),Buffer.alloc(5*1024*1024-4,0x37),Buffer.from('tail')]);
+ const fail=(status:number,code:string)=>new Response(JSON.stringify({status,code,message:'synthetic transient B2 failure'}),{status});
+ try{
+  process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID='multipart-master-id';
+  process.env.KHORA_B2_MASTER_APPLICATION_KEY='synthetic-multipart-master-secret';
+  process.env.KHORA_B2_BUCKET_NAME=c.bucket;process.env.KHORA_B2_BUCKET_ID='bucket-123';
+  process.env.KHORA_B2_REGION=c.region;process.env.KHORA_OBJECT_STORAGE='b2';
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+   const url=String(input),headers=new Headers(init?.headers);
+   if(url.endsWith('/b2api/v4/b2_authorize_account')){
+    authorizeCalls++;
+    return new Response(JSON.stringify({accountId:'multipart-master-id',authorizationToken:'multipart-account-token-'+authorizeCalls,apiInfo:{storageApi:{apiUrl:'https://api.multipart.test.b2',downloadUrl:'https://download.multipart.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}}),{status:200});
+   }
+   if(url.endsWith('/b2api/v4/b2_list_buckets'))return new Response(JSON.stringify({buckets:[{accountId:'multipart-master-id',bucketId:'bucket-123',bucketName:c.bucket,bucketType:'allPrivate',defaultServerSideEncryption:{isClientAuthorizedToRead:true,value:{mode:'SSE-B2',algorithm:'AES256'}}}]}),{status:200});
+   if(url.endsWith('/b2api/v4/b2_start_large_file'))return new Response(JSON.stringify({fileId:'multipart-file-id'}),{status:200});
+   if(url.endsWith('/b2api/v4/b2_get_upload_part_url')){
+    partUrlCalls++;
+    return new Response(JSON.stringify({fileId:'multipart-file-id',uploadUrl:'https://pod.multipart.test.b2/b2api/v4/b2_upload_part',authorizationToken:'multipart-part-token-'+partUrlCalls}),{status:200});
+   }
+   if(url==='https://pod.multipart.test.b2/b2api/v4/b2_upload_part'){
+    uploadCalls++;
+    if(uploadCalls===1)return fail(401,'expired_auth_token');
+    if(uploadCalls===2||uploadCalls===3)return fail(503,'service_unavailable');
+    const partNumber=Number(headers.get('X-Bz-Part-Number'));
+    uploaded.set(partNumber,Buffer.from(init?.body as Uint8Array));
+    return new Response(JSON.stringify({fileId:'multipart-file-id',partNumber,contentLength:Number(headers.get('Content-Length'))}),{status:200});
+   }
+   if(url.endsWith('/b2api/v4/b2_finish_large_file'))return new Response(JSON.stringify({fileId:'multipart-file-id'}),{status:200});
+   if(url.startsWith('https://download.multipart.test.b2/file/'))return new Response(new Uint8Array(payload),{status:200});
+   throw new Error('unexpected fetch '+url);
+  }) as typeof fetch;
+  assert.equal(B2_MULTIPART_PART_SIZE,16*1024*1024);
+  const result=await putEncryptedObjectStream(
+   'backups/unit-test.khc',
+   (async function*(){yield payload;})(),
+   {partSize:5*1024*1024,verifyReadback:async source=>{for await(const _ of source){}}}
+  );
+  assert.equal(result.readbackVerified,true);assert.equal(result.logicalReadbackVerified,true);
+  assert.equal(result.partCount,2);assert.equal(result.bytes,payload.length);
+  assert.equal(uploadCalls,5);assert.equal(partUrlCalls,5);
+  assert.equal(authorizeCalls>=1,true,'expired account/upload authorization must be refreshed');
+  assert.equal(uploaded.get(1)?.length,5*1024*1024);
+  assert.equal(uploaded.get(2)?.length,4);
+ }finally{
+  globalThis.fetch=originalFetch;
+  for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}
+ }
 });
