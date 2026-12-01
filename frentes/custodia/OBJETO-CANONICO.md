@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.58; OBJECT_SEAL=CUSTODIA-v0.58; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.59; OBJECT_SEAL=CUSTODIA-v0.59; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.58 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.59 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -1253,3 +1253,36 @@ La primera consulta MCP permitirá recuperar el catálogo paginado y obtener los
 ### Siguiente paso permitido
 
 El operador puede ejecutar localmente el comando corregido que usa `--tool-arg limite=20`, con el token presente en el portapapeles. Se debe compartir en esta conversación solo la salida MCP, nunca el token. Si vuelve a fallar, conservar el error íntegro sin secretos para diagnosticarlo. No etiquetar la conexión como autorizada, operativa o aceptada hasta recibir una respuesta exitosa de KHORA.
+
+
+## Primera conexión MCP real desde estación propietaria · 2026-12-01 · CUSTODIA-v0.59
+
+### Resultado
+
+**CONEXIÓN AUTENTICADA Y PRIMERA LLAMADA ACEPTADA EN PRODUCTION.**
+
+- Equipo de ejecución: `PC10RCIF4EI4`.
+- Identidad Windows: `CENTRAL\\fila4`, perfil `C:\\Users\\fila4`.
+- El proceso leyó el Bearer directamente del portapapeles local. El token nunca se imprimió, retornó al chat ni se escribió en archivos. La variable de entorno temporal se eliminó al finalizar.
+- Endpoint invocado: `https://khora-web.vercel.app/api/mcp`.
+- Herramienta: `khora_custodia_catalogo`, argumento `limite=20`.
+- Resultado MCP: `SUCCESS`.
+- Auditoría del servidor: `PERSISTED`.
+- Correlation ID: `77ce8175-79db-4a59-9e3a-61b857c8ff5f`.
+- Salida del proceso: código 0.
+- El catálogo filtrado por identidad propietaria informa `totalItems=114`; esta primera página devolvió 20 registros y `hasMore=true`.
+- Se recibió un cursor de continuación firmado y una huella fijada con estado `BASELINE_CREATED`. No se reproduce el cursor en este documento; se conserva en el contexto operativo del ciclo.
+- El universo de catálogo incluye sesiones incompletas, archivadas, sin checkpoint o sin partes de audio. No incluye texto, snapshots, URLs de Blob ni bytes de audio.
+- Las marcas `estado_verificacion` de las partes describen metadata persistida y no equivalen a una relectura física nueva. El catálogo lo advierte expresamente.
+
+### Interpretación y límites
+
+- Queda superado el bloqueo de conexión MCP de ChatGPT Free mediante el cliente externo y el Bearer manual de KHORA. No es una conexión MCP nativa de ChatGPT Free; el cliente local ejecuta las llamadas y entrega la respuesta al asistente.
+- La primera llamada acredita autenticación real del Bearer contra Production, admisión por recurso/identidad/scopes/generación, ejecución de la herramienta y persistencia de auditoría.
+- El total 114 es el universo filtrado por el actor propietario dentro de este catálogo, no debe confundirse con las 207 filas globales de `dictado_session` inventariadas directamente en Neon.
+- Los 20 registros recibidos no se toman como reconciliación histórica, lectura de transcripciones ni prueba de integridad física de audio.
+- No se ejecutaron escrituras, DML, DDL, backfill, TRUNCATE, cambios de referencias, restauraciones ni operaciones sobre B2/Blob.
+
+### Siguiente ciclo operativo
+
+Continuar la paginación del catálogo con el cursor firmado devuelto por la primera página, mantener el mismo token local y el mismo actor; comprobar continuidad del cursor, unicidad de `sessionId` y suma de elementos igual a `totalItems`. Después, seleccionar sesiones concretas para R3–R5 y ejecutar únicamente las herramientas de lectura/validación correspondientes. No se declarará concluida la conciliación R6 ni aceptados los escenarios E2E C1–C4 con este único resultado.
