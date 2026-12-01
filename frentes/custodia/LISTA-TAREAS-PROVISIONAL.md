@@ -1,9 +1,9 @@
-<!-- LIST_VERSION=0.35; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
+<!-- LIST_VERSION=0.36; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
 # Tareas vigentes · Frente Custodia
 
 > **Estado:** PROVISIONAL. El único objeto canónico es [OBJETO-CANONICO.md](OBJETO-CANONICO.md); este archivo es el índice ejecutivo de trabajo. Se eliminan de la ejecución activa los planes ya supersedidos. Los registros históricos e instrucciones originales se conservan en sus rutas de evidencia.
 
-- **Actualización:** 2026-11-30 · diagnóstico de producción.
+- **Actualización:** 2026-12-01 · continuidad de conversación MCP y estado de tareas.
 - **Decisión vigente:** persistencia híbrida por generación de objeto.
 - **Instrucción actual:** los objetos históricos que ya residen en Vercel Blob permanecen allí. Cuando Blob no permita leerlos, se muestran individualmente como temporalmente no disponibles y con recuperación/migración pendiente. Toda nueva escritura va exclusivamente a Backblaze B2. La indisponibilidad del legado no bloquea la creación, guardado de texto, checkpoints, edición ni persistencia de contenido nuevo.
 - **Migración histórica:** DIFERIDA. No copiar objetos Blob, no reescribir referencias SQL/JSONB, no ejecutar backfill ni borrar originales hasta que el operador reactive/pague Vercel Blob, se compruebe lectura física y autorice expresamente esa fase.
@@ -67,4 +67,15 @@ El estado de una tarea solo avanza con evidencia de la versión exacta probada. 
 - CI de main: calidad, api-tests, khora-web-gate, UI Contract y CodeQL PASS; UI E2E 17/20 PASS; refresh del manifiesto falla por ruta de test inexistente; despliegue falla por límite diario de Vercel.
 - La tarea activa CUSTODIA-B2-006 sigue EN CURSO. CUSTODIA-01/03/04 conservan estado abierto; tareas B2-002/005/007 y RES-001/002 siguen diferidas; CUSTODIA-02 retirada.
 - El registro de mensajes visibles de esta retoma está en [originales/ChatGPT-CUSTODIA-20261130-2005.md](originales/ChatGPT-CUSTODIA-20261130-2005.md). El objeto canónico es el único estado vivo.
+
+
+
+## 7. Continuidad documental · export 2026-12-01 13:42 CST
+
+- **Fuente preservada:** [ChatGPT-CUSTODIA-20261201-1342-SANITIZADO.md](originales/ChatGPT-CUSTODIA-20261201-1342-SANITIZADO.md). Copia sanitizada del archivo leído desde Downloads vía RDC; se omitió el enlace privado del hilo.
+- **Contexto incorporado:** las siete herramientas MCP de Custodia son de solo lectura; PR #371 y PR #377 constan fusionadas en `main`; la migración 034 consta aplicada y verificada en la evidencia previa. El workflow de despliegue de PR #377 espera la deployment concreta antes de comprobar SHA y smoke check.
+- **Discrepancia temporal de despliegue:** el export informa que un intento para `a7869984...` fue rechazado por el límite diario Vercel y cita como servida la deployment `dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY`. Ese corte es histórico. La referencia más reciente del objeto canónico registra `dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj` READY, SHA `5cddfdcb...`, con el código de aplicación `a7869984...`. No usar el dato anterior como estado actual.
+- **Trabajo activo sin cambios:** CUSTODIA-B2-006 sigue siendo la única tarea operativa activa. Falta localizar y leer físicamente el objeto B2 histórico y completar su validación lógica (descifrado KHC2/GCM, gzip, manifiesto, 11,413 registros, límites y SHA lógico), además de la aceptación E2E autenticada C1–C4.
+- **Preservación:** mantener intactos los 35 checkpoints actuales, las tres ramas archivadas y el snapshot histórico. No repetir el POST de backup ni TRUNCATE. No ejecutar backfill ni cambiar referencias como parte de esta retoma documental.
+- **Separados del cierre MCP:** IndexedDB cifrado local de PC4 y reproducción del audio del folio 117 siguen sin resolver; no forman parte del cierre remoto MCP ni se consideran cerrados por este registro.
 
