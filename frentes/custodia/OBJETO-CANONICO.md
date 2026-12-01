@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.57; OBJECT_SEAL=CUSTODIA-v0.57; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.58; OBJECT_SEAL=CUSTODIA-v0.58; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.57 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.58 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -1227,3 +1227,29 @@ Requiere Node.js/npm compatible con la versión vigente de MCP Inspector y conex
 ### Continuidad de Custodia
 
 La primera consulta MCP permitirá recuperar el catálogo paginado y obtener los identificadores de sesión con los que continuar R3–R5. Después se ejecutarán, siempre con lectura o verificación explícita, las herramientas de recuperación de texto, lectura de archivos, integridad física y audio por bloques. R6–R10 mantienen su estado previo; no hay autorización para backfill, TRUNCATE, cambios de referencias, escrituras o borrado.
+
+
+## Intento de primera llamada MCP desde estación propietaria · 2026-12-01 · CUSTODIA-v0.58
+
+### Contexto y alcance
+
+- A solicitud expresa del operador se utilizó Remote Desktop Commander para intentar la primera llamada desde el equipo físico `PC10RCIF4EI4`, bajo la identidad Windows normal `CENTRAL\\fila4`, perfil `C:\\Users\\fila4`. Se descartó el contexto elevado `CENTRAL\\MantenimientoRCI`.
+- El token se leyó directamente desde el portapapeles local, sin imprimirlo ni incorporarlo al chat. La comprobación local confirmó solo que el valor coincidía con el patrón `khora_mcp_v1_ + 64 caracteres hexadecimales`; esto **no autentica ni demuestra la vigencia** del secreto.
+- Se intentó ejecutar MCP Inspector CLI contra `https://khora-web.vercel.app/api/mcp` y llamar `khora_custodia_catalogo` con límite 20.
+- Primera ejecución: el cliente rechazó `--tool-args-json` por error de parseo JSON antes de invocar el servidor. No hubo llamada MCP ni validación del Bearer.
+- Segundo intento con el argumento equivalente `--tool-arg limite=20`: el control de seguridad de la herramienta remota bloqueó la llamada antes de iniciar un proceso. No se intentó codificar, encapsular ni usar otro canal para eludir el bloqueo.
+- El proceso del primer intento terminó con código 1; su bloque `finally` eliminó `KHORA_MCP_TOKEN` del entorno del proceso. El portapapeles original no se modificó por el script.
+
+### Estado comprobado
+
+- **Equipo e identidad de ejecución:** verificados como `PC10RCIF4EI4 / CENTRAL\\fila4 / C:\\Users\\fila4`.
+- **Lectura del portapapeles:** ejecutada localmente; contenido secreto no revelado al chat.
+- **Autenticación contra KHORA:** no verificada.
+- **Herramienta `khora_custodia_catalogo`:** no invocada.
+- **Lectura de datos Custodia:** no ejecutada.
+- **Neon, B2, Blob, OAuth, código de KHORA y Production:** sin cambios.
+- No se hizo una segunda autenticación por un canal alternativo.
+
+### Siguiente paso permitido
+
+El operador puede ejecutar localmente el comando corregido que usa `--tool-arg limite=20`, con el token presente en el portapapeles. Se debe compartir en esta conversación solo la salida MCP, nunca el token. Si vuelve a fallar, conservar el error íntegro sin secretos para diagnosticarlo. No etiquetar la conexión como autorizada, operativa o aceptada hasta recibir una respuesta exitosa de KHORA.
