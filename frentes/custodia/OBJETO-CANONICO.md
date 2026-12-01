@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.56; OBJECT_SEAL=CUSTODIA-v0.56; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.57; OBJECT_SEAL=CUSTODIA-v0.57; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.56 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.57 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -1176,6 +1176,54 @@ No se abrió ni manipuló la interfaz de KHORA; no se inició sesión como propi
 
 ### Siguiente acción de backend
 
-Conectar el servidor MCP de KHORA a esta conversación con el actor propietario exacto y los scopes:
-`custodia:metadata:read`, `custodia:content:read` y `custodia:integrity:verify`.
-No compartir tokens en el chat. Una vez que las herramientas estén visibles, continuar con catálogo y paginación, lectura/validación de los 57 checkpoints, lectura de las 57 transcripciones, relectura física del audio por bloques y conciliación de identidades. Solo cuando el backend esté completo se solicitará la validación final de la interfaz por parte del operador.
+ChatGPT Free no puede registrar ni invocar directamente el servidor MCP personalizado. La alternativa operativa ya existente es emitir un Bearer manual desde KHORA y usar un cliente MCP local (MCP Inspector CLI) con los tres scopes de Custodia. El token no se comparte en esta conversación. La emisión y la primera llamada MCP requieren la acción autenticada del propietario; el asistente no debe simular esa sesión. Ver el ciclo `CUSTODIA-v0.57` añadido al final de este objeto.
+
+
+## Ciclo de acceso MCP manual · 2026-12-01 · CUSTODIA-v0.57 (rama documental)
+
+### Resultado principal
+
+Se corrige la conclusión de v0.56: **KHORA ya implementa un canal de Bearer manual; no hace falta agregar un cliente OAuth, modificar el servidor ni desplegar código para obtener acceso MCP externo de solo lectura.** La limitación que permanece está del lado de ChatGPT Free: OpenAI no ofrece en ese plan la conexión directa de servidores MCP personalizados. Un token válido no habilita una capacidad que la plataforma no expone. Fuente de disponibilidad: [OpenAI Help Center — Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
+
+### Evidencia de implementación en `main` y producción
+
+- La página `khora-web/app/sistema/mcp/page.tsx` ya administra tokens manuales, expiración, scopes, revocación individual y revocación global. Git blob: `754466256b156ffc837678f4246556912601f17b`.
+- La API `khora-web/app/api/mcp/manual-token/route.ts` permite listar, emitir y revocar tokens solo con la sesión KHORA autenticada y mismo origen. Devuelve el secreto una sola vez y usa `Cache-Control: no-store`. Git blob: `cd813f6ee1ad4b2af4b28631a92e0c8e537d7832`.
+- `khora-web/lib/server/mcp-manual-token.ts` genera tokens de alta entropía con prefijo `khora_mcp_v1_`, almacena únicamente el hash, admite vencimientos de 30, 90 o 365 días y permite revocación. Para los scopes de lectura de Custodia exige la identidad configurada como propietario. Git blob: `34bff0d5126cf739b0009f5ddac64c62e0ec3558`.
+- `khora-web/app/api/mcp/route.ts` acepta ese Bearer manual y coteja recurso canónico, identidad propietaria, scopes y generación vigente de revocación antes de ejecutar herramientas. Git blob: `a1110ee813b383503494c65a819b6002bc213c40`.
+- `khora-web/tests/unit/mcp_manual_token.test.ts` cubre emisión, scopes, almacenamiento por hash, vencimiento lógico, autenticación y revocación por generación. Git blob: `a04bdb39e9016c9a7595c946d5ea77d374c49e21`.
+- La pantalla y estas rutas están incluidas en `main` `0e191959b47d14d3c9a97c476850f937de56c9fc`, cuyo deployment Production ya se verificó `READY`. No se necesita deployment nuevo.
+
+### Puente operativo aprobado para ChatGPT Free
+
+1. El propietario entra en KHORA con su propia sesión y abre `https://khora-web.vercel.app/sistema/mcp`.
+2. En **Bearer Token manual**, conserva exclusivamente los tres scopes predeterminados:
+   - `custodia:metadata:read`
+   - `custodia:content:read`
+   - `custodia:integrity:verify`
+3. Etiqueta sugerida: `CUSTODIA-Free-Bridge`. Elegir vencimiento de **30 días** (mínimo ofrecido), no ampliar scopes y emitir el token. KHORA muestra el secreto una sola vez; copiarlo directamente al prompt local del cliente. **No pegarlo en ChatGPT, archivos, commits ni registros.**
+4. Un cliente MCP externo puede conectar al endpoint `https://khora-web.vercel.app/api/mcp` por Streamable HTTP y enviar `Authorization: Bearer <token>`. El CLI oficial de MCP Inspector documenta conexiones remotas HTTP, `--header` y llamadas `tools/call`: [MCP Inspector CLI](https://github.com/modelcontextprotocol/inspector/blob/main/clients/cli/README.md).
+5. Primera comprobación propuesta: invocar únicamente `khora_custodia_catalogo` con `{"limite":20}`. Es una consulta de metadatos de solo lectura, limitada a 20 elementos; no lee transcripciones ni audio. Después se devuelve a esta conversación el JSON de resultado (sin ningún token) y se continúa una llamada por ciclo.
+
+### Comando PowerShell para la primera lectura
+
+El propietario ejecuta este comando en su equipo después de emitir el token. El prompt acepta el secreto como entrada oculta; el script lo mantiene en memoria durante la llamada y elimina la variable de entorno al terminar:
+
+```powershell
+$sec=Read-Host 'Pega el token manual de KHORA (entrada oculta)' -AsSecureString; $ptr=[Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec); try{$env:KHORA_MCP_TOKEN=[Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr); npx -y @modelcontextprotocol/inspector --cli "https://khora-web.vercel.app/api/mcp" --transport http --method tools/call --tool-name khora_custodia_catalogo --tool-args-json '{"limite":20}' --header "Authorization: Bearer $env:KHORA_MCP_TOKEN" --quiet} finally {Remove-Item Env:KHORA_MCP_TOKEN -ErrorAction SilentlyContinue; [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr); $sec.Dispose()}
+```
+
+Requiere Node.js/npm compatible con la versión vigente de MCP Inspector y conexión a Internet para que `npx` obtenga el paquete. El resultado esperado es JSON MCP; un error de autenticación o conexión no se considerará acceso concedido.
+
+### Límites y estado de aceptación
+
+- **Resuelto en backend:** se identificó y verificó el canal manual existente; no es necesario agregar endpoints, credenciales OAuth adicionales ni despliegues.
+- **No resuelto por diseño de plataforma:** ChatGPT Free no puede invocar directamente herramientas MCP personalizadas en este chat. El cliente local y la transferencia del resultado a la conversación son el puente manual; no se presenta como conexión nativa.
+- **Pendiente del propietario:** entrar a KHORA, emitir el Bearer manual de tres scopes y ejecutar la primera llamada. El asistente no ha iniciado sesión, generado el token, visto el secreto ni probado la llamada real.
+- **Pendiente de verificación runtime:** recibir el JSON sin secreto y confirmar que `khora_custodia_catalogo` respondió desde Production. Hasta entonces, el canal queda como implementado y verificado por código, no aceptado por prueba en vivo.
+- No se cambiaron código, OAuth, variables, Neon, B2, Blob, referencias ni permisos. No se hizo deployment ni se modificó `main`.
+- Revocación: se puede revocar únicamente el token emitido desde su fila en la pantalla MCP. **No usar “Revocar Todo el Acceso MCP”** salvo que el propietario quiera invalidar también el acceso OAuth y los demás tokens.
+
+### Continuidad de Custodia
+
+La primera consulta MCP permitirá recuperar el catálogo paginado y obtener los identificadores de sesión con los que continuar R3–R5. Después se ejecutarán, siempre con lectura o verificación explícita, las herramientas de recuperación de texto, lectura de archivos, integridad física y audio por bloques. R6–R10 mantienen su estado previo; no hay autorización para backfill, TRUNCATE, cambios de referencias, escrituras o borrado.
