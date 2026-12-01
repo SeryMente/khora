@@ -1,9 +1,9 @@
-<!-- LIST_VERSION=0.32; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
+<!-- LIST_VERSION=0.33; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
 # Tareas vigentes · Frente Custodia
 
 > **Estado:** PROVISIONAL. El único objeto canónico es [OBJETO-CANONICO.md](OBJETO-CANONICO.md); este archivo es el índice ejecutivo de trabajo. Se eliminan de la ejecución activa los planes ya supersedidos. Los registros históricos e instrucciones originales se conservan en sus rutas de evidencia.
 
-- **Actualización:** 2026-11-10.
+- **Actualización:** 2026-11-30 20:05 CST.
 - **Decisión vigente:** persistencia híbrida por generación de objeto.
 - **Instrucción actual:** los objetos históricos que ya residen en Vercel Blob permanecen allí. Cuando Blob no permita leerlos, se muestran individualmente como temporalmente no disponibles y con recuperación/migración pendiente. Toda nueva escritura va exclusivamente a Backblaze B2. La indisponibilidad del legado no bloquea la creación, guardado de texto, checkpoints, edición ni persistencia de contenido nuevo.
 - **Migración histórica:** DIFERIDA. No copiar objetos Blob, no reescribir referencias SQL/JSONB, no ejecutar backfill ni borrar originales hasta que el operador reactive/pague Vercel Blob, se compruebe lectura física y autorice expresamente esa fase.
@@ -12,7 +12,7 @@
 
 | Orden | ID existente | Prioridad | Estado | Trabajo que sí se ejecutará |
 |---:|---|---|---|---|
-| 1 | CUSTODIA-B2-006 | P0 | EN CURSO | Cerrar la aceptación E2E autenticada que queda pendiente: crear una captura nueva con sesión KHORA autorizada; verificar que cada parte se escribe en B2 y que la aplicación la recupera después de recarga con longitud y SHA-256 cotejados; demostrar que texto/checkpoints y una sesión mixta con partes Blob legacy temporalmente no disponibles siguen operativos. Production ya está publicada y el preflight B2 de solo lectura pasó; falta esta prueba en navegador autenticado. |
+| 1 | CUSTODIA-B2-006 | P0 | EN CURSO | Cerrar la aceptación E2E autenticada que queda pendiente: crear una captura nueva con sesión KHORA autorizada; verificar que cada parte se escribe en B2 y que la aplicación la recupera después de recarga con longitud y SHA-256 cotejados; demostrar que texto/checkpoints y una sesión mixta con partes Blob legacy temporalmente no disponibles siguen operativos. La última deployment Production observada READY es dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY, SHA b911fece599cdc93f9a142024a6d36d7cd1312d3; el HEAD actual de main a7869984bc1f2e5878d9efd0b2d79d6aee08756f no tiene deployment READY confirmada. El intento para ese HEAD fue rechazado por Vercel con api-deployments-free-per-day (>100 deployments/día). El E2E autenticado sigue pendiente. |
 
 ## 2. Trabajo diferido y condiciones de reanudación
 
@@ -45,3 +45,15 @@
 No realizar ahora migración histórica, backfill, actualización de punteros Neon, escrituras SQL de custodia, borrado/sobrescritura de Blob, doble escritura, fallback de escritura a Blob, incorporación de claves nuevas ni cambio de CORS/políticas del bucket. Reactivar lecturas Blob será un cambio operativo separado y explícito; la bandera de lectura legacy permanece desactivada hasta confirmar acceso.
 
 El estado de una tarea solo avanza con evidencia de la versión exacta probada. Un build READY no equivale a persistencia física ni a aceptación E2E.
+
+
+## 6. Corte de continuidad · 2026-11-30 20:05 CST
+
+- PR #371 (MCP Custodia de solo lectura), PR #368 (código de respaldo de checkpoints) y PR #377 (espera explícita de deployment) están fusionadas.
+- La migración 034 figura aplicada y verificada en el cuerpo/evidencia de PR #371; en esta retoma no se volvió a consultar Neon.
+- PR #368 confirma expresamente que el respaldo B2, read-back físico/lógico, TRUNCATE, prueba reversible y T-05 no se habían ejecutado al cierre del PR. La línea base 11,413 checkpoints es de 2026-11-15, no revalidada.
+- El último deployment READY observado es dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY en SHA b911fece599cdc93f9a142024a6d36d7cd1312d3. El main actual a7869984bc1f2e5878d9efd0b2d79d6aee08756f no está acreditado como publicado.
+- CI de main: calidad, api-tests, khora-web-gate, UI Contract y CodeQL PASS; UI E2E 17/20 PASS; refresh del manifiesto falla por ruta de test inexistente; despliegue falla por límite diario de Vercel.
+- La tarea activa CUSTODIA-B2-006 sigue EN CURSO. CUSTODIA-01/03/04 conservan estado abierto; tareas B2-002/005/007 y RES-001/002 siguen diferidas; CUSTODIA-02 retirada.
+- El registro de mensajes visibles de esta retoma está en [originales/ChatGPT-CUSTODIA-20261130-2005.md](originales/ChatGPT-CUSTODIA-20261130-2005.md). El objeto canónico es el único estado vivo.
+

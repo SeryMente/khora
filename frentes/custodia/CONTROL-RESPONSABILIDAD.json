@@ -6,33 +6,46 @@
   "state_object": "frentes/custodia/OBJETO-CANONICO.md",
   "status": "assigned",
   "owner_thread": null,
-  "owner_alias": "chatgpt-custodia-01a22d34-b4e4-7411-b326-495f0946d0d5",
+  "owner_alias": "chatgpt-custodia-01a22f5d-b491-7be1-b028-748a56abe0d5",
   "owner_alias_type": "operational_alias_not_native_thread_id",
-  "instance": "chatgpt-custodia-INSTANCE-20261130-01A22D34",
+  "instance": "chatgpt-custodia-INSTANCE-20261130-01A22F5D",
   "session_folio": "PENDIENTE/NO ASIGNADO",
-  "generation": 15,
+  "generation": 16,
   "expiry": null,
-  "authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-30): «Retoma frente documentando primero la conversación que tengo en Downloads vía RDC en el frente de trabajo Custodia». Interpretada conforme a DUG P039 como transferencia de responsabilidad de generación 14→15, sin ampliar permisos técnicos ni levantar exclusiones.",
-  "authorization_event": "CUSTODIA-TRANSFER-20261130-01a22d34-b4e5-73e5-bffc-64f7ee7513aa",
+  "authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-30 20:05 CST): «Documenta covnerascion en frented e trabajo custodia. Y con el minimo radical de burocracia, adquiere frente de trabajo. Repite salida del ultimo ciclo. Con sumo cuidado del contexto.»; autorización adicional: «Considérate previamente autorizado para todo lo que necesites.». Se registra como TRANSFER_RESPONSIBILITY 15→16; no levanta restricciones ni compuertas heredadas.",
+  "authorization_event": "CUSTODIA-TRANSFER-20261130-01a22f5d-b491-7be1-b028-748a56abe0d5",
   "previous_owner": {
     "status": "assigned",
     "owner_thread": null,
-    "owner_alias": "chatgpt-custodia-01a1e517-1e60-7d86-a9ff-b1eb0dfb81e6",
+    "owner_alias": "chatgpt-custodia-01a22d34-b4e4-7411-b326-495f0946d0d5",
     "owner_alias_type": "operational_alias_not_native_thread_id",
-    "instance": "chatgpt-custodia-INSTANCE-20261116-01A1E517",
+    "instance": "chatgpt-custodia-INSTANCE-20261130-01A22D34",
     "session_folio": "PENDIENTE/NO ASIGNADO",
-    "generation": 14,
-    "authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-16): «Frente CUSTODIA. Persiste conversacion, esta en downloads, por RDC 01RENTA02... Adquiere cuidadosamente el contexto tomando el lugar del modelo en la conversación, adoptando su postura, su tono, su Lugar De manera que la transición sea sin costuras entre una conversación y otra». Se interpreta conforme a DUG P039 como TRANSFER_RESPONSIBILITY de generación 13→14, sin ampliar el alcance técnico ni levantar exclusiones.",
-    "authorization_event": "CUSTODIA-TRANSFER-20261116-01a1e517-1e60-7eec-ab2d-142cc2b97265",
-    "record_kind": "owner_previous_to_generation_15",
-    "blob_sha": "6f303c8572d3ccb1c827a4e2d003593137e54977"
+    "generation": 15,
+    "authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-30): «Retoma frente documentando primero la conversación que tengo en Downloads vía RDC en el frente de trabajo Custodia». Interpretada conforme a DUG P039 como transferencia de responsabilidad de generación 14→15, sin ampliar permisos técnicos ni levantar exclusiones.",
+    "authorization_event": "CUSTODIA-TRANSFER-20261130-01a22d34-b4e5-73e5-bffc-64f7ee7513aa",
+    "record_kind": "owner_previous_to_generation_16",
+    "blob_sha": "869bc53a26ec18a0dc37fe9d6c6ac828f5cfe2c6",
+    "previous_owner": {
+      "status": "assigned",
+      "owner_thread": null,
+      "owner_alias": "chatgpt-custodia-01a1e517-1e60-7d86-a9ff-b1eb0dfb81e6",
+      "owner_alias_type": "operational_alias_not_native_thread_id",
+      "instance": "chatgpt-custodia-INSTANCE-20261116-01A1E517",
+      "session_folio": "PENDIENTE/NO ASIGNADO",
+      "generation": 14,
+      "authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-16): «Frente CUSTODIA. Persiste conversacion, esta en downloads, por RDC 01RENTA02... Adquiere cuidadosamente el contexto tomando el lugar del modelo en la conversación, adoptando su postura, su tono, su Lugar De manera que la transición sea sin costuras entre una conversación y otra». Se interpreta conforme a DUG P039 como TRANSFER_RESPONSIBILITY de generación 13→14, sin ampliar el alcance técnico ni levantar exclusiones.",
+      "authorization_event": "CUSTODIA-TRANSFER-20261116-01a1e517-1e60-7eec-ab2d-142cc2b97265",
+      "record_kind": "owner_previous_to_generation_15",
+      "blob_sha": "6f303c8572d3ccb1c827a4e2d003593137e54977"
+    }
   },
   "previous_authorization_ref": "Instrucción directa del operador en esta conversación (2026-11-16): «Frente CUSTODIA. Persiste conversacion, esta en downloads, por RDC 01RENTA02... Adquiere cuidadosamente el contexto tomando el lugar del modelo en la conversación, adoptando su postura, su tono, su Lugar De manera que la transición sea sin costuras entre una conversación y otra». Se interpreta conforme a DUG P039 como TRANSFER_RESPONSIBILITY de generación 13→14, sin ampliar el alcance técnico ni levantar exclusiones.",
   "previous_acquired_at": "2026-11-16",
-  "prior_generation": 14,
-  "previous_blob": "6f303c8572d3ccb1c827a4e2d003593137e54977",
-  "base_blob_sha": "6f303c8572d3ccb1c827a4e2d003593137e54977",
-  "assignment_method": "Retoma documental conforme a DUG P039; exportación fuente preservada, copia sanitizada y persistida; SHA-256 y lectura de vuelta exacta verificados; transferencia de titularidad documental sin ampliación del alcance técnico.",
+  "prior_generation": 15,
+  "previous_blob": "869bc53a26ec18a0dc37fe9d6c6ac828f5cfe2c6",
+  "base_blob_sha": "869bc53a26ec18a0dc37fe9d6c6ac828f5cfe2c6",
+  "assignment_method": "TRANSFER_RESPONSIBILITY 15→16 por instrucción explícita; control releído inmediatamente antes de la escritura; UUIDv7 locales generados en esta ejecución; búsqueda de colisión en SeryMente/khora sin coincidencias; commit atómico condicionado al HEAD observado; lectura de vuelta exacta obligatoria. No se simula ID nativo ni unicidad global.",
   "folio_collision_check": {
     "searched_scope": "Búsqueda exacta del UUIDv7 local y alias en el repositorio SeryMente/khora; 0 coincidencias. No acredita unicidad fuera del repositorio.",
     "repositories_searched": [
@@ -43,8 +56,8 @@
     "matches_found": 0,
     "global_uniqueness": "not_verified"
   },
-  "acquired_at": "2026-11-30",
-  "bootstrap_scope": "Responsabilidad documental/operativa del frente CUSTODIA y continuidad exclusiva de CUSTODIA-B2-006. Transferencia generacional 13→14 sin ampliar las autorizaciones técnicas ya registradas. El respaldo de checkpoints a B2 y el TRUNCATE condicionado siguen sujetos a todas las compuertas existentes; no ejecutar TRUNCATE antes del respaldo cifrado, read-back físico y SHA-256 coincidente. No reanudar T-05 hasta que Neon acepte escrituras y la revisión final esté desplegada y validada.",
+  "acquired_at": "2026-11-30T20:05:00-06:00",
+  "bootstrap_scope": "Responsabilidad documental y operativa integral del frente CUSTODIA. Mantener el único OBJETO-CANONICO.md, documentar esta retoma y continuar desde el último corte verificado. Trabajo técnico activo inmediato: CUSTODIA-B2-006; preservar el estado independiente de CUSTODIA-01/03/04, y las condiciones de tareas diferidas. No ejecutar TRUNCATE antes de respaldo cifrado B2 con read-back físico y lógico y SHA-256/longitud/conteo coincidentes; no reanudar T-05 hasta que Neon acepte escrituras y el deployment/revisión exacta esté validado. No backfill, migración histórica Blob→B2 ni cambios de referencias sin gates y autorización específica.",
   "enforcement": "cooperative registry; no server fencing of arbitrary writes",
   "readback_required": true,
   "transcript_scope": "Copia sanitizada más reciente en frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-0958-SANITIZADO.md (2074 líneas; 83839 bytes; SHA-256 5037e7d9626b549280c63dd4b9758b2708ee11da28c45482bec4ef2505a72996; Git blob 5c28fd647265dff1c739fce0234abfb0dd6fcfd1; commit 67b707e4ec4e2c925b2702fca8c88d125c3e7b66; lectura de vuelta exacta). Fuente original C:\\Users\\PC 13\\Downloads\\ChatGPT-CUSTODIA-20261130-0958.md: 2,065 líneas; 83,500 bytes; SHA-256 1681EB00A07C57383DAB41D739B222EFBB11116ECC39BA5D903193531AFDDE71; preservada sin cambios. Se omitieron enlace privado, enlace/código OAuth temporal y los UUID mínimo/máximo de checkpoint. La exportación anterior del 2026-11-16 permanece archivada en su ruta original.",
@@ -82,12 +95,12 @@
     },
     "previous_authorization_ref": "Instrucción directa del operador, 2026-10-28, preservada en originales/INSTRUCCION-INVENTARIO-RECUPERABILIDAD-INGRESOS-2026-10-28.md (blob 357f3c1cc9081a47f47dc3fa0b838e8f8eeed5a5). Autoriza inventariar provisionalmente los hallazgos sobre recuperabilidad dentro del OCP; no autoriza cambios de código, alteraciones de producción ni recuperaciones que puedan sobrescribir/eliminar originales. Asignación inicial desde control sin titular previo asignado. ID nativo de conversación no expuesto."
   },
-  "transfer_generation": 15,
-  "transfer_authority": "Samantha v400 · NX-400m; Metacanon 1.29; GOW 2.25; DUG blob eae4e4d80e4d198b3417235c1e9f218a9ab9dd8e; P039 Reinstanciación del Frente y P006 Autonomía Ejecutiva.",
+  "transfer_generation": 16,
+  "transfer_authority": "Samantha v400 · NX-400m; Metacanon 1.29; GOW 2.25; DUG blob eae4e4d80e4d198b3417235c1e9f218a9ab9dd8e; P039 Reinstanciación del Frente; P006 Autonomía Ejecutiva; Metacanon §42.",
   "previous_owner_observed_on": "2026-11-14",
-  "local_conversation_uuidv7": "01a22d34-b4e4-7411-b326-495f0946d0d5",
+  "local_conversation_uuidv7": "01a22f5d-b491-7dab-b311-8d5cd4dd4d59",
   "local_conversation_uuidv7_type": "local_registry_identity_not_native_thread_id",
-  "authorization_event_uuidv7": "01a22d34-b4e5-73e5-bffc-64f7ee7513aa",
+  "authorization_event_uuidv7": "01a22f5d-b491-7be1-b028-748a56abe0d5",
   "instance_collision_check": {
     "searched_scope": "No se ejecutó búsqueda de colisión para esta nueva instancia; se conserva como identificador local y su unicidad global no está verificada.",
     "repositories_searched": [],
@@ -97,7 +110,7 @@
   },
   "session_folio_status": "PENDIENTE/NO ASIGNADO",
   "folio_status_note": "FOL1 continúa inactivo/no verificado; no se emiten folios globales CV/CY/A/B ni de sesión.",
-  "transfer_scope": "TRANSFER_RESPONSIBILITY: sustituir la titularidad documental/operativa de generación 14 por esta conversación; persistir esta exportación y continuar CUSTODIA-B2-006. Heredar todas las exclusiones y compuertas técnicas sin ampliación. La autorización específica para el despliegue temporal en Production sigue pendiente; no ejecutar TRUNCATE sin respaldo recuperable validado.",
+  "transfer_scope": "TRANSFER_RESPONSIBILITY: sustituir la titularidad documental/operativa de generación 15 por esta conversación; asumir responsabilidad integral del frente CUSTODIA y su único OCP. Conservar identificadores, prioridades y exclusiones. La tarea operativa inmediata permanece CUSTODIA-B2-006; CUSTODIA-01/03/04 conservan sus estados y evidencia; tareas diferidas o retiradas no se reactivan por esta transferencia. La continuidad MCP de solo lectura se integra como capacidad del frente, sin declarar despliegue productivo. Heredar íntegramente scope_limits y todas las compuertas técnicas/operativas; esta autorización no permite saltarlas.",
   "previous_owner_generation_4": {
     "status": "assigned",
     "owner_thread": null,
@@ -313,6 +326,32 @@
       "temporal_status": "vigente por instrucción del operador «por ahora»; sin fecha de expiración explícita",
       "device_id": "251fc988-671f-43dc-921b-701534abb753",
       "windows_identity_observed": "PC-14\\PC 13"
+    },
+    {
+      "event": "CUSTODIA-TRANSFER-20261130-01a22f5d-b491-7be1-b028-748a56abe0d5",
+      "local_event_uuidv7": "01a22f5d-b491-7be1-b028-748a56abe0d5",
+      "acquired_at": "2026-11-30T20:05:00-06:00",
+      "authorization_source": "Instrucción directa y autorización explícita del operador en la conversación actual: «Documenta covnerascion en frented e trabajo custodia. Y con el minimo radical de burocracia, adquiere frente de trabajo. Repite salida del ultimo ciclo. Con sumo cuidado del contexto.» y «Considérate previamente autorizado para todo lo que necesites.»",
+      "original": {
+        "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-2005.md",
+        "blob_sha": "aca1e786e297e1bdeb3043bd0005d757a28134ad",
+        "scope": "Registro de continuidad de mensajes visibles; no es exportación nativa exhaustiva."
+      },
+      "scope": "TRANSFER_RESPONSIBILITY del frente CUSTODIA, generación 15→16; reemplazar titularidad documental/operativa, preservar OCP, prioridades, tareas y compuertas heredadas. No crea co-responsable ni amplía permisos fuera del frente.",
+      "exclusions": [
+        "No omitir controles de integridad ni pruebas de aceptación por la autorización general.",
+        "No ejecutar TRUNCATE antes de respaldo cifrado B2 y read-back físico/lógico verificado con SHA-256, longitud y conteo.",
+        "No ejecutar backfill ni reescribir referencias Neon Production mientras no se acrediten las condiciones de idempotencia, dry-run, transacción y posestado registradas.",
+        "No borrar ni sobrescribir originales Blob.",
+        "No crear nuevas Application Keys B2 ni mezclar credenciales EP/KHORA.",
+        "No cambiar CORS, lifecycle ni políticas del bucket sin necesidad demostrada y autorización específica.",
+        "No usar TinyFish.",
+        "No usar RDC si fuentes disponibles bastan; esta retoma no requiere acceso al perfil PC4."
+      ],
+      "native_thread_id": "NOT_EXPOSED",
+      "instance_alias": "chatgpt-custodia-INSTANCE-20261130-01A22F5D",
+      "conversation_alias": "chatgpt-custodia-01a22f5d-b491-7be1-b028-748a56abe0d5",
+      "local_conversation_uuidv7": "01a22f5d-b491-7dab-b311-8d5cd4dd4d59"
     }
   ],
   "previous_control_snapshot": {
@@ -545,5 +584,23 @@
       "authorization_source": "Respuesta literal del operador el 2026-11-16 a la confirmación expresa sobre el perfil Windows actual: «Si olvidate de fila 4 por ahora». Se interpreta como autorización para suspender temporalmente, en esta operación de CUSTODIA-B2-006, la restricción de uso exclusivo de C:\\Users\\fila4 y continuar desde el perfil ya observado PC-14\\PC 13 en el dispositivo RDC PC-14. No autoriza suplantar identidades, cambiar USERPROFILE, usar MantenimientoRCI como workspace ni operar desde otros dispositivos/perfiles.",
       "no_expiry_specified": true
     }
-  ]
+  ],
+  "latest_continuity_record": {
+    "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-2005.md",
+    "blob_sha": "aca1e786e297e1bdeb3043bd0005d757a28134ad",
+    "acquired_at": "2026-11-30T20:05:00-06:00",
+    "type": "visible_conversation_continuity_record_not_native_full_export",
+    "scope": "Mensajes visibles de la conversación actual, transferencia 15→16, estado verificado de PR/deploy/CI, tareas y compuertas heredadas."
+  },
+  "latest_collision_check": {
+    "searched_scope": "SeryMente/khora",
+    "searched_values": [
+      "01a22f5d-b491-7dab-b311-8d5cd4dd4d59",
+      "01a22f5d-b491-7be1-b028-748a56abe0d5",
+      "chatgpt-custodia-01a22f5d-b491-7be1-b028-748a56abe0d5",
+      "chatgpt-custodia-INSTANCE-20261130-01A22F5D"
+    ],
+    "matches_found": 0,
+    "global_uniqueness": "not_verified"
+  }
 }
