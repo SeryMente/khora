@@ -45,11 +45,14 @@ La implementación vigente en `khora-web/app/api/sistema/mantenimiento/checkpoin
 El módulo `khora-web/lib/server/checkpoint-backup.ts` implementa la verificación lógica. Eso acredita el código, no la existencia de un objeto B2.
 
 - Clave B2 definida por el endpoint: `backups/dictado_checkpoint/checkpoints_backup_historico-11413-fffa2e53d7674d8db69ae56a9809a088.jsonl.gz.khc`.
-- Vercel registra una agrupación de warning SSL en `/api/sistema/mantenimiento/checkpoints-backup`, asociada a `dpl_A8VF...`, con último evento `2026-11-30T19:00:38Z`. No identifica el método GET/POST ni el código HTTP, por lo que **no prueba** que el POST se ejecutara ni que el backup terminara.
-- Los logs individuales de Vercel Hobby no conservan la ventana histórica necesaria para reconstruir esa petición.
+- Vercel registra un warning SSL en `/api/sistema/mantenimiento/checkpoints-backup`, asociado a `dpl_A8VF...`, a las `2026-11-30T19:00:38Z` (13:00:38 CST). No identifica el método GET/POST ni el código HTTP: es indicio de invocación de la ruta, no prueba aislada del POST ni de su resultado.
+- Las 35 filas actuales fueron creadas después, entre `2026-11-30T20:19:21.818Z` y `2026-11-30T20:50:28.475Z` (14:19:21–14:50:28 CST). La secuencia es **compatible** con respaldo + TRUNCATE + nuevas capturas, por lo que la hipótesis de que la operación se ejecutó gana plausibilidad.
+- **Clasificación revisada:** respaldo/truncado histórico POSIBLE y PROBABLE, pero no verificado físicamente. No declararlo fallido ni exitoso hasta localizar el objeto B2 y completar read-back físico y lógico.
+- Los logs individuales de Vercel Hobby no conservan la ventana histórica necesaria para reconstruir método, estado HTTP y cuerpo de respuesta.
+- En esta retoma no fue posible consultar directamente el objeto B2 ni efectuar read-back físico/lógico autenticado.
 - En esta retoma no fue posible consultar directamente el objeto B2 ni efectuar read-back físico/lógico autenticado.
 
-**No invocar el POST actual:** la tabla productiva ya contiene 35 filas y no coincide con el baseline hardcoded de 11,413; la compuerta debería rechazar la operación. Además, esas 35 filas son escrituras posteriores que deben preservarse. No reanudar TRUNCATE ni recrear el baseline sin localizar y verificar primero el objeto B2 histórico.
+**No invocar ni repetir el POST actual:** la tabla productiva contiene 35 filas y no coincide con el baseline hardcoded de 11,413; la compuerta debería rechazar la operación. Si el POST histórico se completó, repetirlo sería incorrecto y potencialmente peligroso.
 
 ## Bloqueantes para aceptación
 
@@ -60,8 +63,8 @@ El módulo `khora-web/lib/server/checkpoint-backup.ts` implementa la verificaci�
 ## Regla de preservación y cierre del ciclo
 
 - Las 35 filas actuales y las ramas archivadas quedan preservadas.
-- No declarar pérdida de datos ni declarar backup exitoso/ejecutado hasta read-back.
-- No ejecutar TRUNCATE, DML de recuperación, cambios de referencias, borrados o despliegues de producción en esta retoma.
+- No declarar pérdida de datos ni declarar backup exitoso/verificado o fallido: la secuencia sugiere que pudo ejecutarse, pero falta read-back B2.
+- No repetir POST ni ejecutar TRUNCATE, DML de recuperación, cambios de referencias, borrados o despliegues de producción en esta retoma.
 - La aceptación CUSTODIA-B2-006 permanece pendiente. La presión histórica de capacidad no es un bloqueo activo en la rama productiva actual (56 MB frente a 1 GB).
 
 ## Evidencia de fuentes
