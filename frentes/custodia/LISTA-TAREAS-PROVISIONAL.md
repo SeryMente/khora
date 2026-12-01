@@ -12,7 +12,7 @@
 
 | Orden | ID existente | Prioridad | Estado | Trabajo que sí se ejecutará |
 |---:|---|---|---|---|
-| 1 | CUSTODIA-B2-006 | P0 | EN CURSO | Cerrar la aceptación E2E autenticada que queda pendiente: crear una captura nueva con sesión KHORA autorizada; verificar que cada parte se escribe en B2 y que la aplicación la recupera después de recarga con longitud y SHA-256 cotejados; demostrar que texto/checkpoints y una sesión mixta con partes Blob legacy temporalmente no disponibles siguen operativos. La última deployment Production observada READY es dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY, SHA b911fece599cdc93f9a142024a6d36d7cd1312d3; el HEAD actual de main a7869984bc1f2e5878d9efd0b2d79d6aee08756f no tiene deployment READY confirmada. El intento para ese HEAD fue rechazado por Vercel con api-deployments-free-per-day (>100 deployments/día). El E2E autenticado sigue pendiente. |
+| 1 | CUSTODIA-B2-006 | P0 | EN CURSO | Cerrar la aceptación E2E autenticada que queda pendiente: crear una captura nueva con sesión KHORA autorizada; verificar que cada parte se escribe en B2 y que la aplicación la recupera después de recarga con longitud y SHA-256 cotejados; demostrar que texto/checkpoints y una sesión mixta con partes Blob legacy temporalmente no disponibles siguen operativos. La última deployment Production observada READY es dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY, SHA b911fece599cdc93f9a142024a6d36d7cd1312d3; el commit de aplicación integrado en main a7869984bc1f2e5878d9efd0b2d79d6aee08756f no tiene deployment READY confirmada. El intento para ese HEAD fue rechazado por Vercel con api-deployments-free-per-day (>100 deployments/día). El E2E autenticado sigue pendiente. |
 
 ## 2. Trabajo diferido y condiciones de reanudación
 

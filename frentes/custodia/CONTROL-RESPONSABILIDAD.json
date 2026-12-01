@@ -334,7 +334,7 @@
       "authorization_source": "Instrucción directa y autorización explícita del operador en la conversación actual: «Documenta covnerascion en frented e trabajo custodia. Y con el minimo radical de burocracia, adquiere frente de trabajo. Repite salida del ultimo ciclo. Con sumo cuidado del contexto.» y «Considérate previamente autorizado para todo lo que necesites.»",
       "original": {
         "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-2005.md",
-        "blob_sha": "aca1e786e297e1bdeb3043bd0005d757a28134ad",
+        "blob_sha": "0542670be606b8c4abf001dff4573134fc115454",
         "scope": "Registro de continuidad de mensajes visibles; no es exportación nativa exhaustiva."
       },
       "scope": "TRANSFER_RESPONSIBILITY del frente CUSTODIA, generación 15→16; reemplazar titularidad documental/operativa, preservar OCP, prioridades, tareas y compuertas heredadas. No crea co-responsable ni amplía permisos fuera del frente.",
@@ -587,10 +587,11 @@
   ],
   "latest_continuity_record": {
     "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-2005.md",
-    "blob_sha": "aca1e786e297e1bdeb3043bd0005d757a28134ad",
+    "blob_sha": "0542670be606b8c4abf001dff4573134fc115454",
     "acquired_at": "2026-11-30T20:05:00-06:00",
     "type": "visible_conversation_continuity_record_not_native_full_export",
-    "scope": "Mensajes visibles de la conversación actual, transferencia 15→16, estado verificado de PR/deploy/CI, tareas y compuertas heredadas."
+    "scope": "Mensajes visibles de la conversación actual, transferencia 15→16, estado verificado de PR/deploy/CI, tareas y compuertas heredadas.",
+    "readback_status": "pending_in_this_commit"
   },
   "latest_collision_check": {
     "searched_scope": "SeryMente/khora",
