@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.54; OBJECT_SEAL=CUSTODIA-v0.54; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.55; OBJECT_SEAL=CUSTODIA-v0.55; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.54. Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.55. Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -40,8 +40,8 @@ Los rótulos R0–R10 son números de lectura de este roadmap, no folios oficial
 | **R3 · Leer los 57 checkpoints** | Usar la lectura autenticada del servidor para comprobar qué textos cifrados pueden descifrarse y si su SHA coincide. Se registrarán resultados sin exponer el texto privado. | **BLOQUEADO POR ACCESO AUTENTICADO** · las 57 sesiones tienen texto cifrado, SHA y datos de propietario; KHORA dispone de la herramienta de lectura y validación, pero exige la sesión autenticada del propietario. No se ha descifrado ni leído el contenido en esta retoma. |
 | **R4 · Revisar las 57 sesiones finalizadas** | Comprobar sus transcripciones vinculadas en `volcado`, identidad y huellas. Investigar las diferencias de SHA sin asumir corrupción. | **INVENTARIO PARCIAL COMPLETADO; LECTURA DESCIFRADA PENDIENTE** · las 57 tienen transcripción archivada; 40 conservan checkpoint cifrado y SHA. De esos 40, 37 SHA almacenados coinciden con el SHA del archivo y 3 difieren; 17 no tienen SHA de checkpoint. Son diferencias de metadatos, no prueba de corrupción. Falta cotejo tras descifrado. |
 | **R5 · Aclarar las 93 sesiones en carga** | Comprobar si tienen partes de audio u otra evidencia asociada y determinar su relación con una transcripción. | **INVENTARIO DE METADATOS COMPLETADO; LECTURA FÍSICA PENDIENTE** · ninguna tiene texto de checkpoint ni `volcado_id`; 81 conservan 244 partes apuntando al Blob histórico y 12 no tienen partes registradas. No hay total esperado declarado. De las 244 partes, 25 tienen marca almacenada de verificación y 219 están pendientes; ninguna se declara recuperada físicamente. |
-| **R6 · Cotejar el histórico** | Comparar identidades exactas del archivo de 11,413 filas con Neon actual y los cortes históricos. Explicar cada diferencia y evitar duplicados. | **PENDIENTE** · ya se conocen los conteos y los solapamientos de los cortes; falta un cotejo completo de identidades entre B2 y las fuentes actuales. |
-| **R7 · Probar el flujo nuevo** | Ejecutar con una sesión KHORA autenticada los cuatro escenarios E2E y comprobar lectura de vuelta desde B2, longitud y SHA. | **PENDIENTE** · requiere sesión autorizada del propietario. Un deployment READY no sustituye esta prueba. |
+| **R6 · Cotejar el histórico** | Comparar identidades exactas del archivo de 11,413 filas con Neon actual y los cortes históricos. Explicar cada diferencia y evitar duplicados. | **PARCIAL** · ya se verificó que los 35 registros actuales son del 30 nov. y que el archivo B2 llega al 13 nov.; la diferencia 11,378 no representa por sí sola una pérdida. Las marcas de checkpoint de 57 sesiones caen en tres grupos temporales (35 anteriores, 20 dentro y 2 posteriores a la ventana B2). Falta cotejar los IDs exactos del archivo contra las fuentes. |
+| **R7 · Probar el flujo nuevo** | Ejecutar con una sesión KHORA autenticada los cuatro escenarios E2E y comprobar lectura de vuelta desde B2, longitud y SHA. | **EVIDENCIA PARCIAL DE ESCRITURA REAL; E2E NO ACEPTADO** · el 30 nov. se registraron tres sesiones nuevas, 35 revisiones y 13 partes de audio B2 en dos sesiones; el código exige GET posterior a la subida, descifrado y cotejo de tamaño/SHA antes de marcarlas verificadas. Una sesión finalizada tiene MP3 completo. Falta la prueba autenticada de recarga/lectura y cerrar C1–C4. |
 | **R8 · Preparar la solución segura** | Con los resultados anteriores, escribir un plan concreto por unidad: fuente, destino, identidad, comprobación, duplicados y forma de revertir. | **PENDIENTE** · no se diseñará un backfill a ciegas. |
 | **R9 · Aplicar solo lo aprobado** | Probar primero en entorno aislado. Cualquier escritura o recuperación que cambie datos requiere autorización específica antes de ejecutarse. | **BLOQUEADO POR AUTORIZACIÓN Y PRUEBAS** · no hay permiso implícito para alterar producción, hacer backfill, cambiar referencias o borrar fuentes. |
 | **R10 · Verificar y cerrar** | Volver a leer lo recuperado, cotejar evidencias, explicar todas las diferencias y emitir el cierre de CUSTODIA-B2-006. | **PENDIENTE** · solo se cierra cuando se cumpla la definición de terminado de esta sección. |
@@ -86,6 +86,32 @@ En cada actualización visible se indicará siempre: **ciclo actual → qué bus
 ### Integridad y límites
 
 No se ejecutó INSERT, UPDATE, DELETE, TRUNCATE, backfill, cambio de referencias, restore, alteración de ramas/snapshots, modificación de objetos B2/Blob ni despliegue manual. No se declaró recuperada ninguna parte de audio solo por su metadata. Ningún texto privado de transcripción se incorporó a este documento.
+
+## Diagnóstico temporal y evidencia de escritura reciente R6–R7 · 2026-12-01 · CUSTODIA-v0.55
+
+### R6 · Qué significa la diferencia entre 11,413 y 35
+
+- Las 35 filas actuales de `dictado_checkpoint` se crearon entre 2026-11-30 20:19:21.818Z y 20:50:28.475Z y pertenecen a 3 sesiones.
+- El archivo B2 contiene 11,413 revisiones, con ventana de creación desde 2026-10-17 18:38:45.451Z hasta 2026-11-13 23:25:51.849Z.
+- Por tanto, **35 y 11,413 describen periodos distintos**. La resta 11,413−35=11,378 no acredita pérdida ni un conjunto esperado contra el que comparar.
+- En las 57 sesiones cuyo estado actual es `checkpoint`, la marca más reciente `checkpoint_en` se distribuye así: 35 antes del inicio temporal del archivo B2; 20 dentro de su ventana; 2 después de su última marca temporal. Las 57 mantienen texto cifrado y SHA en `dictado_session`. Esto permite identificar fuentes candidatas, pero no acredita por sí solo la inclusión/exclusión de cada sesión del archivo: falta comparar identidades exactas.
+- El endpoint de lectura de B2 entrega conteo, límites y validación de estructura, pero no expone el listado completo de IDs ni un digest de conjunto que permita hacer aquí el cotejo exacto contra Neon. Las ramas históricas 31 oct., 9 nov. y 10 nov. son cortes acumulativos con datos solapados; no se suman.
+
+### R7 · Evidencia real reciente de escritura B2
+
+- En las sesiones creadas el 2026-11-30 hay 3 sesiones: 1 en estado `checkpoint` y 2 en `complete`. Las 3 conservan texto cifrado; las 2 completas tienen `volcado_id`.
+- En 2 de esas sesiones se registraron 13 partes de audio, todas con localizador B2, bytes positivos, SHA-256 válido y marca `estado_verificacion='verificado'`. Una de las sesiones completas tiene un MP3 con `captura_completa=true`.
+- La implementación vigente de `khora-web/app/api/audio/route.ts` (blob `af7a1f3dcffc4c96f734ee06d746d91820567fea`) realiza GET del objeto inmediatamente después de la subida, descifra los bytes recuperados y compara longitud y SHA-256 antes de llamar a `registrarParteAudio` con estado verificado. Ante fallo, conserva el original en cuarentena y no lo marca verificado.
+- `khora-web/lib/server/audio-mp3.ts` relee/verifica cada parte fuente y también relee el MP3 recién cargado antes de marcar la derivación disponible y completa.
+- Esta evidencia demuestra que hubo escritura B2 reciente y que el código implementa read-back post-escritura. **No demuestra todavía la recarga del navegador y recuperación en una segunda lectura autenticada**, ni sustituye los cuatro casos de aceptación C1–C4. No etiquetar los cuatro casos como aprobados.
+
+### Efecto sobre los ciclos
+
+- **R3:** 57 fuentes de texto cifrado localizadas; lectura descifrada sesión por sesión bloqueada por la ausencia de sesión autenticada del propietario.
+- **R6:** ventana temporal reconciliada; identidades exactas del archivo histórico todavía pendientes.
+- **R7:** escritura reciente y read-back inmediato demostrados por metadata y código; prueba integral post-recarga C1–C4 pendiente.
+
+No se ejecutaron escrituras, backfill, TRUNCATE, restauraciones, cambios de referencias, reintentos MP3, migración Blob→B2 ni alteraciones de originales, ramas o snapshots. El análisis fue de lectura y revisión de código; no se expusieron transcripciones ni URLs privadas.
 
 ## Diagnóstico de producción y discrepancia de checkpoints · 2026-11-30 · CUSTODIA-v0.52
 
@@ -182,7 +208,7 @@ En consecuencia, el corte actual **no permite afirmar todavía que Blob sea el �
 - **Propósito literal aprobado:** [originales/PROPOSITO-OPERADOR-2026-10-28.md](originales/PROPOSITO-OPERADOR-2026-10-28.md). La sección 4 también conserva el texto aprobado íntegro para que el propósito sea visible en el núcleo.
 - **Lista de tareas:** [LISTA-TAREAS-PROVISIONAL.md](LISTA-TAREAS-PROVISIONAL.md), materialización auxiliar provisional de los pendientes; versión 0.32, alineada con persistencia nueva B2-only, estado por archivo Blob legacy y migración histórica diferida. CUSTODIA-03 y CUSTODIA-01 continúan abiertas; CUSTODIA-02 continúa retirada y su identificador no se reutiliza.
 - **Inventario provisional de hallazgos:** [evidencias/INVENTARIO-RECUPERABILIDAD-INGRESOS.md](evidencias/INVENTARIO-RECUPERABILIDAD-INGRESOS.md), materialización de evidencia para CUSTODIA-01; no es un segundo estado vivo.
-- **Versión y sello vigentes:** CUSTODIA-v0.54. Es una versión documental del objeto; no es una versión del producto.
+- **Versión y sello vigentes:** CUSTODIA-v0.55. Es una versión documental del objeto; no es una versión del producto.
 - **Registro de la retoma anterior:** [originales/ChatGPT-CUSTODIA-20261106-1424.txt](originales/ChatGPT-CUSTODIA-20261106-1424.txt), instrucción textual parcial original y diagnóstico estático del límite de archivado.
 - **Original de esta retoma:** [originales/ChatGPT-CUSTODIA-20261107-1157.txt](originales/ChatGPT-CUSTODIA-20261107-1157.txt), exportación preservada en main; SHA-256 `7E256B9888F2A0227632D39D22B98E9BD1316548E057E83514ADE61376A93CC5`, 42,629 bytes; lectura de vuelta exacta.
 - **Original de esta retoma (2026-11-08 11:21):** [originales/ChatGPT-CUSTODIA-20261108-1121.md](originales/ChatGPT-CUSTODIA-20261108-1121.md), 39,896 bytes; SHA-256 `CB264E5979AA545F082B5CC9C59DEDA30CE9547100DB29B138A520C3592A866A`; Git blob `b7e13e3fe9fed70873535640e1124577f5b037e4`; commit `5d6cf7055f2ab5f0020bde220d078ffe077512a6`; lectura de vuelta idéntica.
