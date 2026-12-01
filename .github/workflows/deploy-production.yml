@@ -65,9 +65,13 @@ jobs:
       - name: Deploy to Vercel
         id: vercel_deploy
         run: |
-          DEPLOY_URL=$(npx vercel deploy --prod --archive=tgz --logs --token=${VERCEL_TOKEN})
+          DEPLOY_URL=$(npx vercel deploy --prod --archive=tgz --no-wait --token=${VERCEL_TOKEN})
           echo "DEPLOY_URL=$DEPLOY_URL" >> $GITHUB_ENV
           echo "Vercel Deployment URL: $DEPLOY_URL"
+
+      - name: Wait for Vercel remote build
+        working-directory: khora-web
+        run: npx vercel inspect "${DEPLOY_URL}" --logs --wait --timeout=50m --token=${VERCEL_TOKEN}
 
       - name: Verify exact main provenance
         shell: bash
