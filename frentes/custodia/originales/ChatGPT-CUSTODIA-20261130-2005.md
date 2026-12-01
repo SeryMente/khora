@@ -108,7 +108,7 @@ Por tanto, el HEAD actual `a7869984...` está integrado en `main`, pero **no tie
 
 Existe además una deployment anterior `dpl_GBxbwaPKNCzdsnCpRBegoeVH6Cdj` para el SHA `f8a02a740a53a53b99ed72505aa1cc57a0bc3f96` que terminó CANCELED. Sus logs alcanzaron `typecheck`, `ui-review:check`, `ui:contract` y el inicio de `test:unit`; no contienen la causa del cancelado. No se atribuye a timeout, cuota ni código. Es un hecho separado del rechazo diario documentado arriba.
 
-### CI del commit integrado
+### CI del commit de aplicación integrado
 
 - `calidad`: PASS.
 - `api-tests`: PASS.
