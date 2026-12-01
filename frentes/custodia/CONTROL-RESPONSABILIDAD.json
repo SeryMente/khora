@@ -593,7 +593,7 @@
     "scope": "Diagnóstico de producción de CUSTODIA-B2-006; lectura de Neon, Vercel, GitHub y dispositivos; discrepancia de checkpoints y compuertas de integridad.",
     "readback_status": "verified",
     "readback_main_commit": "c09c7042ffc769115cb73156c67d9cb6022c8c5f",
-    "readback_control_blob_sha": "c4bd89956e04185dca507189e9fd5aa703077d21"
+    "readback_control_blob_sha": "35a7254712f4b850322fd0c88b083c440743a7e7"
   },
   "latest_collision_check": {
     "searched_scope": "SeryMente/khora",
