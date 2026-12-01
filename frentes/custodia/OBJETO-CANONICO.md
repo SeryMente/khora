@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.55; OBJECT_SEAL=CUSTODIA-v0.55; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.56; OBJECT_SEAL=CUSTODIA-v0.56; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.55. Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.56 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -1106,3 +1106,76 @@ Se incorpora [GUIA-PERSISTENCIA-B2-MASTER.md](GUIA-PERSISTENCIA-B2-MASTER.md), p
 ### Titularidad
 
 Retoma documental autorizada por instrucción directa del operador del 2026-11-30; transferencia de generación 14→15 conforme a DUG Samantha v400 / NX-400m, P039. Se conserva el alcance técnico previo, sin ampliar permisos ni levantar exclusiones.
+
+
+## Ciclo de continuidad · backend-only y conexión MCP · 2026-12-01 · CUSTODIA-v0.56 (rama documental)
+
+**Estado de esta versión:** actualización del único objeto central en la rama `docs/custodia-backend-continuity-20261201`, basada en `main` `0e191959b47d14d3c9a97c476850f937de56c9fc`. Es una continuidad documental persistida en GitHub, aún no integrada a `main`; la versión vigente en `main` sigue siendo CUSTODIA-v0.55. Se mantiene esta rama para evitar que cada corte documental dispare una publicación Production de Vercel.
+
+### Instrucción operativa vigente del propietario
+
+- El trabajo técnico se realiza en backend y mediante el MCP de KHORA.
+- No se deben ejecutar pruebas como si el operador fuera el propietario ni manipular la interfaz de KHORA para simularlo.
+- No se consulta la interfaz de usuario durante el desarrollo. Cuando el backend esté terminado y listo para aceptación visual, se solicita al operador que realice esa validación.
+- El único documento de continuidad del frente sigue siendo este `OBJETO-CANONICO.md`; cada ciclo añade aquí su resultado, límites y siguiente paso.
+- Mantener un criterio económico: no crear deployments de prueba ni desplegar cambios documentales intermedios.
+
+### Identidad Windows corregida
+
+- `CENTRAL\\fila4`: usuario normal de Windows y perfil de trabajo.
+- `CENTRAL\\MantenimientoRCI`: identidad administrativa para elevación.
+- Ambas identidades corresponden al mismo equipo físico `PC10RCIF4EI4`; son cuentas distintas dentro del mismo equipo.
+- La ruta operativa de trabajo permanece bajo el perfil de `fila4`. `MantenimientoRCI` no sustituye el perfil del operador.
+- La referencia anterior a PC-14 como dispositivo propietario/autorizado queda corregida para esta retoma y no debe volver a usarse para identificar este equipo.
+
+### Comprobaciones backend realizadas en este ciclo
+
+**Repositorio y código**
+
+- `main` sigue en `0e191959b47d14d3c9a97c476850f937de56c9fc`; el objeto central en `main` conserva blob SHA `3de8b6da9e06c91bcf07693c588d11c1419b3167`.
+- El servidor MCP de KHORA está implementado en `khora-web/app/api/mcp/route.ts` y registra las herramientas `khora_custodia_*`.
+- Las siete herramientas de Custodia son de solo lectura y se agrupan así:
+  - `custodia:metadata:read`: `khora_custodia_catalogo`, `khora_custodia_archivos`, `khora_custodia_revisiones`.
+  - `custodia:content:read`: `khora_custodia_leer_recuperacion`, `khora_custodia_leer_archivo`, `khora_custodia_leer_audio`.
+  - `custodia:integrity:verify`: `khora_custodia_verificar_integridad`.
+- El contrato de herramientas y la ruta exigen Bearer válido, scopes específicos y la identidad exacta configurada en `MCP_ALLOWED_EMAIL`. Las herramientas de Custodia no exigen `norm:turn`. Las consultas de lectura conservan filtros de propietario.
+- La ausencia de herramientas `khora_custodia_*` en el registro de herramientas de esta conversación significa que el servidor MCP de KHORA no está conectado/expuesto a este chat. No demuestra que el endpoint del servidor esté caído ni que el código falte.
+
+**Conectores disponibles en este chat**
+
+- Disponibles: MCP de GitHub, Neon, Vercel y Desktop Commander/RDC.
+- No disponible: conector/herramientas MCP propias de KHORA. No se intentó sustituirlo por Chrome ni por una sesión de usuario.
+
+**Neon producción, lectura de solo lectura**
+
+- Proyecto: `still-sunset-02412999`; rama productiva: `br-gentle-band-ah23rczb`; base: `neondb`.
+- Rol efectivo: `khora_lector`; pertenece a `khora_custodia_reader`.
+- Se confirmó lectura por columna de `session_id`, `checkpoint_text` y `checkpoint_sha256`; el rol no tiene permiso de UPDATE sobre el estado de sesión.
+- Conteos actuales: 57 sesiones `checkpoint`, 57 `complete`, 93 `uploading`; `dictado_checkpoint` conserva 35 revisiones en 3 sesiones, entre 2026-11-30 20:19:21.818Z y 20:50:28.475Z.
+- No se consultó ni copió texto privado descifrado. No se ejecutó DML ni DDL.
+
+**Vercel**
+
+- Production de `main` para `0e191959b47d14d3c9a97c476850f937de56c9fc` está en `READY`: deployment `dpl_3pTCZRrLAm7v31bfvHCwJsYP4yqf`.
+- También aparece `dpl_Ct5nvT4Nbg5KXFnfZfaLixDHmFQk` en `READY` para el mismo SHA.
+- No se creó, canceló ni redeployó ninguna publicación en este ciclo.
+
+### Resultado y estado por ciclo
+
+- **R0–R2:** preservación, backup histórico e inventario conservan el estado documentado en v0.55.
+- **R3:** sigue pendiente la lectura descifrada de las 57 sesiones. El bloqueo operativo inmediato ya no se describe como un supuesto equipo PC-14 desconectado: en este chat falta conectar el servidor MCP de KHORA con la identidad propietaria y los tres scopes de Custodia.
+- **R4:** las 57 transcripciones finalizadas siguen inventariadas; el cotejo de contenido descifrado sigue pendiente del MCP de KHORA.
+- **R5:** las 93 sesiones en carga y sus partes siguen inventariadas; la lectura física de audio requiere las herramientas MCP de KHORA.
+- **R6:** continúa parcial; falta la conciliación exacta de identidades de las 11,413 filas históricas contra Neon y los cortes preservados.
+- **R7:** evidencia de escritura y read-back inmediato sigue siendo parcial; no se aceptan C1–C4 sin pruebas backend reales y persistentes.
+- **R8–R10:** pendientes; no se preparó ni aplicó restauración o backfill.
+
+### No ejecutado
+
+No se abrió ni manipuló la interfaz de KHORA; no se inició sesión como propietario; no se usaron cookies o tokens; no se modificaron Neon, B2, Blob, ramas históricas, snapshots o referencias; no se ejecutó TRUNCATE, INSERT, UPDATE, DELETE, backfill ni restauración; no se creó deployment.
+
+### Siguiente acción de backend
+
+Conectar el servidor MCP de KHORA a esta conversación con el actor propietario exacto y los scopes:
+`custodia:metadata:read`, `custodia:content:read` y `custodia:integrity:verify`.
+No compartir tokens en el chat. Una vez que las herramientas estén visibles, continuar con catálogo y paginación, lectura/validación de los 57 checkpoints, lectura de las 57 transcripciones, relectura física del audio por bloques y conciliación de identidades. Solo cuando el backend esté completo se solicitará la validación final de la interfaz por parte del operador.
