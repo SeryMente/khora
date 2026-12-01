@@ -1,9 +1,9 @@
-<!-- LIST_VERSION=0.33; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
+<!-- LIST_VERSION=0.34; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
 # Tareas vigentes · Frente Custodia
 
 > **Estado:** PROVISIONAL. El único objeto canónico es [OBJETO-CANONICO.md](OBJETO-CANONICO.md); este archivo es el índice ejecutivo de trabajo. Se eliminan de la ejecución activa los planes ya supersedidos. Los registros históricos e instrucciones originales se conservan en sus rutas de evidencia.
 
-- **Actualización:** 2026-11-30 20:05 CST.
+- **Actualización:** 2026-11-30 · diagnóstico de producción.
 - **Decisión vigente:** persistencia híbrida por generación de objeto.
 - **Instrucción actual:** los objetos históricos que ya residen en Vercel Blob permanecen allí. Cuando Blob no permita leerlos, se muestran individualmente como temporalmente no disponibles y con recuperación/migración pendiente. Toda nueva escritura va exclusivamente a Backblaze B2. La indisponibilidad del legado no bloquea la creación, guardado de texto, checkpoints, edición ni persistencia de contenido nuevo.
 - **Migración histórica:** DIFERIDA. No copiar objetos Blob, no reescribir referencias SQL/JSONB, no ejecutar backfill ni borrar originales hasta que el operador reactive/pague Vercel Blob, se compruebe lectura física y autorice expresamente esa fase.
@@ -12,7 +12,7 @@
 
 | Orden | ID existente | Prioridad | Estado | Trabajo que sí se ejecutará |
 |---:|---|---|---|---|
-| 1 | CUSTODIA-B2-006 | P0 | EN CURSO | Cerrar la aceptación E2E autenticada que queda pendiente: crear una captura nueva con sesión KHORA autorizada; verificar que cada parte se escribe en B2 y que la aplicación la recupera después de recarga con longitud y SHA-256 cotejados; demostrar que texto/checkpoints y una sesión mixta con partes Blob legacy temporalmente no disponibles siguen operativos. La última deployment Production observada READY es dpl_A8VFZhFyKpZYxebfJJEmh39A6cYY, SHA b911fece599cdc93f9a142024a6d36d7cd1312d3; el commit de aplicación integrado en main a7869984bc1f2e5878d9efd0b2d79d6aee08756f no tiene deployment READY confirmada. El intento para ese HEAD fue rechazado por Vercel con api-deployments-free-per-day (>100 deployments/día). El E2E autenticado sigue pendiente. |
+| 1 | CUSTODIA-B2-006 | P0 | EN CURSO · ACEPTACIÓN BLOQUEADA | Cerrar E2E autenticado de contenido nuevo (texto-only, audio+texto, audio-only y sesión mixta) con GET/read-back B2, longitud y SHA-256. Bloqueo adicional de integridad: Neon Production muestra 35 checkpoints en 3 sesiones frente al baseline histórico de 11,413 (diferencia 11,378 sin reconciliar). El objeto B2 histórico y su descifrado/read-back no están verificados; el evento Vercel de la ruta del 2026-11-30T19:00:38Z solo registra warning SSL y no prueba GET/POST ni resultado. Tres ramas archivadas preservan cortes parciales (9,141/7,749/6,839) y no deben borrarse. No invocar el POST de backup ni TRUNCATE contra el estado actual; la ruta sigue anclada a 11,413 y las 35 filas actuales deben preservarse. Neon actual 56 MB/1 GB. Production READY dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj (SHA 5cddfdcb; código de app a7869984). Falta read-back auténtico B2 y sesión KHORA autenticada de propietario; PC-4 offline y PC-14 sin Vercel CLI/Chrome remote debugging. |
 
 ## 2. Trabajo diferido y condiciones de reanudación
 
@@ -47,7 +47,18 @@ No realizar ahora migración histórica, backfill, actualización de punteros Ne
 El estado de una tarea solo avanza con evidencia de la versión exacta probada. Un build READY no equivale a persistencia física ni a aceptación E2E.
 
 
-## 6. Corte de continuidad · 2026-11-30 20:05 CST
+## 6. Corte de continuidad · diagnóstico de producción · 2026-11-30
+
+- Main documental al corte: `60db1821a1975fd925aee4acc1f0ab498ec6afea`; commit de aplicación: `a7869984bc1f2e5878d9efd0b2d79d6aee08756f`.
+- Production READY más reciente: `dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj`, SHA `5cddfdcb8b83827ad29aa9f84b1cf5000f47e321`; cambios documentales respecto del código de aplicación, no nuevo E2E.
+- Neon Production: 35 checkpoints/3 sesiones; baseline histórico 11,413; diferencia 11,378 sin reconciliar. No se declara pérdida ni backup exitoso.
+- Tres ramas archivadas contienen cortes de 9,141, 7,749 y 6,839 filas. Snapshot manual de 2026-11-09. Todo preservado.
+- Objeto B2 histórico y read-back físico/lógico: NO VERIFICADOS. El warning de runtime sobre la ruta no permite inferir método ni resultado HTTP.
+- Capacidad de la rama productiva actual: 56 MB frente a 1 GB.
+- CUSTODIA-B2-006 permanece EN CURSO con aceptación bloqueada por read-back B2 y sesión KHORA autenticada. No se ejecutaron escrituras, TRUNCATE, backfill, limpieza ni despliegue.
+- Registro de diagnóstico: [originales/ChatGPT-CUSTODIA-20261130-DIAGNOSTICO-PRODUCCION.md](originales/ChatGPT-CUSTODIA-20261130-DIAGNOSTICO-PRODUCCION.md).
+
+
 
 - PR #371 (MCP Custodia de solo lectura), PR #368 (código de respaldo de checkpoints) y PR #377 (espera explícita de deployment) están fusionadas.
 - La migración 034 figura aplicada y verificada en el cuerpo/evidencia de PR #371; en esta retoma no se volvió a consultar Neon.
