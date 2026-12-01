@@ -1,8 +1,65 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.52; OBJECT_SEAL=CUSTODIA-v0.52; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.53; OBJECT_SEAL=CUSTODIA-v0.53; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · NUEVAS ESCRITURAS B2-ONLY · READ-BACK FÍSICO Y LÓGICO IMPLEMENTADOS, NO EJECUCIÓN ACREDITADA · E2E AUTENTICADO PENDIENTE · PR #368/#371/#377 FUSIONADAS · MAIN · DIAGNÓSTICO DE PRODUCCIÓN Y READ-BACK DOCUMENTAL VERIFICADOS · ÚLTIMO PRODUCTION READY dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj (SHA 5cddfdcb; CÓDIGO DE APP a7869984) · CHECKPOINTS ACTUALES 35/3 SESIONES VS BASELINE HISTÓRICO 11,413 (11,378 DIFERENCIA SIN RECONCILIAR) · BACKUP HISTÓRICO B2 PROBABLE · READ-BACK FÍSICO/LÓGICO NO VERIFICADO · TRES RAMAS ARCHIVADAS CON CORTES HISTÓRICOS PRESERVADAS · NEON ACTUAL 56 MB / 1 GB · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.52. Metacanon: 1.29. El deployment Production READY no sustituye la aceptación E2E autenticada ni acredita el respaldo histórico de checkpoints.
- 
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.53. Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
+
+**Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
+
+### Dónde empieza
+
+Partimos de tres hechos ya comprobados:
+
+1. El archivo histórico guardado en Backblaze B2 se descargó y validó: cifrado autenticado, gzip correcto, manifiesto JSONL correcto y **11,413 registros**. El archivo tiene 712,301,997 bytes cifrados. El SHA-256 del contenido descifrado se calculó, pero el archivo no guarda un SHA lógico previo con el que compararlo.
+2. La base Neon productiva muestra **35 registros** de `dictado_checkpoint`, repartidos en 3 sesiones.
+3. La tabla de sesiones contiene **207 sesiones**: 57 en `checkpoint`, 57 en `complete` y 93 en `uploading`. Los números describen registros y sesiones; no son todavía el número de transcripciones únicas ni se deben sumar entre sí.
+
+**Punto importante:** la diferencia entre 11,413 y 35 no demuestra pérdida. Primero debemos identificar qué representa cada conjunto y cotejar sus elementos.
+
+### Qué significa terminar CUSTODIA-B2-006
+
+La entrega estará terminada únicamente cuando:
+
+- Las 11,413 entradas del archivo histórico estén reconciliadas por identidad con las fuentes que correspondan, o cada diferencia tenga una explicación documentada y comprobable.
+- Cada transcripción candidata y su audio asociado, cuando exista, tenga una clasificación individual y una fuente identificada.
+- Todo contenido declarado recuperado haya sido leído de vuelta y cotejado con su identidad e integridad; un registro, referencia o estado histórico por sí solo no cuenta como recuperación.
+- Los cuatro escenarios E2E autenticados del flujo nuevo (texto solamente, audio y texto, solo audio y sesión mixta), incluida la prueba de fallo cerrado, hayan pasado.
+- No queden diferencias sin explicar. Una limitación real de Vercel Blob podrá permanecer como bloqueo externo documentado para el MP3 correspondiente; nunca se etiquetará como pérdida sin prueba.
+
+**El cierre no exige ejecutar TRUNCATE.** No se borrarán fuentes, ramas ni snapshots para declarar terminado el trabajo.
+
+### Recorrido ciclo a ciclo
+
+Los rótulos R0–R10 son números de lectura de este roadmap, no folios oficiales ni identificadores nativos. Cada ciclo se informará aquí y en las actualizaciones del OCP con objetivo, resultado, evidencia, límites y siguiente paso.
+
+| Ciclo | Qué se resuelve | Estado al 2026-12-01 |
+|---|---|---|
+| **R0 · Preservar** | Mantener intactos el archivo B2, las ramas históricas, el snapshot y los 35 registros actuales. No ejecutar operaciones destructivas mientras exista una diferencia sin explicar. | **CERRADO** · preservación vigente; no se ha ejecutado TRUNCATE, backfill ni cambio de referencias en esta retoma. |
+| **R1 · Comprobar el respaldo** | Descargar el objeto histórico exacto, autenticar su cifrado, comprobar gzip y manifiesto, y contar sus filas. | **CERRADO** · 11,413/11,413 filas verificadas. El SHA lógico calculado no tiene un SHA lógico almacenado para comparación independiente. |
+| **R2 · Hacer el inventario** | Contar y clasificar las fuentes actuales y los cortes históricos, sin sumar snapshots que se solapan. | **CERRADO A NIVEL DE INVENTARIO** · 35 checkpoints actuales; 207 sesiones (57/57/93); tres ramas históricas preservadas. La coincidencia exacta entre filas del archivo B2 y filas actuales aún no está demostrada. |
+| **R3 · Leer los 57 checkpoints** | Usar la lectura autenticada del servidor para comprobar qué textos cifrados pueden descifrarse y si su SHA coincide. Se registrarán resultados sin exponer el texto privado. | **PENDIENTE** · todavía no se ha hecho la lectura de vuelta sesión por sesión. |
+| **R4 · Revisar las 57 sesiones finalizadas** | Comprobar sus transcripciones vinculadas en `volcado`, identidad y huellas. Investigar las diferencias de SHA sin asumir corrupción. | **PARCIAL** · las 57 tienen un registro `volcado` asociado con texto; 40 conservan además checkpoint cifrado y SHA, y 37 de esos SHA coinciden con el de `volcado`. Falta cerrar la revisión individual. |
+| **R5 · Aclarar las 93 sesiones en carga** | Comprobar si tienen partes de audio u otra evidencia asociada y determinar su relación con una transcripción. | **PENDIENTE** · ninguna de las 93 tiene actualmente `checkpoint_text`, filas de checkpoint ni `volcado_id`. Esto no basta para declararlas perdidas. |
+| **R6 · Cotejar el histórico** | Comparar identidades exactas del archivo de 11,413 filas con Neon actual y los cortes históricos. Explicar cada diferencia y evitar duplicados. | **PENDIENTE** · ya se conocen los conteos y los solapamientos de los cortes; falta un cotejo completo de identidades entre B2 y las fuentes actuales. |
+| **R7 · Probar el flujo nuevo** | Ejecutar con una sesión KHORA autenticada los cuatro escenarios E2E y comprobar lectura de vuelta desde B2, longitud y SHA. | **PENDIENTE** · requiere sesión autorizada del propietario. Un deployment READY no sustituye esta prueba. |
+| **R8 · Preparar la solución segura** | Con los resultados anteriores, escribir un plan concreto por unidad: fuente, destino, identidad, comprobación, duplicados y forma de revertir. | **PENDIENTE** · no se diseñará un backfill a ciegas. |
+| **R9 · Aplicar solo lo aprobado** | Probar primero en entorno aislado. Cualquier escritura o recuperación que cambie datos requiere autorización específica antes de ejecutarse. | **BLOQUEADO POR AUTORIZACIÓN Y PRUEBAS** · no hay permiso implícito para alterar producción, hacer backfill, cambiar referencias o borrar fuentes. |
+| **R10 · Verificar y cerrar** | Volver a leer lo recuperado, cotejar evidencias, explicar todas las diferencias y emitir el cierre de CUSTODIA-B2-006. | **PENDIENTE** · solo se cierra cuando se cumpla la definición de terminado de esta sección. |
+
+### Qué queda fuera de este cierre
+
+- **CUSTODIA-01, CUSTODIA-03 y CUSTODIA-04:** siguen abiertos con sus propios objetivos y evidencia; no se cierran al completar B2-006.
+- **CUSTODIA-B2-002 y CUSTODIA-B2-005:** siguen diferidas mientras Vercel Blob no permita lectura y el operador no autorice expresamente la migración histórica.
+- **CUSTODIA-B2-007 y CUSTODIA-RES-001/002:** siguen diferidas.
+- **CUSTODIA-02:** permanece retirada; su identificador no se reutiliza.
+
+### Regla de comunicación: ningún ciclo se omite
+
+En cada actualización visible se indicará siempre: **ciclo actual → qué buscamos → qué quedó comprobado → qué no se tocó → siguiente ciclo**. Si un ciclo no puede avanzar, se mostrará como bloqueado o pendiente y se dirá qué evidencia o autorización falta. No se presentará una suposición como resultado.
+
+**Siguiente ciclo operativo:** R3 · lectura autenticada de los 57 checkpoints. El roadmap queda incorporado al único OCP; la lista provisional no se convierte en un segundo documento de estado vivo.
+
+---
 
 ## Diagnóstico de producción y discrepancia de checkpoints · 2026-11-30 · CUSTODIA-v0.52
 
@@ -99,7 +156,7 @@ En consecuencia, el corte actual **no permite afirmar todavía que Blob sea el �
 - **Propósito literal aprobado:** [originales/PROPOSITO-OPERADOR-2026-10-28.md](originales/PROPOSITO-OPERADOR-2026-10-28.md). La sección 4 también conserva el texto aprobado íntegro para que el propósito sea visible en el núcleo.
 - **Lista de tareas:** [LISTA-TAREAS-PROVISIONAL.md](LISTA-TAREAS-PROVISIONAL.md), materialización auxiliar provisional de los pendientes; versión 0.32, alineada con persistencia nueva B2-only, estado por archivo Blob legacy y migración histórica diferida. CUSTODIA-03 y CUSTODIA-01 continúan abiertas; CUSTODIA-02 continúa retirada y su identificador no se reutiliza.
 - **Inventario provisional de hallazgos:** [evidencias/INVENTARIO-RECUPERABILIDAD-INGRESOS.md](evidencias/INVENTARIO-RECUPERABILIDAD-INGRESOS.md), materialización de evidencia para CUSTODIA-01; no es un segundo estado vivo.
-- **Versión y sello vigentes:** CUSTODIA-v0.52. Es una versión documental del objeto; no es una versión del producto.
+- **Versión y sello vigentes:** CUSTODIA-v0.53. Es una versión documental del objeto; no es una versión del producto.
 - **Registro de la retoma anterior:** [originales/ChatGPT-CUSTODIA-20261106-1424.txt](originales/ChatGPT-CUSTODIA-20261106-1424.txt), instrucción textual parcial original y diagnóstico estático del límite de archivado.
 - **Original de esta retoma:** [originales/ChatGPT-CUSTODIA-20261107-1157.txt](originales/ChatGPT-CUSTODIA-20261107-1157.txt), exportación preservada en main; SHA-256 `7E256B9888F2A0227632D39D22B98E9BD1316548E057E83514ADE61376A93CC5`, 42,629 bytes; lectura de vuelta exacta.
 - **Original de esta retoma (2026-11-08 11:21):** [originales/ChatGPT-CUSTODIA-20261108-1121.md](originales/ChatGPT-CUSTODIA-20261108-1121.md), 39,896 bytes; SHA-256 `CB264E5979AA545F082B5CC9C59DEDA30CE9547100DB29B138A520C3592A866A`; Git blob `b7e13e3fe9fed70873535640e1124577f5b037e4`; commit `5d6cf7055f2ab5f0020bde220d078ffe077512a6`; lectura de vuelta idéntica.
