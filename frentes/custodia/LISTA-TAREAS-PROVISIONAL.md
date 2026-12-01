@@ -1,4 +1,4 @@
-<!-- LIST_VERSION=0.34; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
+<!-- LIST_VERSION=0.35; LIST_STATUS=PROVISIONAL; NOT_A_CANONICAL_OBJECT=true -->
 # Tareas vigentes · Frente Custodia
 
 > **Estado:** PROVISIONAL. El único objeto canónico es [OBJETO-CANONICO.md](OBJETO-CANONICO.md); este archivo es el índice ejecutivo de trabajo. Se eliminan de la ejecución activa los planes ya supersedidos. Los registros históricos e instrucciones originales se conservan en sus rutas de evidencia.
@@ -12,7 +12,7 @@
 
 | Orden | ID existente | Prioridad | Estado | Trabajo que sí se ejecutará |
 |---:|---|---|---|---|
-| 1 | CUSTODIA-B2-006 | P0 | EN CURSO · ACEPTACIÓN BLOQUEADA | Cerrar E2E autenticado de contenido nuevo (texto-only, audio+texto, audio-only y sesión mixta) con GET/read-back B2, longitud y SHA-256. Bloqueo adicional de integridad: Neon Production muestra 35 checkpoints en 3 sesiones frente al baseline histórico de 11,413 (diferencia 11,378 sin reconciliar). El objeto B2 histórico y su descifrado/read-back no están verificados; el evento Vercel de la ruta del 2026-11-30T19:00:38Z solo registra warning SSL y no prueba GET/POST ni resultado. Tres ramas archivadas preservan cortes parciales (9,141/7,749/6,839) y no deben borrarse. No invocar el POST de backup ni TRUNCATE contra el estado actual; la ruta sigue anclada a 11,413 y las 35 filas actuales deben preservarse. Neon actual 56 MB/1 GB. Production READY dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj (SHA 5cddfdcb; código de app a7869984). Falta read-back auténtico B2 y sesión KHORA autenticada de propietario; PC-4 offline y PC-14 sin Vercel CLI/Chrome remote debugging. |
+| 1 | CUSTODIA-B2-006 | P0 | EN CURSO · ACEPTACIÓN BLOQUEADA | Cerrar E2E autenticado de contenido nuevo (texto-only, audio+texto, audio-only y sesión mixta) con GET/read-back B2, longitud y SHA-256. Neon Production muestra 35 checkpoints en 3 sesiones frente al baseline histórico de 11,413 (diferencia 11,378 sin reconciliar). El objeto B2 histórico y su read-back no están verificados. El warning Vercel de las 19:00:38Z y las 35 filas nuevas entre 20:19Z–20:50Z son compatibles con respaldo + TRUNCATE + nuevas capturas: ejecución probable, no acreditada. No repetir POST ni TRUNCATE. Tres ramas archivadas (9,141/7,749/6,839) y snapshot manual se preservan. Neon actual 56 MB/1 GB. Production READY dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj (SHA 5cddfdcb; código de app a7869984). Falta read-back auténtico B2 y sesión KHORA autenticada de propietario. |
 
 ## 2. Trabajo diferido y condiciones de reanudación
 
@@ -51,9 +51,9 @@ El estado de una tarea solo avanza con evidencia de la versión exacta probada. 
 
 - Main documental al corte: `60db1821a1975fd925aee4acc1f0ab498ec6afea`; commit de aplicación: `a7869984bc1f2e5878d9efd0b2d79d6aee08756f`.
 - Production READY más reciente: `dpl_5hthEnp6SdfHdsK6XYN1d1pyCRrj`, SHA `5cddfdcb8b83827ad29aa9f84b1cf5000f47e321`; cambios documentales respecto del código de aplicación, no nuevo E2E.
-- Neon Production: 35 checkpoints/3 sesiones; baseline histórico 11,413; diferencia 11,378 sin reconciliar. No se declara pérdida ni backup exitoso.
+- No se declara pérdida ni backup exitoso/verificado o fallido: la cronología sugiere que pudo ejecutarse, pero falta read-back B2.
 - Tres ramas archivadas contienen cortes de 9,141, 7,749 y 6,839 filas. Snapshot manual de 2026-11-09. Todo preservado.
-- Objeto B2 histórico y read-back físico/lógico: NO VERIFICADOS. El warning de runtime sobre la ruta no permite inferir método ni resultado HTTP.
+- El warning de runtime sobre la ruta no permite inferir método ni resultado HTTP; la cronología posterior es compatible con ejecución, sin probarla.
 - Capacidad de la rama productiva actual: 56 MB frente a 1 GB.
 - CUSTODIA-B2-006 permanece EN CURSO con aceptación bloqueada por read-back B2 y sesión KHORA autenticada. No se ejecutaron escrituras, TRUNCATE, backfill, limpieza ni despliegue.
 - Registro de diagnóstico: [originales/ChatGPT-CUSTODIA-20261130-DIAGNOSTICO-PRODUCCION.md](originales/ChatGPT-CUSTODIA-20261130-DIAGNOSTICO-PRODUCCION.md).
