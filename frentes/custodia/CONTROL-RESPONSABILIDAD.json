@@ -586,14 +586,14 @@
     }
   ],
   "latest_continuity_record": {
-    "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-2005.md",
-    "blob_sha": "05d1ad60497698d00e909e4fa1510f91e4bd285a",
-    "acquired_at": "2026-11-30T20:05:00-06:00",
+    "path": "frentes/custodia/originales/ChatGPT-CUSTODIA-20261130-DIAGNOSTICO-PRODUCCION.md",
+    "blob_sha": "cf32fb6c98e4d7ef14dc62295f1b3ae074852605",
+    "acquired_at": "2026-11-30",
     "type": "visible_conversation_continuity_record_not_native_full_export",
-    "scope": "Mensajes visibles de la conversación actual, transferencia 15→16, estado verificado de PR/deploy/CI, tareas y compuertas heredadas.",
+    "scope": "Diagnóstico de producción de CUSTODIA-B2-006; lectura de Neon, Vercel, GitHub y dispositivos; discrepancia de checkpoints y compuertas de integridad.",
     "readback_status": "verified",
-    "readback_main_commit": "0b30a68466bf8deaf5cd5945b9322f4e5aed4715",
-    "readback_control_blob_sha": "04c68058bc122bb72368fd05e37828e25aa670a9"
+    "readback_main_commit": "c09c7042ffc769115cb73156c67d9cb6022c8c5f",
+    "readback_control_blob_sha": "c4bd89956e04185dca507189e9fd5aa703077d21"
   },
   "latest_collision_check": {
     "searched_scope": "SeryMente/khora",
