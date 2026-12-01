@@ -174,6 +174,97 @@ export async function inspectB2ReadOnly() {
     sseB2:bucket.defaultServerSideEncryption?.isClientAuthorizedToRead===true && bucket.defaultServerSideEncryption?.value?.mode==='SSE-B2' && bucket.defaultServerSideEncryption?.value?.algorithm==='AES256',
     corsRules:bucket.corsRules||[] };
 }
+
+type B2ListedFileVersion = {
+  fileName?: string;
+  fileId?: string;
+  action?: string;
+  contentLength?: number;
+  contentSha1?: string;
+  contentType?: string;
+  fileInfo?: Record<string, string>;
+  uploadTimestamp?: number;
+  serverSideEncryption?: { mode?: string; algorithm?: string };
+};
+
+export async function inspectB2ObjectVersion(pathname: string) {
+  if (!b2Enabled()) throw new Error('storage_b2_not_enabled');
+  const c = storageLocation();
+  if (!c.bucket || !c.bucketId) throw new Error('storage_b2_bucket_config_missing');
+  const key = safeObjectKey(pathname.startsWith('khora/') ? pathname : 'khora/' + pathname);
+  const auth = await authorize();
+  const bucket = await bucketMetadata(auth);
+  const result = await b2Json<{
+    files?: B2ListedFileVersion[];
+    nextFileName?: string | null;
+    nextFileId?: string | null;
+  }>(auth, 'b2_list_file_versions', {
+    bucketId: c.bucketId,
+    prefix: key,
+    maxFileCount: 1000,
+  });
+  if (result.nextFileName || result.nextFileId) {
+    throw new Error('storage_b2_version_listing_incomplete');
+  }
+
+  const versions = (result.files || [])
+    .filter((file) => file.fileName === key)
+    .sort((left, right) => (right.uploadTimestamp || 0) - (left.uploadTimestamp || 0));
+  // A newest delete marker must not be hidden by an older upload version.
+  const latest = versions[0];
+  if (!latest || latest.action !== 'upload' || !latest.fileId) {
+    throw new Error('storage_b2_object_not_found');
+  }
+  if (!Number.isSafeInteger(latest.contentLength) || Number(latest.contentLength) <= 0) {
+    throw new Error('storage_b2_object_metadata_invalid');
+  }
+
+  const bucketSseB2 =
+    bucket.defaultServerSideEncryption?.isClientAuthorizedToRead === true &&
+    bucket.defaultServerSideEncryption?.value?.mode === 'SSE-B2' &&
+    bucket.defaultServerSideEncryption?.value?.algorithm === 'AES256';
+  const fileSseB2 = latest.serverSideEncryption
+    ? latest.serverSideEncryption.mode === 'SSE-B2' &&
+      latest.serverSideEncryption.algorithm === 'AES256'
+    : bucketSseB2;
+
+  return {
+    fileName: key,
+    fileId: latest.fileId,
+    contentLength: Number(latest.contentLength),
+    contentSha1: typeof latest.contentSha1 === 'string' ? latest.contentSha1 : null,
+    contentType: typeof latest.contentType === 'string' ? latest.contentType : null,
+    fileInfo: latest.fileInfo || {},
+    uploadTimestamp: Number(latest.uploadTimestamp || 0),
+    bucketPrivate: bucket.bucketType === 'allPrivate',
+    sseB2: bucketSseB2 && fileSseB2,
+  };
+}
+
+/** Downloads one immutable B2 file version by ID; this function never mutates B2. */
+export async function fetchB2ObjectVersion(
+  fileId: string,
+  options: { signal?: AbortSignal; timeoutMs?: number } = {},
+): Promise<Response> {
+  if (!/^[A-Za-z0-9_-]{1,256}$/.test(fileId)) {
+    throw new Error('storage_b2_file_id_invalid');
+  }
+  const auth = await authorize();
+  const timeoutSignal = AbortSignal.timeout(options.timeoutMs ?? 240000);
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, timeoutSignal])
+    : timeoutSignal;
+  const downloadUrl = auth.apiInfo.storageApi.downloadUrl.replace(/\/+$/, '');
+  const url = `${downloadUrl}/b2api/${API_VERSION}/b2_download_file_by_id?fileId=${encodeURIComponent(fileId)}`;
+  return fetch(url, {
+    method: 'GET',
+    headers: { Authorization: auth.authorizationToken },
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
+}
+
 export function isStoredObjectUrl(value:string) { return parseLegacyBlobReference(value)!==null || parseB2ObjectUrl(value,storageLocation())!==null; }
 export function legacyBlobReadsEnabled() { return process.env.KHORA_LEGACY_BLOB_READS_ENABLED === 'true'; }
 export function describeStoredObject(value:string) {

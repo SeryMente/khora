@@ -144,3 +144,157 @@ test('B2 multipart refreshes expired auth and retries transient part failures th
   for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}
  }
 });
+
+
+test('historical B2 verification lists and downloads one immutable file version without mutation', async () => {
+  const names = [
+    'KHORA_B2_MASTER_APPLICATION_KEY_ID',
+    'KHORA_B2_MASTER_APPLICATION_KEY',
+    'KHORA_B2_BUCKET_NAME',
+    'KHORA_B2_BUCKET_ID',
+    'KHORA_B2_REGION',
+    'KHORA_OBJECT_STORAGE',
+  ];
+  const before = Object.fromEntries(names.map((key) => [key, process.env[key]]));
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; method: string; authorization: string | null }> = [];
+  let deleted = false;
+  const payload = Buffer.from('KHC2-synthetic-encrypted-object');
+  const fileId = '4_zSyntheticFile_123';
+  const fileName = 'khora/backups/dictado_checkpoint/archive-test.jsonl.gz.khc';
+  try {
+    process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID = 'readback-master-id';
+    process.env.KHORA_B2_MASTER_APPLICATION_KEY = 'synthetic-readback-master-secret';
+    process.env.KHORA_B2_BUCKET_NAME = c.bucket;
+    process.env.KHORA_B2_BUCKET_ID = 'readback-bucket-id';
+    process.env.KHORA_B2_REGION = c.region;
+    process.env.KHORA_OBJECT_STORAGE = 'b2';
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = init?.method || 'GET';
+      const headers = new Headers(init?.headers);
+      calls.push({ url, method, authorization: headers.get('Authorization') });
+
+      if (url.endsWith('/b2api/v4/b2_authorize_account')) {
+        return new Response(JSON.stringify({
+          accountId: 'readback-master-id',
+          authorizationToken: 'readback-account-token',
+          apiInfo: {
+            storageApi: {
+              apiUrl: 'https://api.readback.test',
+              downloadUrl: 'https://f001.readback.test',
+              allowed: {
+                capabilities: ['listBuckets', 'listFiles', 'readFiles', 'writeFiles', 'deleteFiles'],
+                buckets: null,
+                namePrefix: null,
+              },
+            },
+          },
+        }), { status: 200 });
+      }
+
+      if (url.endsWith('/b2api/v4/b2_list_buckets')) {
+        return new Response(JSON.stringify({
+          buckets: [{
+            accountId: 'readback-master-id',
+            bucketId: 'readback-bucket-id',
+            bucketName: c.bucket,
+            bucketType: 'allPrivate',
+            defaultServerSideEncryption: {
+              isClientAuthorizedToRead: true,
+              value: { mode: 'SSE-B2', algorithm: 'AES256' },
+            },
+          }],
+        }), { status: 200 });
+      }
+
+      if (url.endsWith('/b2api/v4/b2_list_file_versions')) {
+        const body = JSON.parse(String(init?.body || '{}'));
+        assert.equal(body.bucketId, 'readback-bucket-id');
+        assert.equal(body.prefix, fileName);
+        assert.equal(body.maxFileCount, 1000);
+        return new Response(JSON.stringify({
+          files: deleted
+            ? [
+                {
+                  fileName,
+                  fileId: 'older-file-id',
+                  action: 'upload',
+                  contentLength: payload.length,
+                  contentSha1: 'none',
+                  contentType: 'application/octet-stream',
+                  uploadTimestamp: 1780000000000,
+                },
+                {
+                  fileName,
+                  fileId: 'deleted-file-id',
+                  action: 'delete',
+                  uploadTimestamp: 1790000000000,
+                },
+              ]
+            : [{
+                fileName,
+                fileId,
+                action: 'upload',
+                contentLength: payload.length,
+                contentSha1: 'none',
+                contentType: 'application/octet-stream',
+                fileInfo: {
+                  format: 'khora-checkpoint-backup-khc2-jsonl-gzip-v1',
+                  source: 'dictado_checkpoint',
+                },
+                uploadTimestamp: 1790000000000,
+              }],
+        }), { status: 200 });
+      }
+
+      if (url.endsWith('/b2api/v4/b2_download_file_by_id?fileId=' + encodeURIComponent(fileId))) {
+        assert.equal(method, 'GET');
+        assert.equal(headers.get('Authorization'), 'readback-account-token');
+        return new Response(new Uint8Array(payload), {
+          status: 200,
+          headers: {
+            'Content-Length': String(payload.length),
+            'X-Bz-File-Id': fileId,
+            'X-Bz-File-Name': encodeURIComponent(fileName),
+            'X-Bz-Server-Side-Encryption': 'AES256',
+            'X-Bz-Content-Sha1': 'none',
+          },
+        });
+      }
+
+      throw new Error('unexpected B2 request: ' + url);
+    }) as typeof fetch;
+
+    const { inspectB2ObjectVersion, fetchB2ObjectVersion } = await import('../../lib/server/object-storage');
+    const metadata = await inspectB2ObjectVersion('backups/dictado_checkpoint/archive-test.jsonl.gz.khc');
+    assert.equal(metadata.fileName, fileName);
+    assert.equal(metadata.fileId, fileId);
+    assert.equal(metadata.contentLength, payload.length);
+    assert.equal(metadata.bucketPrivate, true);
+    assert.equal(metadata.sseB2, true);
+    assert.equal(metadata.fileInfo.format, 'khora-checkpoint-backup-khc2-jsonl-gzip-v1');
+
+    const response = await fetchB2ObjectVersion(metadata.fileId);
+    assert.equal(response.status, 200);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), payload);
+
+    assert.equal(calls.some((call) => call.url.endsWith('/b2api/v4/b2_list_file_versions') && call.method === 'POST'), true);
+    assert.equal(calls.some((call) => call.url.includes('b2_download_file_by_id') && call.method === 'GET'), true);
+    assert.equal(calls.some((call) => /b2_(?:start_large_file|upload_part|finish_large_file|delete_file_version|cancel_large_file)/.test(call.url)), false);
+
+    deleted = true;
+    await assert.rejects(
+      () => inspectB2ObjectVersion('backups/dictado_checkpoint/archive-test.jsonl.gz.khc'),
+      /storage_b2_object_not_found/,
+      'a later delete marker must not expose an older upload version',
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const key of names) {
+      if (before[key] === undefined) delete process.env[key];
+      else process.env[key] = before[key];
+    }
+  }
+});
