@@ -1,7 +1,7 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.59; OBJECT_SEAL=CUSTODIA-v0.59; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.60; OBJECT_SEAL=CUSTODIA-v0.60; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
-> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.59 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
+> **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.60 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
 ## ROADMAP EJECUTIVO · PRINCIPIO, RECORRIDO Y FINAL · 2026-12-01 · CUSTODIA-v0.53
 
 **Este es el mapa principal para entender el esfuerzo.** El alcance operativo inmediato es **CUSTODIA-B2-006**. Este roadmap no cierra ni absorbe CUSTODIA-01, CUSTODIA-03 o CUSTODIA-04, que conservan su estado independiente.
@@ -1286,3 +1286,13 @@ El operador puede ejecutar localmente el comando corregido que usa `--tool-arg l
 ### Siguiente ciclo operativo
 
 Continuar la paginación del catálogo con el cursor firmado devuelto por la primera página, mantener el mismo token local y el mismo actor; comprobar continuidad del cursor, unicidad de `sessionId` y suma de elementos igual a `totalItems`. Después, seleccionar sesiones concretas para R3–R5 y ejecutar únicamente las herramientas de lectura/validación correspondientes. No se declarará concluida la conciliación R6 ni aceptados los escenarios E2E C1–C4 con este único resultado.
+
+
+## Cierre operativo del ciclo de conexión · 2026-12-01 · CUSTODIA-v0.60
+
+- La primera consulta MCP productiva se mantiene como **ACEPTADA**: `khora_custodia_catalogo(limite=20)`, resultado `SUCCESS`, auditoría `PERSISTED`, 114 sesiones en el universo del propietario, 20 elementos en la primera página y cursor de continuación firmado.
+- El commit documental `e23c4b2239735ebac3f703d747427e6169c821f3` provocó automáticamente un Preview de Vercel `dpl_3nQmMXXoUtqrZTZTaswtp5DiCJbJ`. Se canceló de inmediato y se consultó de nuevo: `readyState=CANCELED`. No se inició ni modificó Production.
+- Los previews automáticos anteriores de esta rama continúan documentados como cancelados; no debe promoverse ninguno.
+- La versión documental `CUSTODIA-v0.60` permanece en la rama de continuidad; `main` permanece en `0e191959b47d14d3c9a97c476850f937de56c9fc`, y el objeto central de `main` continúa en `CUSTODIA-v0.55`.
+- Siguiente operación Custodia: consumir el cursor del catálogo y completar la enumeración (continuidad, unicidad y total) antes de escoger sesiones para R3–R5. No ejecutar lecturas de contenido masivas ni audio completo hasta terminar y validar la paginación.
+- El secreto no se incorporó al repo. El token permanece bajo control del propietario y debe revocarse individualmente en KHORA cuando deje de ser necesario. No revocar globalmente.
