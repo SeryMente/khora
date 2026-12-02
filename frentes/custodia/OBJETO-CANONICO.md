@@ -1,4 +1,4 @@
-<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.60; OBJECT_SEAL=CUSTODIA-v0.60; SINGLE_LIVE_OBJECT=true -->
+<!-- METACANON_VERSION=1.29; OBJECT_VERSION=0.61; OBJECT_SEAL=CUSTODIA-v0.61; SINGLE_LIVE_OBJECT=true -->
 # Custodia · Objeto canónico de persistencia del frente de trabajo
 
 > **ESTADO · VIVO · GENERACIÓN 16 · CUSTODIA-01/03/04 ABIERTAS · CUSTODIA-B2-006 ÚNICA TAREA OPERATIVA ACTIVA · RESPALDO HISTÓRICO B2 LEÍDO Y VALIDADO: 11,413 REGISTROS · NEON ACTUAL: 35 CHECKPOINTS EN 3 SESIONES · INVENTARIO DE SESIONES: 57 CHECKPOINT / 57 COMPLETE / 93 UPLOADING · RECONCILIACIÓN EXACTA ENTRE FUENTES PENDIENTE · E2E AUTENTICADO C1–C4 PENDIENTE · TRES RAMAS HISTÓRICAS Y SNAPSHOT PRESERVADOS · SIN TRUNCATE, BACKFILL, CAMBIOS DE REFERENCIAS NI BORRADO.** Identidad: CUSTODIA. Versión documental: CUSTODIA-v0.60 (candidata en rama documental; main permanece en v0.55). Metacanon: 1.29. La validación del archivo B2 acredita su contenido y 11,413 filas; no acredita por sí sola que cada fila esté reconciliada con Neon ni que el flujo nuevo haya superado E2E.
@@ -1296,3 +1296,30 @@ Continuar la paginación del catálogo con el cursor firmado devuelto por la pri
 - La versión documental `CUSTODIA-v0.60` permanece en la rama de continuidad; `main` permanece en `0e191959b47d14d3c9a97c476850f937de56c9fc`, y el objeto central de `main` continúa en `CUSTODIA-v0.55`.
 - Siguiente operación Custodia: consumir el cursor del catálogo y completar la enumeración (continuidad, unicidad y total) antes de escoger sesiones para R3–R5. No ejecutar lecturas de contenido masivas ni audio completo hasta terminar y validar la paginación.
 - El secreto no se incorporó al repo. El token permanece bajo control del propietario y debe revocarse individualmente en KHORA cuando deje de ser necesario. No revocar globalmente.
+
+
+## Revalidación de auditoría MCP y continuidad de paginación · 2026-12-01 · CUSTODIA-v0.61 (rama documental)
+
+### Verificación de solo lectura en Neon Production
+
+Se revalidó el acceso manual y la primera llamada registrada en v0.59 mediante el rol khora_lector, en la rama productiva br-gentle-band-ah23rczb. Todas las consultas fueron SELECT; no se leyó token_hash, ni payloads de contenido privado.
+
+- public.mcp_manual_tokens conserva un token manual no revocado (revocado_en IS NULL) para el recurso canónico https://khora-web.vercel.app/api/mcp, con exactamente los tres scopes Custodia: custodia:metadata:read, custodia:content:read y custodia:integrity:verify.
+- La fila registra generación 1, emisión 2026-12-01T22:54:03.142Z, último uso 2026-12-01T23:25:25.866Z y expiración 2027-03-01T22:54:03.140Z. El vencimiento efectivo es de aproximadamente 90 días, no 30. La etiqueta persistida es ChatGPT; no coincide con la etiqueta sugerida CUSTODIA-Free-Bridge. Esto no invalida el token, pero debe recordarse al revocarlo individualmente al terminar. No se revocó ni modificó.
+- public.eventos_sistema conserva el evento MAN-900, estado=OK, outcome=SUCCESS, privacy_class=SYSTEM_AUDIT, hora 2026-12-01T23:25:26.164Z y correlation ID 77ce8175-79db-4a59-9e3a-61b857c8ff5f. El evento identifica tool=khora_custodia_catalogo, operation=tool.khora_custodia_catalogo, método MCP y ruta /api/mcp, con release SHA 0e191959b47d14d3c9a97c476850f937de56c9fc. Corrobora que la herramienta fue ejecutada con resultado exitoso y auditado; el evento no almacena el cursor ni la respuesta del catálogo.
+- Se revalidó el inventario actual de public.dictado_session: 57 checkpoint (57 con checkpoint cifrado), 57 complete (40 con checkpoint cifrado y 57 con volcado_id) y 93 uploading (sin checkpoint cifrado ni volcado_id). Los conteos coinciden con el inventario previamente documentado.
+
+### Reconciliación de la evidencia de CUSTODIA-v0.59/v0.60
+
+- El resultado de catálogo de 114 sesiones y 20 elementos en la primera página permanece consignado en v0.59/v0.60. La auditoría de Neon aporta corroboración independiente de la llamada, pero no contiene los 20 elementos ni el cursor firmado.
+- El cursor de continuación no está incorporado al objeto canónico ni aparece en los campos de auditoría consultados. No se puede reconstruir ni reutilizar legítimamente desde este contexto. No se declara completa la paginación.
+- La rama documental actual es docs/custodia-backend-continuity-20261201, con cinco commits por delante y cero por detrás de main; el único archivo divergente es este OCP. main permanece en 0e191959b47d14d3c9a97c476850f937de56c9fc, con objeto CUSTODIA-v0.55. No se cambió main.
+
+### Resultado y límites del ciclo
+
+- Verificado: token manual vigente y no revocado por metadata; tres scopes de Custodia; evento de ejecución MCP exitoso; inventario actual de sesiones.
+- No verificado en este ciclo: vigencia criptográfica del secreto en cliente, contenido del catálogo, cursor firmado, continuidad/unicidad de sus páginas y lectura real de checkpoints/audio.
+- No ejecutado: llamadas nuevas al MCP de KHORA, lectura de transcripciones o audio, DML/DDL, backfill, TRUNCATE, restauraciones, cambios de referencias, modificaciones de objetos B2/Blob, cambios de permisos, revocaciones o despliegues manuales.
+- La estación propietaria PC10RCIF4EI4 no estaba conectada a Remote Desktop Commander durante esta revalidación. La estación PC-14 usada únicamente para leer la exportación no sustituye la identidad ni el perfil propietario CENTRAL\fila4; no se utilizó para operar KHORA.
+- Siguiente acción operativa: cuando PC10RCIF4EI4 esté disponible bajo CENTRAL\fila4, usar el Bearer que permanece bajo control del propietario para iniciar una nueva consulta khora_custodia_catalogo(limite=20) y obtener un cursor nuevo. A partir de ahí, recorrer todas las páginas y verificar continuidad, unicidad de sessionId y total 114 antes de seleccionar sesiones para R3–R5. No compartir el secreto en el chat. Si el token deja de estar disponible o expira, el propietario deberá emitir uno nuevo con los mismos tres scopes; no reutilizar otro perfil/dispositivo ni ampliar permisos.
+
