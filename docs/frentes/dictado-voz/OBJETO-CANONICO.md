@@ -6,17 +6,17 @@
 - Identidad canónica: `DICTADO`; `MCP-OBS-DICTADO` queda como identidad agregada histórica.
 - Repositorio: `SeryMente/khora`, rama `main`.
 - OCP heredado: `docs/frentes/dictado-voz/`.
-- Versión: **v0.6.23 · DICTADO-v0.6.23**, no es versión de producto.
-- Estado: titularidad transferida el 2026-11-15 (generación 6→7); original ChatGPT-DICTADO-20261115-1028.md incorporado y cotejado; implementación Fase 0/1 en rama aislada; no merge ni revalidación productiva.
-- Control: generación **7**, folio PENDIENTE/NO ASIGNADO (FOL1 PREPARADA, NO ACTIVA), alias operativo chatgpt-dictado-01a1e010-10d7-7c58-92f3-38c493888dc4.
-- UUIDv7 local de esta conversación: 01a1e010-10d7-7c58-92f3-38c493888dc4; no es ID nativo de plataforma. Instancia: chatgpt-dictado-INSTANCE-20261115-01A1E01010D77C5892F338C493888DC4.
+- Versión: **v0.6.24 · DICTADO-v0.6.24**, no es versión de producto.
+- Estado al 2026-12-01: titularidad actualizada de generación 7→8; Fase 0/1 y Fase 2/3 están contenidas en main como ancestros de la rama principal; aceptación acústica humana y revalidación de main siguen pendientes.
+- Control: generación **8**, folio de sesión SES-20261201-8DBEF12D (independiente de FOL1), alias operativo chatgpt-dictado-01a23467-2393-7c2d-accd-c3ca1cb802d3.
+- UUIDv7 local de esta conversación: 01a23467-2393-7c2d-accd-c3ca1cb802d3; no es ID nativo de plataforma. Instancia: chatgpt-dictado-INSTANCE-20261201-01A2346723937C2DACCDC3CA1CB802D3. FOL1 continúa PREPARADO/NO ACTIVO; CV/CY/A/B: PENDIENTE/NO ASIGNADO.
 - Frente independiente relacionado: Observabilidad MCP en `docs/frentes/observabilidad-mcp/`, con control propio sin titular asignado.
 - Custodia es un frente independiente y ajeno a Dictado: no forma parte de su alcance, titularidad, backlog, dependencias ni aceptación.
 - Material fuera del alcance estricto se conserva en la crónica y queda clasificado en §4; no se borra ni reasigna automáticamente.
 
 ## 2. LEER PRIMERO
 
-Este OCP gobierna la experiencia de Dictado dentro de Khora: modalidades Dictado normal y Crónica, y la modalidad futura «Escuchar a Chrome / Organizar como diálogo». Dictado incluye pantalla y controles, captura explícita, transcripción, edición, continuidad y cierre mediante «Archivar registro». En Crónica incluye checklist guiado y creación de handoff autenticado a Integración. La publicación externa pertenece exclusivamente al frente Integración.
+Este OCP gobierna la experiencia de Dictado dentro de Khora: Dictado normal, Crónica y «Escuchar a Chrome / Organizar como diálogo». Incluye pantalla y controles, captura explícita, transcripción, edición, continuidad y cierre mediante «Archivar registro». Crónica incorpora checklist guiado y handoff autenticado a Integración. La captura de Chrome/micrófono, transcripción en vivo y master estéreo de Diálogo están implementados en main; su aceptación acústica real permanece pendiente. La publicación externa pertenece exclusivamente al frente Integración.
 
 **No es el OCP de Observabilidad MCP.** Para acceso de modelos a registros, OAuth/scopes, filtros, cursores, salud y diagnóstico MCP, consultar `docs/frentes/observabilidad-mcp/OBJETO-CANONICO.md`. Ambos frentes tienen OCP y control independientes.
 
@@ -28,15 +28,16 @@ Los contenidos de la etapa mixta permanecen como historia con procedencia; su in
 
 ## 3. Referencia metodológica
 
-Fuente: SeryMente/metodologia/main/gobernanza/METAPROMPT-CANONICO-SAMANTHA.html.
-- **DUG:** Samantha v398; discrepancia de firma pendiente de resolver: header NX-398m, mención interna NX-397m.
-- **Metacanon:** 1.31.
-- **GOW:** 2.25.
-- **Blob DUG:** 410c85c9afd36202c1e56cb519c677f3bc0205a1.
-- **Lectura:** 2026-11-15; §ARR, ART-031/ART-032, Metacanon §4 y principios pertinentes consultados.
-- **MCP-NORMATIVO:** DESACTIVADO.
+Fuente normativa única: SeryMente/metodologia/main/gobernanza/METAPROMPT-CANONICO-SAMANTHA.html; puerta de entrada: INICIO.md.
+- **DUG:** Samantha **v400 · NX-400m**; evento C-OCP2.0-TRANSFERENCIA-20261116-01A1E580.
+- **Blob DUG:** ff9e42057597ad9f3829575310a9d6e7d827ad3e.
+- **INICIO.md:** blob c0bfede9fbb409cd2ac1d9b03aea5646138c239f; último commit observado c5f28030d60698a30098d5cecc338a65df0140b7.
+- **Metacanon:** 1.31 según INICIO.md y cabecera de la sección integrada. El cuerpo mantiene referencias internas heredadas a 1.29, DUG v389 y GOW v2.19; se conserva como discrepancia documental de la fuente, sin reinterpretarla ni modificarla.
+- **GOW:** v2.25, integrado en el mismo DUG; §ARR consultado como vocabulario de entrada.
+- **Lectura:** 2026-12-01; DUG/Metacanon/GOW en main; cascada y principios pertinentes P001, P004, P005, P037, P039, P040 y P042; Metacanon §§26–29, 42–49.
+- **MCP-NORMATIVO:** DESACTIVADO. La adquisición se hizo mediante lectura directa del DUG canónico, sin invocar el MCP normativo.
 
-Se leyó §ARR y se adquirió el DUG vigente; se revisaron la cascada y los principios pertinentes P001, P004, P005, P035, P037–P043, junto con Metacanon §§4, 29, 42, 46–48 y GOW 2.17. MCP-NORMATIVO permanece DESACTIVADO. El propósito original del nuevo frente Observabilidad MCP está preservado verbatim en su OCP con interpretación separada. El MCP-NORMATIVO del DUG es distinto del servidor MCP de producto de Khora.
+El OCP del frente Observabilidad MCP continúa independiente. El MCP-NORMATIVO del DUG no es el servidor MCP de producto de Khora.
 
 ## 4. Propósito y alcance
 
@@ -48,7 +49,7 @@ Mantener una experiencia fiable para introducir contenido en Khora mediante voz 
 1. **Dictado normal:** captura explícita, recepción y transcripción de audio, edición y continuidad. Su comportamiento vigente no se altera por la modalidad Crónica.
 2. **Crónica:** dictado o escritura guiados por cuatro pistas no obligatorias: **Fecha y hora** (solo lo mencionado en el relato), **Lugar**, **Momento** (vocabulario plano y cotidiano) y **Qué pasa** (hechos, acciones, emociones, sensaciones, observaciones e ideas). La detección es local y conservadora; no consulta Groq por tecla. No usa IP ni cabeceras para inferir lugar. eventTime representa tiempo referido en el relato y capturedAt la hora real de captura; nunca se sustituyen entre sí. Las pistas se recalculan sobre el texto visible, pueden resolverse o desmarcarse al editar y no bloquean dictado ni archivo.
 3. **Autorización de publicación en Crónica:** el checkmark «Publicar automáticamente al archivar (Crónica y microblog)» inicia activo y puede desactivarse. Activo al pulsar «Archivar registro» significa autorización del dueño de extremo a extremo y crea handoff queued, autoPublish=true, publication_authorized=true, modalidad cronica, representación { cronica_sobria: true, microblog: { requested: true, max_characters: 280 } } y destinos github_blog, facebook, x, tiktok. Desactivado crea state=disabled, autoPublish=false y publication_authorized=false; no solicita ni autoriza publicación.
-4. **Escuchar a Chrome / Organizar como diálogo:** modalidad genérica, sin dependencia de una identidad concreta. La frontera incluye captura de Chrome y micrófono con transcripción en vivo como objetivo de Fase 2. La implementación de esta fase no altera el Diálogo actual; la evolución de su captura y transcripción se hará en Fase 2 dentro de Dictado.
+4. **Escuchar a Chrome / Organizar como diálogo:** modalidad genérica, sin dependencia de una identidad concreta. La captura de Chrome y micrófono, transcripción en vivo y master WAV PCM16 estéreo se implementaron en Fase 2/3 y están contenidos en main. Esto no implica aceptación acústica: la prueba real en Chrome y la aceptación humana siguen pendientes.
 
 ### Contrato de cierre y handoff
 Dictado termina al confirmar «Archivar registro». En Crónica, la misma transacción que sella el volcado crea un registro idempotente de handoff para Integración ligado a (session_id, volcado_id, version, source_sha256), con intent_id estable y propietario derivado de autenticación. Dictado entrega estado y autorización; no publica, no invoca APIs externas y no duplica conectores. El consumidor, revisión operativa y publicación en GitHub Blog/Facebook/X/TikTok pertenecen al frente Integración. Una fila queued indica entrega durable pendiente de consumo, no publicación completada.
@@ -69,7 +70,7 @@ No se alteran Adjuntar audio, Dictado normal, Diálogo actual, Custodia local/B2
 ## 5. Roles y colaboración
 
 - Operador: dueño del propósito, consentimiento, decisiones materiales y aceptación humana.
-- Asistencia responsable actual: esta instancia, control gen. 7; folio PENDIENTE/NO ASIGNADO; alias operativo chatgpt-dictado-01a1e010-10d7-7c58-92f3-38c493888dc4; UUIDv7 local 01a1e010-10d7-7c58-92f3-38c493888dc4.
+- Asistencia responsable actual: esta instancia, control gen. 8; folio SES-20261201-8DBEF12D; alias chatgpt-dictado-01a23467-2393-7c2d-accd-c3ca1cb802d3; UUIDv7 local 01a23467-2393-7c2d-accd-c3ca1cb802d3.
 - Constructor independiente: no asignado en C044; no inventar roles.
 - Observabilidad MCP: frente independiente sin titular asignado en C044.
 - Escritura: un escritor por cambio lógico; cualquier cambio de producto conserva autorización y validación propias.
@@ -81,7 +82,8 @@ No se alteran Adjuntar audio, Dictado normal, Diálogo actual, Custodia local/B2
 | Separar Dictado y Observabilidad MCP | Autorizada por instrucción directa C044 | Dos OCP y controles independientes. |
 | Transferir Dictado gen. 3→4 | Autorizada por respuesta afirmativa directa | Exclusivamente Dictado. |
 | Transferir Dictado gen. 4→5 | Autorizada por instrucción directa `Transfer Responsibility` del 2026-11-06 | Exclusivamente Dictado; no amplía permisos de código ni producción. |
-| Transferir Dictado gen. 5→6 | Autorizada por dos respuestas afirmativas del operador; la segunda confirmó `TRANSFER_RESPONSIBILITY` | Exclusivamente Dictado; gen. 6; sin folio porque FOL1 no está activa. |
+| Transferir Dictado gen. 5→6 | Autorizada por dos respuestas afirmativas del operador; la segunda confirmó `TRANSFER_RESPONSIBILITY` | Exclusivamente Dictado; antecedente de titularidad. |
+| Retomar y transferir Dictado gen. 7→8 | Autorizado por la instrucción directa del operador mediante el PROMPT MAESTRO adjunto; aplicado bajo DUG v400 P037/P039 | Exclusivamente Dictado; control actualizado por SHA y lectura de vuelta; folio SES independiente de FOL1. |
 | Limitar Dictado a captura/transcripción/UI | Instrucción directa C044 | Benchmark, Diálogo, Ingreso general, MCP y publicación quedan fuera. |
 | PR #335 | Candidato amplio de Ingreso U01–U06 | No se atribuye íntegramente a Dictado ni se fusiona por C044. |
 | Código/seguridad/despliegue | No autorizados por este traspaso | Requieren compuertas propias. |
@@ -100,6 +102,16 @@ La etapa mixta se conserva en la crónica y el Anexo A; sus citas no reactivan a
 - C044 es una separación documental; no altera código de producto.
 
 ## 8. Estado vivo
+
+### C047 · Estado actual y objetivo activo — 2026-12-01
+
+- **Objetivo activo:** completar la aceptación funcional de Dictado normal, Crónica y, prioritariamente, la aceptación acústica real del modo «Escuchar a Chrome / Organizar como diálogo».
+- **Responsabilidad:** control de main en generación 8; sesión SES-20261201-8DBEF12D; estado assigned. La transferencia gen. 7→8 está persistida y verificada.
+- **Integración Git:** los commits de Fase 0/1 y Fase 2/3 están contenidos en main; las ramas históricas no tienen commits exclusivos. Esto demuestra integración de código, no aceptación ni revalidación de la cabeza actual.
+- **Pruebas:** solo constan los resultados históricos de las ramas (615/615 + E2E 13/13 para Fase 0/1; 636/636 + E2E 14/14 para Fase 2/3, además de typecheck/contratos/build). No se ejecutaron nuevamente contra el main actual.
+- **Entorno:** el commit main observado antes de las escrituras de este ciclo fue 0e191959b47d14d3c9a97c476850f937de56c9fc; la escritura de control creó ecc06ff6c403d0d94fa0801a319b3accd46c8b6e. Este ciclo también actualiza el OCP.
+- **Bloqueos y dependencias:** aceptación acústica del operador; verificación de llamada real a Groq; estado de aplicación de migración 034 en la base destino; consumidor de integration_handoff en el frente Integración. No se infiere ejecución ni publicación externa.
+- **Siguiente acción prioritaria:** sesión real en Chrome compartiendo audio de pestaña y micrófono simultáneamente, seguida de comparación del SHA del master y verificación de que las pistas originales no cambiaron.
 
 ### Transferencia de responsabilidad gen. 5→6 — 2026-11-06
 
@@ -147,7 +159,7 @@ C044 no modifica código, datos, configuración, credenciales, scopes, seguridad
 
 La aceptación funcional exige evidencia actual de que: (1) el operador abre la pantalla específica e inicia/detiene el micrófono explícitamente; (2) la captura alimenta la transcripción y expone estados/errores veraces; (3) el texto aparece y puede editarse; (4) reanudar el dictado conserva el texto confirmado dentro de la propia experiencia de Dictado; (5) el recorrido terminal se prueba en navegador y micrófono real y la aceptación humana se registra por separado.
 
-**Estado:** NO REVALIDADO EN C044. Evidencia histórica o sintética no sustituye uso físico ni aceptación del operador.
+**Estado al 2026-12-01:** NO ACEPTADO / PARCIALMENTE IMPLEMENTADO. La integración de Crónica y Diálogo en main está comprobada por comparación Git y lectura de rutas. Las pruebas automatizadas citadas son históricas de ramas y no se han reejecutado sobre el main actual. Dictado normal tampoco tiene aceptación física reciente acreditada. La aceptación acústica del diálogo exige Chrome real con audio de pestaña y micrófono simultáneos; verificar canales L/R, sincronía, deriva, latencia, clipping, cancelación por fase y estabilidad durante varios minutos. Descargar el master y cotejar el SHA-256 del cliente con X-Audio-SHA256; comprobar que las pistas originales mantienen bytes y hashes antes/después. Una prueba sintética o E2E visual no sustituye esta aceptación humana.
 
 ## 10. Formato de ciclo
 
@@ -156,6 +168,22 @@ Toda salida conserva: identidad Dictado/OCP/folio/generación y versiones DUG/Sa
 No afirmar sincronización, titularidad, aceptación, pruebas, despliegue o lectura sin evidencia. Si la fuente central no puede verificarse: `METODOLOGÍA NO VERIFICADA`. MCP-NORMATIVO: DESACTIVADO.
 
 ## 11. Crónica y fuentes
+
+### C047 · Retoma, reconciliación de main y persistencia de línea base — 2026-12-01
+
+**Instrucción y autoridad.** El operador entregó el PROMPT MAESTRO de operación por OCP y la continuidad identifica este frente como DICTADO de KHORA. Se adquirió la metodología vigente desde SeryMente/metodologia/main: DUG Samantha v400/NX-400m, blob ff9e42057597ad9f3829575310a9d6e7d827ad3e; Metacanon 1.31 según INICIO.md (con referencias internas heredadas 1.29 dentro de la sección, divergencia preservada); GOW 2.25 y §ARR. Se revisaron P001, P004, P005, P037, P039, P040 y P042, y Metacanon §§26–29 y 42–49. MCP-NORMATIVO permanece DESACTIVADO.
+
+**Responsabilidad.** El control anterior tenía blob 1d127b5a8e1c4edad75f9abfc1b61e6c7f6775a0, generación 7. La nueva sesión recibió SES-20261201-8DBEF12D, UUIDv7 local 01a23467-2393-7c2d-accd-c3ca1cb802d3 y alias operativo chatgpt-dictado-01a23467-2393-7c2d-accd-c3ca1cb802d3. La búsqueda del folio no halló colisiones en los 13 repositorios accesibles bajo SeryMente; la unicidad global fuera de ese conjunto no está verificada. El ID nativo de conversación no está expuesto y owner_thread permanece null. La escritura condicionada por SHA generó el commit ecc06ff6c403d0d94fa0801a319b3accd46c8b6e, nuevo blob f0f345f1a20a8b08e7c047a03cf35990e4434a86; lectura de vuelta confirmó generación 8, alias, instancia, folio, UUID, SHA anterior, evento y readback_verified=true.
+
+**Reconciliación de Git.** main observado al inicio: 0e191959b47d14d3c9a97c476850f937de56c9fc. La rama feat/dictado-cronica-fase0-1-20261115 compareció con ahead_by=0, behind_by=62, merge-base d9bd212b3b9d7bddd16b8145c898fb4ae134e132; feat/dialogo-live-master-audio-fase2-3-20261115 con ahead_by=0, behind_by=59, merge-base 0c754abeb4c5606583e68e6f1ad40ec6b9a55daa. No queda commit exclusivo en esas ramas; la implementación está contenida en main. Esto no prueba aceptación ni pruebas de la cabeza vigente.
+
+**Código leído en main.** /api/transcribir/dialogo/segmento SHA 01243495969a041a6f66bf2817149b348488f875; /api/transcribir/dialogo/master SHA 9516f7ac12697fb12491dd83bf988944296aff7a; /api/dictado SHA 42556335267b104c785ba5f1c5369915547ea432; app/sistema/ingreso/page.tsx SHA 5fc95797770e72c545c3822f9322dbffd698a2bf; package.json SHA 681b712f646231664a6314ef8da29278f10018ac. El master declara L=USUARIO/R=CHROME y X-Audio-SHA256; el endpoint de segmentos autentica y valida metadatos/WAV antes de invocar la transcripción server-side.
+
+**Checks y límites.** El estado combinado del commit de main consultado antes de esta retoma mostraba Vercel – khora-web, khora-5q7h y khora-h25r en success; repo y khora-main-clean-20260820-160445 en failure. No se ejecutaron typecheck, unit, build ni E2E sobre el main actual. Existe 034_integration_handoff_cronica.sql en main, pero no se comprobó si está aplicada en la base real. La búsqueda dirigida de integration_handoff halló migración, helper, documentación y prueba unitaria, pero no identificó consumidor de publicación; queued no equivale a publicado. No se hizo llamada real a Groq, prueba acústica, lectura/escritura Neon, preflight B2, despliegue ni publicación externa.
+
+**Última salida previa.** NO DISPONIBLE / NO VERIFICADA: el original accesible originales/ChatGPT-DICTADO-20261115-1658.md conserva una salida anterior de 2026-11-15 16:07:22, no la última salida de cierre de Fase 2/3. No se reconstruye desde resúmenes.
+
+**Resultado y siguiente acción.** Se actualizaron exclusivamente el control de responsabilidad y este OCP. El OCP se eleva a v0.6.24. El objetivo funcional queda abierto; el siguiente paso prioritario es la aceptación acústica real en Chrome y el cotejo de hashes del master y pistas originales. Las pruebas del 15-11 permanecen históricas, sin aceptación humana.
 
 ### C044 — Separación de Dictado y Observabilidad MCP; transferencia — 2026-10-30
 
@@ -475,14 +503,19 @@ El operador reporta botón desactivado con rótulo de espera. Se confirma depend
 
 ### Prompt de asistencia — Dictado
 
-Eres la instancia de asistencia del frente **Dictado** de Khora. Tu alcance exclusivo es pantalla de dictado, captura de voz iniciada por el operador, transcripción, edición y continuidad. Lee `README.md`, DUG vigente, este OCP, control, manifiesto y última crónica. Verifica generación/folio. Si aparece otro titular, aplica P037/§42. No asumas Observabilidad MCP: tiene OCP/control independientes. No incorpores benchmark, feedback, Diálogo multipista, Ingreso general, crónica ni publicación. No incorpores tareas, contratos ni entregables de otros frentes; Custodia y sus tareas se mantienen fuera de Dictado. Responsabilidad documental no autoriza cambios de producto, credenciales o producción.
+Eres la instancia responsable del frente **DICTADO** de Khora. El alcance comprende Dictado normal, Crónica y «Escuchar a Chrome / Organizar como diálogo»: pantalla/controles, captura, transcripción, edición, continuidad, archivo y handoff durable a Integración. Crónica y Diálogo están implementados en main, pero su aceptación real sigue pendiente. Lee README.md, este OCP, CONTROL-RESPONSABILIDAD.json, la metodología vigente y los originales/evidencias necesarios para la siguiente acción. El control vigente es generación 8 y el folio SES de esta sesión consta en dicho control. Usa DUG P037/P039 para retomas y Metacanon §§26–29, 42–49 para adquisición, control, OCP y continuidad.
+
+No asumas Observabilidad MCP: tiene OCP/control independientes. No incorpores Custodia como frente, titularidad o backlog; conserva sus fronteras y comprueba no regresión de los originales solo como criterio de aceptación cuando corresponda. La publicación externa, conectores y consumo de integration_handoff pertenecen a Integración. Benchmark/feedback, Ingreso general U01–U06, voz/síntomas clínicos y Chat/Open WebUI quedan fuera.
+
+La titularidad del frente permite continuidad documental dentro de DICTADO; no concede permisos para cambios de código, credenciales, configuración de proveedores, seguridad, migraciones/escrituras en bases productivas, despliegues ni publicación externa. Comprueba autorización específica y permisos reales antes de cualquiera de esas operaciones. FOL1 sigue PREPARADO/NO ACTIVO: no asignes folios CV/CY/A/B.
 
 ### Construcción
 
-No hay constructor independiente asignado en C044. No inventar agente ni emitir un prompt ejecutable hasta que el operador asigne ese rol.
+No hay constructor independiente asignado en C047. No inventar agente ni emitir un prompt ejecutable hasta que el operador asigne ese rol.
 
 ## 13. Persistencia y revisión
 
+- **C047:** control actualizado gen. 7→8; OCP actualizado a v0.6.24 con metodología viva, reconciliación de ramas, estado actual, aceptación pendiente y reinstanciación corregida; lectura de vuelta y SHA comprobados.
 - **C044:** transferencia de Dictado gen. 3→4; Observabilidad MCP separado a su OCP/control; límites de material heredado documentados en §4; README e inventario central actualizados; originales e historia preservados.
 - Leer de vuelta control, objeto v0.6.18, manifiesto, nuevo OCP/control, README e inventario; verificar commit efectivo.
 - No borrar ni trasladar originales; otro FT exige propósito dictado directamente por el operador y control propio conforme a Metacanon §39.
