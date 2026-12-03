@@ -107,7 +107,7 @@ export async function createManualMcpToken(params: {
 }
 
 export async function authenticateManualMcpToken(rawToken: string): Promise<ManualMcpTokenRecord | null> {
-  if (typeof rawToken !== "string" || !rawToken.startsWith(MANUAL_MCP_TOKEN_PREFIX)) return null;
+  if (typeof rawToken !== "string" || !/^khora_mcp_v1_[0-9a-f]{64}$/.test(rawToken)) return null;
 
   const db = getDb();
   const tokenHash = hashString(rawToken);
@@ -122,11 +122,12 @@ export async function authenticateManualMcpToken(rawToken: string): Promise<Manu
   const record = result.rows[0] || null;
   if (!record) return null;
 
-  await db.query(
-    "UPDATE mcp_manual_tokens SET ultimo_uso_en = NOW() WHERE id = $1::uuid AND revocado_en IS NULL",
+  const live = await db.query(
+    "UPDATE mcp_manual_tokens SET ultimo_uso_en = NOW() WHERE id = $1::uuid AND revocado_en IS NULL AND expira_en > NOW()",
     [record.id]
   );
-
+  // Reject a token revoked or expired between the initial lookup and last-use accounting.
+  if (live.rowCount !== 1) return null;
   return record;
 }
 

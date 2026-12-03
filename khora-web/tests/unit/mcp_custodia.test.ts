@@ -618,14 +618,14 @@ test("Dictado Crónica distinguishes event/capture/save times, intent, real hand
   const text="Hoy por la mañana en casa sentí tranquilidad.";
   const snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:text,parcial:"",audioPartes:[],mode:"cronica",
     eventTime:"Hoy por la mañana",capturedAt:"2026-11-30T09:00:00Z",autoPublish:true,publicationIntentId:REVISION_2};
-  let denied=false,disabled=false;
+  let denied=false,disabled=false,differentRevision=false;
   const db=mockDb((sql,params)=>{
     if(sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"))return {rows:[remoteRecoveryFixture(snapshot,text)]};
     if(sql.includes("FROM integration_handoff")){
       assert.deepEqual(params,[ACTOR,SESSION,REVISION_2]);
       if(denied)throw {code:"42501"};
       return {rows:[{state:disabled?"disabled":"queued",auto_publish:!disabled,publication_authorized:!disabled,
-        version:1,source_sha256:createHash("sha256").update(text).digest("hex"),event_time:snapshot.eventTime,
+        version:1,source_sha256:createHash("sha256").update(differentRevision?text+" posterior":text).digest("hex"),event_time:snapshot.eventTime,
         captured_at:snapshot.capturedAt,created_at:"2026-11-30T10:01:00Z",representations:{secret:"not returned"}}]};
     }
     if(sql.includes("FROM eventos_sistema e")){
@@ -643,6 +643,10 @@ test("Dictado Crónica distinguishes event/capture/save times, intent, real hand
   assert.ok(!JSON.stringify(r).includes("never returned"));assert.ok(!JSON.stringify(r).includes("not returned"));
   disabled=true;r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
   assert.equal((r.capture?.publicationIntent?.handoff as any)?.state,"disabled");
+  differentRevision=true;r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal(r.capture?.publicationIntent?.handoff?.status,"RECORDED_DIFFERENT_REVISION");
+  assert.ok(!("publicationAuthorized" in (r.capture?.publicationIntent?.handoff??{})));
+  differentRevision=false;
   denied=true;r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
   assert.equal(r.capture?.publicationIntent?.handoff?.status,"UNAVAILABLE_READ_GRANT");
 });
