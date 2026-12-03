@@ -3,7 +3,8 @@ import { getDb } from "./neon";
 import { getMcpConfig } from "./mcp-config";
 
 export const MANUAL_MCP_TOKEN_PREFIX = "khora_mcp_v1_";
-export const MANUAL_MCP_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
+export const DICTADO_MANUAL_SCOPE = "dictado:read" as const;
+export const MANUAL_MCP_SCOPES = [DICTADO_MANUAL_SCOPE, "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
 export const MANUAL_MCP_DEFAULT_EXPIRY_DAYS = 90;
 
 type ManualScope = (typeof MANUAL_MCP_SCOPES)[number];
@@ -63,10 +64,16 @@ export async function createManualMcpToken(params: {
   const scopes = normalizeScopes(params.scopes);
   if (scopes.length === 0) throw new Error("MANUAL_TOKEN_SCOPE_REQUIRED");
 
-  const expiresInDays = normalizeExpiryDays(params.expiresInDays);
+  const dictadoOnly = scopes.includes(DICTADO_MANUAL_SCOPE);
+  if (dictadoOnly && scopes.length !== 1) throw new Error("MANUAL_TOKEN_SCOPE_INVALID");
+  // The restricted manual profile is deliberately short-lived. Existing grants retain their legacy durations.
+  const expiresInDays = dictadoOnly
+    ? (params.expiresInDays === undefined || params.expiresInDays === null || params.expiresInDays === "" || Number(params.expiresInDays) === 1
+      ? 1 : (() => { throw new Error("MANUAL_TOKEN_EXPIRY_INVALID"); })())
+    : normalizeExpiryDays(params.expiresInDays);
   const config = getMcpConfig();
   if (!config) throw new Error("MCP_CONFIG_MISSING");
-  const ownerReadScopes = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
+  const ownerReadScopes = new Set([DICTADO_MANUAL_SCOPE, "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
   const isOwner = params.usuario.trim().toLowerCase() === config.allowedEmail.trim().toLowerCase();
   if (scopes.some((scope) => ownerReadScopes.has(scope)) && !isOwner) {
     throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
