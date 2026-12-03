@@ -123,6 +123,15 @@ test("runtime-only grant refuses escalation to volcados:read at token exchange",
     },
   };
 
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    assert.equal(String(input), "https://chatgpt.com/oauth/client.json");
+    return Response.json({
+      client_id: "https://chatgpt.com/oauth/client.json",
+      redirect_uris: [mockRecord.redirect_uri],
+      token_endpoint_auth_methods_supported: ["none"],
+    });
+  };
   setDbForTesting(pool);
   try {
     const form = new FormData();
@@ -143,7 +152,9 @@ test("runtime-only grant refuses escalation to volcados:read at token exchange",
 
     assert.equal(response.status, 400);
     assert.equal((await response.json()).error, "invalid_scope");
+    assert.equal(used, false, "scope rejection must precede code consumption");
   } finally {
     resetDbForTesting();
+    globalThis.fetch = originalFetch;
   }
 });

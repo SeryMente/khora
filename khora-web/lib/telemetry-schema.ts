@@ -1,6 +1,5 @@
 /**
  * Telemetry Schema Canonical Interface (Fase C)
- * https://app.notion.com/p/37a05ba4eb3a41a8879797d33691aaac
  *
  * Contrato canónico para eventos de telemetría emitidos por
  * módulos de la sombrilla (Harmonia/Aisthesis).
