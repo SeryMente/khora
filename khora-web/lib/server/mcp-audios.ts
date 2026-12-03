@@ -72,8 +72,9 @@ export async function toolKhoraLeerAudio(actor:string,args:{id:string;formato?:"
   }
   let sourceEvidence:{source:string;revisionId:string|null;startMs:number;endMs:number}|null=null;
   if(args.fuente!==undefined){
-    const recovery=await toolKhoraCustodiaLeerRecuperacion(actor,{session_id:String(capture.session_id)},db,true);
-    const part=recovery.capture?.dialogo?.parts.find(p=>p.partIndex===args.parte);
+    const recovery=await toolKhoraCustodiaLeerRecuperacion(actor,{session_id:String(capture.session_id),sourcePart:args.parte},db,true);
+    const matches=recovery.capture?.dialogo?.parts.filter(p=>p.partIndex===args.parte)??[];
+    const part=matches.length===1?matches[0]:undefined;
     const registered=manifest.rows.find(r=>Number(r.part_index)===args.parte);
     if(!part||part.source!==args.fuente||!registered||part.bytes!==Number(registered.bytes)||part.sha256!==String(registered.sha256).toLowerCase())throw new Error("fuente_no_verificable");
     sourceEvidence={source:part.source,revisionId:recovery.revisionId,startMs:part.startMs,endMs:part.endMs};
