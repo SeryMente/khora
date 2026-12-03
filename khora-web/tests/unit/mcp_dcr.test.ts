@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { createDynamicClientId, validateDynamicClient, isAllowedDynamicRedirect } from "../../lib/server/mcp-config.js";
+import { createDynamicClientId, validateDynamicClient, isAllowedDynamicRedirect, getMcpConfig, isRetiredProviderRedirect } from "../../lib/server/mcp-config.js";
 import { POST as registerClient } from "../../app/api/oauth/register/route.js";
 
 process.env.MCP_OAUTH_CLIENT_ID = "test-client-id";
@@ -72,4 +72,17 @@ test("DCR rejects client metadata tampering", async () => {
     token_endpoint_auth_method: "none",
   }, process.env.MCP_JWT_SECRET!);
   assert.equal(validateDynamicClient(clientId + "x", process.env.MCP_JWT_SECRET!), false);
+});
+
+test("retired provider cannot survive static redirect configuration", () => {
+  const previous = process.env.MCP_OAUTH_REDIRECT_URIS;
+  try {
+    process.env.MCP_OAUTH_REDIRECT_URIS = "https://app.notion.com/callback,http://localhost:3000/callback";
+    assert.deepEqual(getMcpConfig()?.redirectUris, ["http://localhost:3000/callback"]);
+    assert.equal(isRetiredProviderRedirect("https://app.notion.com./callback"), true);
+    assert.equal(isRetiredProviderRedirect("https://notion.so.attacker.example/callback"), false);
+  } finally {
+    if (previous === undefined) delete process.env.MCP_OAUTH_REDIRECT_URIS;
+    else process.env.MCP_OAUTH_REDIRECT_URIS = previous;
+  }
 });

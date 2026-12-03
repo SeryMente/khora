@@ -1,6 +1,6 @@
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-5
 import { auth } from "@/auth";
-import { getMcpConfig, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
+import { getMcpConfig, isRetiredProviderRedirect, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
 import { crearCodigoAutorizacion } from "@/lib/server/oauth";
 import { redirect } from "next/navigation";
 
@@ -76,7 +76,7 @@ export default async function AuthorizePage(props: {
   }
 
   // 2. Validar redirect_uri por coincidencia exacta y CIMD para clientes ChatGPT
-  if (!redirect_uri) {
+  if (!redirect_uri || isRetiredProviderRedirect(redirect_uri)) {
     return (
       <main className="min-h-screen bg-[var(--khora-absolute,#050505)] text-[var(--khora-ink,#f0f0f0)] flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-[var(--khora-surface,#121212)] border border-red-800/50 p-6 rounded-lg text-center">

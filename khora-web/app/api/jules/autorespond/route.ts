@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import * as crypto from "crypto";
 import { getDb } from "@/lib/server/neon";
-import { listActivities, sendMessage, listSessions, approvePlan } from "@/lib/jules/client";
+import { listActivities, sendMessage, listSessions, approvePlan, getSource } from "@/lib/jules/client";
 import { isSimpleQuestion } from "@/lib/jules/classify";
 import { getGroqResponse } from "@/lib/jules/groq";
 
@@ -32,7 +32,7 @@ function parseFilePaths(text: string): string[] {
   if (!text) return [];
   const regex = /((?:khora-web\/|lib\/|src\/|scripts\/|tests\/|tooling\/)[\w\-\.\/]+(?:ts|tsx|js|jsx|py|json|md))/g;
   const matches = [...text.matchAll(regex)];
-  return [...new Set(matches.map(m => m[1]))];
+  return [...new Set(matches.map(m => m[1]))].filter(path => !path.split("/").some(part => part === ".." || part === ".")).slice(0, 20);
 }
 
 async function getFullContext(originalPrompt: string, activities: any[], question: string) {
@@ -113,12 +113,25 @@ export async function POST(req: Request) {
     let keepFetching = true;
 
     const activeApiSessions = [];
+    const checkedSources = new Map<string, boolean>();
+    async function belongsToKhora(source: string | undefined): Promise<boolean> {
+      if (!source) return false;
+      if (!checkedSources.has(source)) {
+        try {
+          const repo = (await getSource(source)).githubRepo;
+          checkedSources.set(source, repo?.owner.toLowerCase() === "serymente" && repo?.repo.toLowerCase() === "khora");
+        } catch {
+          checkedSources.set(source, false);
+        }
+      }
+      return checkedSources.get(source) === true;
+    }
 
     while (keepFetching) {
       const julesRes = await listSessions(100, pageToken);
       if (julesRes.sessions) {
          for (const s of julesRes.sessions) {
-             if (s.state !== 'COMPLETED' && s.state !== 'FAILED') {
+             if (s.state !== 'COMPLETED' && s.state !== 'FAILED' && await belongsToKhora(s.sourceContext?.source)) {
                  activeApiSessions.push(s);
              }
          }
