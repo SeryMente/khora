@@ -150,7 +150,7 @@ test("2c. Atomic authorization code consumption & resource validation in /api/oa
     id: 55,
     code_hash: codeHash,
     code_challenge: codeChallenge,
-    redirect_uri: "https://app.notion.com/workflows/mcp/oauth/callback",
+    redirect_uri: "http://localhost:3000/callback",
     resource: "https://khora.example.com/api/mcp",
     usuario: "operador@khora.app",
     expira_en: new Date(Date.now() + 60000),

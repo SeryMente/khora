@@ -25,7 +25,6 @@ export interface Captura {
 		dispositivo?: string;
 		latenciaGuardado?: number; // en ms
 		erroresSync?: number;
-		notionStatus?: string;
 	};
 	intentos?: number; // fallos transitorios de sincronización acumulados
 	nextRetry?: string; // ISO-8601: no reintentar antes de este instante (backoff)

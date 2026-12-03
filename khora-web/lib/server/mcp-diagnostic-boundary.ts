@@ -74,7 +74,7 @@ export function withHttpDiagnostics<T extends unknown[]>(operation: string, work
       "JSON inválido": "MCP_BODY_INVALID", "Expected JSON body": "MCP_BODY_INVALID", "Expected JSON object": "MCP_BODY_INVALID",
       "Expected application/x-www-form-urlencoded body": "MCP_BODY_INVALID", "Origen no autorizado": "MCP_ORIGIN_DENIED",
       "Missing parameters for authorization_code grant": "MCP_OAUTH_PARAMETERS_REQUIRED", "Missing refresh_token parameter": "MCP_OAUTH_PARAMETERS_REQUIRED",
-      "Only HTTPS Notion redirect URIs are allowed": "MCP_OAUTH_REDIRECT_INVALID",
+      "Only an exact 127.0.0.1 loopback OAuth callback is allowed": "MCP_OAUTH_REDIRECT_INVALID",
       "PKCE public clients using authorization_code are required": "MCP_OAUTH_METADATA_INVALID",
     };
     const safeReason = [body.error_description, body.error].filter(value => typeof value === "string" && Object.hasOwn(fixedReasons, value)).map(value => fixedReasons[value])[0];

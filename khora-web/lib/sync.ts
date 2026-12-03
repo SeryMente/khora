@@ -22,7 +22,6 @@ interface ServerCaptura {
 		dispositivo?: string;
 		latenciaGuardado?: number;
 		erroresSync?: number;
-		notionStatus?: string;
 	};
 }
 
@@ -89,15 +88,11 @@ export async function pushPending(ignorarBackoff = false): Promise<number> {
 					ok: boolean; 
 					id: string | null; 
 					tipo?: "pernocta" | "ubicacion" | "nota" | "evento" | "insight";
-					notionStatus?: string;
 				};
 
 				const serverId = body.id;
 				const inferredTipo = body.tipo || captura.tipo;
-				const newMetadata = {
-					...captura.metadata,
-					notionStatus: body.notionStatus || "not_configured"
-				};
+				const newMetadata = captura.metadata; // Preserve existing capture metadata unchanged.
 
 				if (serverId && serverId !== captura.id) {
 					await db.transaction("rw", db.capturas, async () => {

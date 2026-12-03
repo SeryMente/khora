@@ -27,14 +27,14 @@ async function register(redirect: string) {
   return registerClient(request);
 }
 
-test("DCR registers and validates a Notion public client", async () => {
-  const redirect = "https://app.notion.com/workflows/mcp/oauth/callback";
-  const response = await register(redirect);
-  assert.equal(response.status, 201);
-  const body = await response.json();
-  assert.ok(body.client_id.startsWith("khora-dcr."));
-  assert.equal(validateDynamicClient(body.client_id, process.env.MCP_JWT_SECRET!, redirect), true);
-  assert.equal(validateDynamicClient(body.client_id, process.env.MCP_JWT_SECRET!, "https://evil.example/callback"), false);
+test("DCR rejects retired provider clients, including previously signed IDs", async () => {
+  for (const redirect of ["https://app.notion.com/workflows/mcp/oauth/callback", "https://www.notion.so/callback"]) {
+    assert.equal(isAllowedDynamicRedirect(redirect), false);
+    assert.equal((await register(redirect)).status, 400);
+    const historicalClient = createDynamicClientId({ redirect_uris: [redirect], token_endpoint_auth_method: "none" }, process.env.MCP_JWT_SECRET!);
+    assert.equal(validateDynamicClient(historicalClient, process.env.MCP_JWT_SECRET!, redirect), false);
+    assert.equal(validateDynamicClient(historicalClient, process.env.MCP_JWT_SECRET!), false);
+  }
 });
 
 test("DCR accepts a native IPv4 loopback callback and signs its exact URI", async () => {
@@ -66,7 +66,7 @@ test("DCR rejects non-loopback, aliases, privileged ports and altered callback p
 });
 
 test("DCR rejects client metadata tampering", async () => {
-  const redirect = "https://app.notion.com/callback";
+  const redirect = "http://127.0.0.1:49152/oauth/callback";
   const clientId = createDynamicClientId({
     redirect_uris: [redirect],
     token_endpoint_auth_method: "none",
