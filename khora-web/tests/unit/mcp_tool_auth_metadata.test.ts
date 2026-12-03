@@ -105,3 +105,15 @@ test("Jules scopes flow through OAuth metadata, consent, token exchange, manual 
   assert.match(route, /const julesTool = \(/);
   assert.doesNotMatch(route, /gatedTool\("jules_/);
 });
+
+test("local recovery inventory and synchronization require explicit browser consent and preserve originals",()=>{
+  const page=fs.readFileSync(path.join(root,"app/sistema/mcp/page.tsx"),"utf8");
+  assert.ok(page.includes("onClick={cargarInventarioLocal}"));
+  assert.ok(page.includes("onClick={()=>sincronizarSeleccionLocal(item)}"));
+  assert.ok(page.includes("Consultar únicamente el inventario"));
+  assert.ok(page.includes("Sincronizar únicamente esta selección"));
+  assert.match(page,/owner!==localOwner/);
+  assert.match(page,/receipt.sha256!==expected/);
+  assert.ok(!page.includes("await confirmarAudioLocal(") && !page.includes("await cerrarSnapshotLocal("));
+  assert.match(page,/No se enviará texto ni audio/);
+});
