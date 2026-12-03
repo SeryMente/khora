@@ -32,7 +32,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeMcpTool, type McpToolName } from "@/lib/server/mcp-tool-contract";
+import { describeMcpTool, DICTADO_MCP_TOOLS, type McpToolName } from "@/lib/server/mcp-tool-contract";
 import { normativeReceiptSchema } from "@/lib/server/normative-receipt-schema";
 import {
   toolKhoraResumen,
@@ -304,6 +304,7 @@ async function handleMcpRequest(req: NextRequest) {
     inputSchema: z.ZodRawShape,
     handler: (args: any) => Promise<any>,
   ) => {
+    if (dictadoOnly && !DICTADO_MCP_TOOLS.includes(name)) return;
     toolsList.push(describeMcpTool(name, description, inputSchema, dictadoOnly ? [DICTADO_MANUAL_SCOPE] : undefined));
     return mcpServer.tool(name, description, inputSchema, async (args: any) => {
       const denied = requireScope(dictadoOnly ? DICTADO_MANUAL_SCOPE : requiredScope);
@@ -503,8 +504,14 @@ async function handleMcpRequest(req: NextRequest) {
     {
       limite: z.number().int().min(1).max(100).optional(),
       cursor: z.string().max(2048).optional(),
+      ...(dictadoOnly ? {
+        modalidad: z.enum(["dictado","cronica","dialogo","desconocida"]).optional(),
+        estado: z.string().trim().min(1).max(80).optional(),
+        desde: z.string().datetime({offset:true}).optional(),
+        hasta: z.string().datetime({offset:true}).optional(),
+      } : {}),
     },
-    async (args: any) => toolKhoraCustodiaCatalogo(actor, args),
+    async (args: any) => toolKhoraCustodiaCatalogo(actor, args, undefined, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_archivos", "custodia:metadata:read",
     "Inventario paginado del archivo de Custodia del propietario. Devuelve metadatos, estado, folio, hashes y datos de audio sin transcripción ni URLs de almacenamiento.",
@@ -529,7 +536,7 @@ async function handleMcpRequest(req: NextRequest) {
       session_id: z.string().trim().min(1).max(200),
       revision_id: z.string().uuid().optional(),
     },
-    async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args),
+    async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args, undefined, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_leer_archivo", "custodia:content:read",
     "Lee la transcripción archivada del propietario por folio o UUID, con posibilidad de seleccionar una versión histórica.",
@@ -540,10 +547,11 @@ async function handleMcpRequest(req: NextRequest) {
     async (args: any) => toolKhoraLeerVolcado(actor, args, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_leer_audio", "custodia:content:read",
-    "Lee bytes reales del audio original, MP3 o master WAV derivado de Diálogo por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
+    dictadoOnly ? "Lee original por parte/fuente, MP3 o master WAV derivado de Diálogo, por bloques con SHA de continuación." : "Lee bytes reales del audio original o MP3 por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
     {
       id: z.string().trim().min(1).max(200),
-      formato: z.enum(["original", "mp3", "master_wav"]).optional(),
+      formato: (dictadoOnly ? z.enum(["original", "mp3", "master_wav"]) : z.enum(["original", "mp3"])).optional(),
+      ...(dictadoOnly ? { fuente: z.enum(["microphone","chrome_tab"]).optional() } : {}),
       parte: z.number().int().positive().optional(),
       offset_bytes: z.number().int().nonnegative().optional(),
       limite_bytes: z.number().int().min(1).max(262144).optional(),

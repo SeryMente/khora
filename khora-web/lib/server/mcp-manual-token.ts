@@ -68,7 +68,7 @@ export async function createManualMcpToken(params: {
   if (dictadoOnly && scopes.length !== 1) throw new Error("MANUAL_TOKEN_SCOPE_INVALID");
   // The restricted manual profile is deliberately short-lived. Existing grants retain their legacy durations.
   const expiresInDays = dictadoOnly
-    ? (params.expiresInDays === undefined || params.expiresInDays === null || params.expiresInDays === "" || Number(params.expiresInDays) === 1
+    ? (params.expiresInDays === undefined || params.expiresInDays === null || params.expiresInDays === "" || (params.expiresInDays === 1 || params.expiresInDays === "1")
       ? 1 : (() => { throw new Error("MANUAL_TOKEN_EXPIRY_INVALID"); })())
     : normalizeExpiryDays(params.expiresInDays);
   const config = getMcpConfig();
