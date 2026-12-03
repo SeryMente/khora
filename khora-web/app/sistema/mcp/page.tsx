@@ -2,6 +2,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { recuperarLocal } from "@/lib/client/custodia-local";
+import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { Check, Clock3, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 
 interface RevocationInfo {
@@ -20,8 +22,12 @@ interface ManualToken {
   ultimo_uso_en: string | null;
 }
 
+interface LocalCapture {
+  sessionId: string; revisionId: string | null; at: number | null;
+  mode: string; localParts: number; declaredParts: number;
+}
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
-const SUPPORTED_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
+const SUPPORTED_SCOPES = ["dictado:read", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
 const DEFAULT_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"] as const;
 
 function formatDate(value: string | null) {
@@ -39,6 +45,108 @@ export default function PaginaMcpRevocacion() {
   const [mensaje, setMensaje] = useState("");
   const [procesando, setProcesando] = useState(false);
   const [copiado, setCopiado] = useState("");
+  const [localOwner,setLocalOwner] = useState("");
+  const [localRows,setLocalRows] = useState<LocalCapture[]>([]);
+  const [localPage,setLocalPage] = useState(0);
+  const [localStatus,setLocalStatus] = useState("");
+  const [localBusy,setLocalBusy] = useState(false);
+
+  async function authenticatedOwner():Promise<string>{
+    const response=await fetch("/api/dictado/checkpoint?bootstrap=1",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+    const body=await response.json();
+    if(!response.ok||typeof body.owner!=="string"||!body.owner)throw new Error("owner_unavailable");
+    return body.owner;
+  }
+  async function sha256(value: ArrayBuffer):Promise<string>{
+    const digest=await crypto.subtle.digest("SHA-256",value);
+    return [...new Uint8Array(digest)].map(b=>b.toString(16).padStart(2,"0")).join("");
+  }
+  // Deliberately not invoked on mount. Decrypted records never leave this browser during inventory.
+  async function cargarInventarioLocal(){
+    if(!confirm("Consultar únicamente el inventario de capturas cifradas de este navegador. No se enviará texto ni audio."))return;
+    setLocalBusy(true);setLocalStatus("");setLocalRows([]);setLocalOwner("");
+    try {
+      const owner=await authenticatedOwner();
+      const local=await recuperarLocal(owner);
+      const rows=new Map<string,LocalCapture>();
+      for(const snap of local.snapshots){
+        const limit=snap.corteAudio?.hastaParte??Number.POSITIVE_INFINITY;
+        const count=local.audios.filter(p=>p.sessionId===snap.sessionId&&p.part<=limit).length;
+        rows.set(snap.sessionId+":"+snap.revisionId,{sessionId:snap.sessionId,revisionId:snap.revisionId,
+          at:snap.clientAt,mode:snap.fuenteEntrada==="dialogo"?"dialogo":snap.mode??"desconocida",
+          localParts:count,declaredParts:snap.audioPartes.length});
+      }
+      const withSnapshot=new Set(local.snapshots.map(s=>s.sessionId));
+      for(const sessionId of new Set(local.audios.map(p=>p.sessionId))){
+        if(!withSnapshot.has(sessionId))rows.set(sessionId+":audio",{sessionId,revisionId:null,at:null,
+          mode:"solo audio",localParts:local.audios.filter(p=>p.sessionId===sessionId).length,declaredParts:0});
+      }
+      setLocalOwner(owner);setLocalRows([...rows.values()].sort((a,b)=>(b.at??0)-(a.at??0)));setLocalPage(0);
+      setLocalStatus("Inventario local leído. No acredita presencia remota, permisos físicos ni captura activa.");
+    } catch {setLocalStatus("Inventario no disponible. No se ha descartado contenido.");}
+    finally{setLocalBusy(false)}
+  }
+  async function sincronizarSeleccionLocal(item:LocalCapture){
+    if(!confirm("Sincronizar únicamente esta selección con Custodia, sin restaurar ni archivar. Se conservan las copias locales."))return;
+    setLocalBusy(true);setLocalStatus("");
+    try{
+      const owner=await authenticatedOwner();
+      if(owner!==localOwner)throw new Error("owner_changed");
+      const local=await recuperarLocal(owner);
+      const snap=item.revisionId?local.snapshots.find(x=>x.sessionId===item.sessionId&&x.revisionId===item.revisionId):null;
+      if(item.revisionId&&!snap)throw new Error("local_revision_changed");
+      const response=await fetch("/api/dictado/checkpoint?sessionId="+encodeURIComponent(item.sessionId),{cache:"no-store",signal:AbortSignal.timeout(15000)});
+      const data=await response.json();
+      if(!response.ok||data.owner!==owner||data.sealed)throw new Error("remote_conflict");
+      const remote=new Map<number,any>((Array.isArray(data.recovery?.audioPartes)?data.recovery.audioPartes:[])
+        .filter((p:any)=>Number.isSafeInteger(p.parte)&&p.parte>0).map((p:any)=>[p.parte,p]));
+      const selected=new Set<number>();
+      for(const part of snap?.audioPartes??[]){
+        const n=Number((part as any)?.parte);
+        if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_manifest");
+        if(n<=(snap?.corteAudio?.hastaParte??Number.POSITIVE_INFINITY))selected.add(n);
+      }
+      const pending=local.audios.filter(p=>p.sessionId===item.sessionId&&p.part<=(snap?.corteAudio?.hastaParte??Number.POSITIVE_INFINITY))
+        .sort((a,b)=>a.part-b.part);
+      if(!snap&&!pending.length)throw new Error("local_parts_changed");
+      for(const p of pending){
+        const bytes=await p.blob.arrayBuffer();let digest:string;
+        try{digest=await sha256(bytes)}finally{new Uint8Array(bytes).fill(0)}
+        const existing=remote.get(p.part);
+        if(existing){
+          if(existing.verificado!==true||Number(existing.bytes)!==p.blob.size||String(existing.sha256).toLowerCase()!==digest)throw new Error("part_conflict");
+        }else{
+          const u=p.meta?.upload??{};
+          const confirmed=await subirAudioCustodiado(item.sessionId,p.part,p.blob,{fuenteAudio:u.fuenteAudio,startMs:u.startMs,endMs:u.endMs,duracionMs:u.duracionMs});
+          if(confirmed.parte!==p.part||confirmed.sha256.toLowerCase()!==digest||confirmed.bytes!==p.blob.size)throw new Error("part_not_verified");
+          remote.set(p.part,confirmed);
+        }
+        selected.add(p.part);
+        // No confirmarAudioLocal / cerrarSnapshotLocal: explicit synchronization preserves the local originals.
+      }
+      if(snap){
+        const audioPartes=[...selected].sort((a,b)=>a-b).map(n=>{
+          const p=remote.get(n);
+          if(!p||p.verificado!==true||!/^[a-f0-9]{64}$/i.test(String(p.sha256)))throw new Error("part_not_verified");
+          const original=(snap.audioPartes as any[]).find(x=>Number(x?.parte)===n);
+          if(original?.sha256&&String(original.sha256).toLowerCase()!==String(p.sha256).toLowerCase())throw new Error("part_conflict");
+          return p;
+        });
+        const revision={...snap,audioPartes};
+        const combined=snap.texto+(snap.parcial?"\n\n"+snap.parcial:"");
+        const encoded=new TextEncoder().encode(combined);
+        let expected:string;
+        try{expected=await sha256(encoded.buffer)}finally{encoded.fill(0)}
+        const saved=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify(revision),signal:AbortSignal.timeout(15000)});
+        const receipt=await saved.json();
+        if(!saved.ok||receipt.sessionId!==item.sessionId||receipt.revisionId!==snap.revisionId||receipt.sha256!==expected)throw new Error("checkpoint_not_verified");
+      }
+      setLocalStatus("Selección sincronizada con confirmaciones de Custodia. Copias locales preservadas; verifica por MCP la sesión y revisión.");
+    }catch{
+      setLocalStatus("Sincronización no confirmada completamente. Puede haber partes ya confirmadas; no se han borrado originales. Reconsulta antes de reintentar.");
+    }finally{setLocalBusy(false)}
+  }
 
   async function cargarInfo() {
     setCargando(true);
@@ -67,9 +175,16 @@ export default function PaginaMcpRevocacion() {
   }, []);
 
   function toggleScope(scope: string) {
-    setSelectedScopes((current) =>
-      current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope],
-    );
+    if (scope === "dictado:read") {
+      setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
+      setExpiresInDays(1);
+      setLabel("Dictado MCP");
+      return;
+    }
+    if (selectedScopes.includes("dictado:read")) setExpiresInDays(30);
+    setSelectedScopes((current) => current.includes(scope)
+      ? current.filter(item => item !== scope)
+      : [...current.filter(item => item !== "dictado:read"), scope]);
   }
 
   async function copiar(text: string, tipo: string) {
@@ -97,7 +212,7 @@ export default function PaginaMcpRevocacion() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scopes: selectedScopes,
-          expires_in_days: expiresInDays,
+          expires_in_days: selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays),
           etiqueta: label,
         }),
       });
@@ -243,19 +358,20 @@ export default function PaginaMcpRevocacion() {
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             />
             <select
-              value={expiresInDays}
+              value={selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays)}
               onChange={(event) => setExpiresInDays(Number(event.target.value))}
               className="p-3 text-sm border bg-transparent"
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             >
-              <option value={30}>30 días</option>
-              <option value={90}>90 días</option>
-              <option value={365}>365 días</option>
+              {selectedScopes.includes("dictado:read")
+                ? <option value={1}>24 horas — solo Dictado</option>
+                : <><option value={30}>30 días</option><option value={90}>90 días</option><option value={365}>365 días</option></>}
             </select>
           </div>
 
           <div className="space-y-2">
             <span className="text-xs uppercase opacity-60">Scopes del token</span>
+            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
             <div className="grid gap-2 sm:grid-cols-3">
               {SUPPORTED_SCOPES.map((scope) => (
                 <label
@@ -331,6 +447,31 @@ export default function PaginaMcpRevocacion() {
           )}
         </section>
 
+        <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
+          <h2 className="text-sm font-bold uppercase tracking-wider">Dictado · Recuperación local</h2>
+          <p className="text-xs opacity-70">El MCP remoto no puede abrir IndexedDB. Consulta el inventario de este navegador bajo consentimiento. La sincronización es una acción independiente del usuario autenticado, por el contrato de Custodia; el token Dictado sigue siendo solo lectura.</p>
+          <button type="button" onClick={cargarInventarioLocal} disabled={localBusy||cargando} className="p-3 border text-xs font-bold uppercase">
+            {localBusy?"Procesando…":"Consultar inventario local"}
+          </button>
+          {localStatus&&<p role="status" className="text-xs">{localStatus}</p>}
+          {localRows.length>0&&<>
+            <p className="text-xs opacity-70">{localRows.length} revisiones o sesiones con audio local. No se muestran textos ni claves.</p>
+            <div className="space-y-2">
+              {localRows.slice(localPage*20,localPage*20+20).map(item=><div key={item.sessionId+":"+item.revisionId} className="border p-3 space-y-1 text-xs">
+                <div>{item.mode} · {item.at===null?"Fecha local no registrada":formatDate(new Date(item.at).toISOString())} · {item.localParts} partes locales</div>
+                <code className="block break-all">Sesión: {item.sessionId}</code>
+                <code className="block break-all">Revisión: {item.revisionId??"Sin checkpoint textual"}</code>
+                <button type="button" className="border p-2" disabled={localBusy} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>
+              </div>)}
+            </div>
+            <div className="flex gap-2 items-center">
+              <button type="button" className="border p-2 text-xs" disabled={localBusy||localPage===0} onClick={()=>setLocalPage(n=>n-1)}>Anterior</button>
+              <span className="text-xs">{localPage+1} / {Math.ceil(localRows.length/20)}</span>
+              <button type="button" className="border p-2 text-xs" disabled={localBusy||(localPage+1)*20>=localRows.length} onClick={()=>setLocalPage(n=>n+1)}>Siguiente</button>
+              <button type="button" className="border p-2 text-xs" disabled={localBusy} onClick={()=>{setLocalRows([]);setLocalOwner("");setLocalStatus("");}}>Cerrar inventario</button>
+            </div>
+          </>}
+        </section>
         <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider">Tokens manuales activos</h2>

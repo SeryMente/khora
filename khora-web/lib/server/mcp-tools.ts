@@ -2,7 +2,7 @@ import { McpDiagnosticError, diagnose, type McpDiagnostic } from "./mcp-diagnost
 // @l0 L0-002 §4 · @req MCP-TOOL-01/REQ-1
 import { getMcpReadOnlyDb } from "./mcp-db";
 import { descifrarTexto } from "./cripto";
-import { assertCustodiaReadOnlyRole } from "./mcp-custodia";
+import { assertCustodiaReadOnlyRole, dictadoArchivePredicate, verifyMcpArchiveText } from "./mcp-custodia";
 
 /**
  * Mapeo 1:1 para plegar acentos preservando exactamente las posiciones de los índices
@@ -50,11 +50,11 @@ async function obtenerColumnasTabla(tabla: string): Promise<string[]> {
 /**
  * Resuelve folio o UUID a UUID de volcado
  */
-async function resolverVolcadoId(actor: string, idOFolio: string): Promise<string | null> {
+async function resolverVolcadoId(actor: string, idOFolio: string, dictadoOnly = false): Promise<string | null> {
   const db = getMcpReadOnlyDb();
   const value = idOFolio.trim();
   const res = await db.query<{ id: string }>(
-    "SELECT id::text AS id FROM volcado WHERE usuario=$1 AND (id::text=$2 OR folio::text=$2) LIMIT 1",
+    "SELECT id::text AS id FROM volcado WHERE usuario=$1 AND (id::text=$2 OR folio::text=$2)" + (dictadoOnly ? dictadoArchivePredicate("volcado", "$1") : "") + " LIMIT 1",
     [actor, value],
   );
   return res.rowCount && res.rows[0] ? res.rows[0].id : null;
@@ -210,10 +210,11 @@ export async function toolKhoraListarVolcados(actor: string, args: {
 export async function toolKhoraLeerVolcado(actor: string, args: {
   id: string;
   version?: number;
-}) {
+}, dictadoOnly = false) {
   const db = getMcpReadOnlyDb();
   await assertCustodiaReadOnlyRole(db);
-  const volcadoId = await resolverVolcadoId(actor, args.id);
+  const volcadoId = await resolverVolcadoId(actor, args.id, dictadoOnly);
+  const verifyText = verifyMcpArchiveText;
 
   if (!volcadoId) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
@@ -222,7 +223,7 @@ export async function toolKhoraLeerVolcado(actor: string, args: {
   // Selección explícita y filtro obligatorio del propietario.
   const columnas = await columnasVolcadoLectura();
   const selectCols = columnas.map((c) => `"${c}"`).join(", ");
-  const res = await db.query(`SELECT ${selectCols} FROM volcado WHERE id = $1 AND usuario=$2`, [volcadoId, actor]);
+  const res = await db.query(`SELECT ${selectCols} FROM volcado WHERE id = $1 AND usuario=$2` + (dictadoOnly ? dictadoArchivePredicate("volcado", "$2") : ""), [volcadoId, actor]);
   if (res.rowCount === 0) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
   }
@@ -235,7 +236,7 @@ export async function toolKhoraLeerVolcado(actor: string, args: {
       `SELECT version, texto, sha256, motivo, creado_en
        FROM volcado_version
        WHERE volcado_id = $1 AND version = $2
-          AND EXISTS (SELECT 1 FROM volcado owner_row WHERE owner_row.id=volcado_version.volcado_id AND owner_row.usuario=$3)`,
+          AND EXISTS (SELECT 1 FROM volcado owner_row WHERE owner_row.id=volcado_version.volcado_id AND owner_row.usuario=$3${dictadoOnly ? dictadoArchivePredicate("owner_row", "$3") : ""})`,
       [volcadoId, args.version, actor]
     );
 
@@ -258,7 +259,8 @@ export async function toolKhoraLeerVolcado(actor: string, args: {
       folio: volcado.folio,
       titulo: volcado.titulo,
       version: vRow.version,
-      texto: textoVersion, // Servido Verbatim
+      texto: dictadoOnly && verifyText(textoVersion, vRow.sha256, errorDescifrado) !== "VERIFIED" ? null : textoVersion, // Servido Verbatim
+      ...(dictadoOnly ? { integrity: verifyText(textoVersion, vRow.sha256, errorDescifrado) } : {}),
       sha256: vRow.sha256,
       motivo: vRow.motivo,
       creado_en: vRow.creado_en,
@@ -280,10 +282,14 @@ export async function toolKhoraLeerVolcado(actor: string, args: {
   }
 
   const { texto, ...metadata } = volcado;
+  // A restricted token must not return storage URLs or unverified archive text.
+  if (dictadoOnly) delete metadata.audio_url;
+  const integrity = dictadoOnly ? verifyText(textoPlano, volcado.sha256, errorDescifrado) : undefined;
 
   return {
     ...metadata,
-    texto: textoPlano, // Servido Verbatim
+    texto: dictadoOnly && integrity !== "VERIFIED" ? null : textoPlano, // Servido Verbatim
+    ...(dictadoOnly ? { integrity } : {}),
     error_descifrado: errorDescifrado,
     ...(errorDescifrado ? { diagnosticos: [diagnose(new McpDiagnosticError("MCP_DECRYPTION_FAILED"), { operation: "khora_leer_volcado" })] } : {}),
   };

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   CUSTODIA_BLOB_READ_BUDGET,
+  verifyMcpArchiveText,
   toolKhoraCustodiaCatalogo,
   toolKhoraCustodiaArchivos,
   toolKhoraCustodiaLeerRecuperacion,
@@ -11,6 +12,8 @@ import {
 } from "../../lib/server/mcp-custodia";
 import { cifrarBytes, cifrarTexto } from "../../lib/server/cripto";
 import { leerBlobVerificado } from "../../lib/server/audio-mp3";
+import { toolKhoraLeerAudio } from "../../lib/server/mcp-audios";
+import { encodeStereoMasterWav } from "../../lib/dialogo/audio";
 import { setLegacyBlobReaderForTesting } from "../../lib/server/object-storage";
 
 process.env.X_KHORA_KEY = "synthetic-custodia-test-key-never-for-production";
@@ -565,4 +568,127 @@ test("remote recovery text is owner-bound, SHA-verified and excludes local Index
   assert.equal("snapshot" in result, false);
   const readQuery = db.calls.find(call => call.sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"));
   assert.deepEqual(readQuery?.params, [SESSION, ACTOR]);
+});
+
+test("Dictado archive enumeration constrains both count and page by owned linked dictado_session", async () => {
+  const db=mockDb(sql=>sql.includes("COUNT")||sql.includes("count(")?{rows:[{total:0}]}:{rows:[]});
+  const result=await toolKhoraCustodiaArchivos(ACTOR,{limite:1},db as any,true);
+  const queries=db.calls.filter(c=>c.sql.includes("FROM volcado WHERE usuario=$1"));
+  assert.equal(queries.length,2);
+  assert.ok(queries.every(c=>c.sql.includes("EXISTS")&&c.sql.includes("dictado_session")&&c.params?.[0]===ACTOR));
+  assert.equal(result.items.length,0);
+});
+
+test("archive integrity verifies real SHA-256 and rejects unrecorded, wrong and unreadable text",()=>{
+  const text="synthetic archived text",sha=createHash("sha256").update(text).digest("hex");
+  assert.equal(verifyMcpArchiveText(text,sha),"VERIFIED");
+  assert.equal(verifyMcpArchiveText(text+"!",sha),"MISMATCH");
+  assert.equal(verifyMcpArchiveText(text,null),"NOT_RECORDED");
+  assert.equal(verifyMcpArchiveText(text,sha,true),"UNREADABLE");
+});
+test("Dictado catalog filters signed source pages, preserves unknown modality and rejects filter drift",async()=>{
+  const a={total:2,fingerprint:FP_A,...catalogRow("session-a","2026-10-30T12:00:00.000Z"),revision_id:REVISION_1};
+  const b={total:2,fingerprint:FP_A,...catalogRow("session-b","2026-10-30T11:00:00.000Z"),revision_id:REVISION_2};
+  const db=mockDb((sql,params)=>{
+    if(sql.includes("WITH owned AS"))return {rows:params?.[1]?[b]:[a,b]};
+    if(sql.includes("revision_id::text=ANY"))return {rows:(params?.[1] as string[]).includes(REVISION_1)?
+      [{session_id:"session-a",revision_id:REVISION_1,snapshot:cifrarTexto(JSON.stringify({sessionId:"session-a",revisionId:REVISION_1,mode:"cronica",texto:"not returned"}))}]:[]};
+    return {rows:[]};
+  });
+  const first=await toolKhoraCustodiaCatalogo(ACTOR,{limite:1,modalidad:"cronica",estado:"uploading",desde:"2026-10-30T00:00:00Z"},db,true);
+  assert.equal(first.items[0].modality,"cronica");
+  assert.equal(first.page.scannedItems,1);assert.equal(first.page.totalItems,2);
+  assert.equal(first.page.hasMore,true);
+  assert.ok(!JSON.stringify(first).includes("not returned"));
+  const args={limite:1,modalidad:"cronica" as const,estado:"uploading",desde:"2026-10-30T00:00:00Z",cursor:first.page.nextCursor!};
+  const second=await toolKhoraCustodiaCatalogo(ACTOR,args,db,true);
+  assert.equal(second.items.length,0);assert.equal(second.page.unknownModalities,1);
+  assert.equal(second.page.scannedItems,1);assert.equal(second.page.hasMore,false);
+  await assert.rejects(toolKhoraCustodiaCatalogo(ACTOR,{...args,modalidad:"dictado"},db,true),/cursor_invalido/);
+  await assert.rejects(toolKhoraCustodiaCatalogo(ACTOR,{cursor:args.cursor},db),/cursor_invalido/);
+});
+function remoteRecoveryFixture(snapshot:any,text:string) {
+  const sha=createHash("sha256").update(text).digest("hex");
+  return {session_id:snapshot.sessionId,estado:"checkpoint",checkpoint_text:cifrarTexto(text),checkpoint_sha256:sha,
+    checkpoint_en:"2026-11-30T10:00:00Z",revision_id:snapshot.revisionId,creado_en:"2026-11-30T10:00:00Z",
+    client_at:1796032800000,texto:cifrarTexto(text),sha256:sha,snapshot:cifrarTexto(JSON.stringify(snapshot))};
+}
+test("Dictado Crónica distinguishes event/capture/save times, intent, real handoff, and filtered remote telemetry",async()=>{
+  const text="Hoy por la mañana en casa sentí tranquilidad.";
+  const snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:text,parcial:"",audioPartes:[],mode:"cronica",
+    eventTime:"Hoy por la mañana",capturedAt:"2026-11-30T09:00:00Z",autoPublish:true,publicationIntentId:REVISION_2};
+  let denied=false,disabled=false;
+  const db=mockDb((sql,params)=>{
+    if(sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"))return {rows:[remoteRecoveryFixture(snapshot,text)]};
+    if(sql.includes("FROM integration_handoff")){
+      assert.deepEqual(params,[ACTOR,SESSION,REVISION_2]);
+      if(denied)throw {code:"42501"};
+      return {rows:[{state:disabled?"disabled":"queued",auto_publish:!disabled,publication_authorized:!disabled,
+        version:1,source_sha256:createHash("sha256").update(text).digest("hex"),event_time:snapshot.eventTime,
+        captured_at:snapshot.capturedAt,created_at:"2026-11-30T10:01:00Z",representations:{secret:"not returned"}}]};
+    }
+    if(sql.includes("FROM eventos_sistema e")){
+      assert.deepEqual(params,[ACTOR,SESSION]);assert.match(sql,/e.fase='dictado'/);
+      return {rows:[{id:"1",event_id:"DICTADO_DETENIDO",fase:"dictado",outcome:"SUCCESS",detalle:"never returned",metrics:{private:"never returned"}}]};
+    }
+    return {rows:[]};
+  });
+  let r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal(r.capture?.eventTime,snapshot.eventTime);assert.equal(r.capture?.capturedAt,snapshot.capturedAt);
+  assert.equal(r.capture?.cronicaContext?.tracks.find(t=>t.id==="lugar")?.resolved,true);
+  assert.equal(r.capture?.publicationIntent?.handoff?.status,"RECORDED");
+  assert.equal((r.capture?.publicationIntent?.handoff as any)?.state,"queued");
+  assert.equal(r.observability?.status,"READ");assert.equal(r.observability?.items[0].eventId,"DICTADO_DETENIDO");
+  assert.ok(!JSON.stringify(r).includes("never returned"));assert.ok(!JSON.stringify(r).includes("not returned"));
+  disabled=true;r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal((r.capture?.publicationIntent?.handoff as any)?.state,"disabled");
+  denied=true;r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal(r.capture?.publicationIntent?.handoff?.status,"UNAVAILABLE_READ_GRANT");
+});
+test("restricted recovery refuses unrecorded text and metadata while legacy remains compatible",async()=>{
+  const text="synthetic",snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:text,parcial:"",audioPartes:[],mode:"dictado"};
+  const db=mockDb(sql=>sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text")?
+    {rows:[{...remoteRecoveryFixture(snapshot,text),sha256:null,checkpoint_sha256:null}]}:{rows:[]});
+  const r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal(r.text,null);assert.equal(r.capture,null);assert.equal(r.integrity.textSha256,"NOT_RECORDED");
+  const legacy=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db);
+  assert.equal(legacy.text,text);
+});
+test("Dictado audio source, master WAV, continuation and original bytes are verified end to end using synthetic objects",async()=>{
+  const restore=enableLegacyBlobReadsForTest();
+  const left=Buffer.alloc(320);for(let i=0;i<left.length;i+=2)left.writeInt16LE(1000,i);
+  const right=Buffer.alloc(320);for(let i=0;i<right.length;i+=2)right.writeInt16LE(-1000,i);
+  const originals=[encodeStereoMasterWav(left,left),encodeStereoMasterWav(right,right)];
+  const sha=originals.map(b=>createHash("sha256").update(b).digest("hex"));
+  const manifest=originals.map((b,i)=>({part_index:i+1,bytes:b.length,sha256:sha[i],estado_verificacion:"verificado",
+    mime_type:"audio/wav",original_name:"synthetic.wav",blob_url:"https://0123456789abcdef.public.blob.vercel-storage.com/audio"+(i+1)}));
+  const snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:"synthetic dialogue",parcial:"",fuenteEntrada:"dialogo",
+    audioPartes:manifest.map((p,i)=>({parte:p.part_index,bytes:p.bytes,sha256:p.sha256,fuenteAudio:i===0?"microphone":"chrome_tab",start_ms:0,end_ms:10,url:p.blob_url})),
+    dialogo:{version:1,estado:"detenido",organizarComoDialogo:true,etiquetas:{microphone:"User",chrome_tab:"Chrome"},partesEsperadas:2,
+      turnos:[{fuente:"microphone",start_ms:0,end_ms:10,texto:"synthetic dialogue"}],segmentosRaw:[]}};
+  const db=mockDb((sql,params)=>{
+    if(sql.includes("SELECT s.session_id,s.estado,s.total_partes,v.id AS"))return params?.[1]===ACTOR?{rows:[{session_id:SESSION,estado:"complete",total_partes:2}]}:{rows:[]};
+    if(sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"))return {rows:[remoteRecoveryFixture(snapshot,snapshot.texto)]};
+    if(sql.includes("SELECT part_index,bytes,sha256,mime_type"))return {rows:manifest.map(({blob_url,...p})=>p)};
+    if(sql.includes("SELECT blob_url,bytes,sha256"))return {rows:[manifest[Number(params?.[1])-1]]};
+    return {rows:[]};
+  });
+  setLegacyBlobReaderForTesting(async pathname=>new Response(Buffer.from(cifrarBytes(originals[Number(pathname.slice(-1))-1])),{status:200}));
+  try{
+    const orig=await toolKhoraLeerAudio(ACTOR,{id:SESSION,parte:1,fuente:"microphone",limite_bytes:262144},true,db as any);
+    assert.ok(orig.audio_base64);assert.deepEqual(Buffer.from(orig.audio_base64,"base64"),originals[0]);
+    assert.equal((orig as any).sourceEvidence.source,"microphone");
+    await assert.rejects(toolKhoraLeerAudio(ACTOR,{id:SESSION,parte:1,fuente:"chrome_tab"},true,db as any),/fuente_no_verificable/);
+    await assert.rejects(toolKhoraLeerAudio(ACTOR,{id:SESSION,parte:1,offset_bytes:1},true,db as any),/huella_requerida/);
+    await assert.rejects(toolKhoraLeerAudio("other@example.test",{id:SESSION},true,db as any),/audio_no_encontrado/);
+    const master=await toolKhoraLeerAudio(ACTOR,{id:SESSION,formato:"master_wav",limite_bytes:262144},true,db as any);
+    assert.ok(master.audio_base64);const wav=Buffer.from(master.audio_base64,"base64");
+    assert.equal(wav.toString("ascii",0,4),"RIFF");assert.equal(wav.readUInt16LE(22),2);
+    assert.equal(createHash("sha256").update(wav).digest("hex"),(master as any).sha256);
+    const tail=await toolKhoraLeerAudio(ACTOR,{id:SESSION,formato:"master_wav",offset_bytes:44,sha256_esperado:(master as any).sha256},true,db as any);
+    assert.deepEqual(Buffer.from(tail.audio_base64!,"base64"),wav.subarray(44));
+    await assert.rejects(toolKhoraLeerAudio(ACTOR,{id:SESSION,formato:"master_wav",offset_bytes:44,sha256_esperado:"0".repeat(64)},true,db as any),/revision_audio_no_disponible/);
+    assert.equal(createHash("sha256").update(originals[0]).digest("hex"),sha[0]);
+    assert.equal(createHash("sha256").update(originals[1]).digest("hex"),sha[1]);
+  }finally{setLegacyBlobReaderForTesting(null);restore()}
 });
