@@ -535,6 +535,13 @@ async function handleMcpRequest(req: NextRequest) {
     {
       session_id: z.string().trim().min(1).max(200),
       revision_id: z.string().uuid().optional(),
+      ...(dictadoOnly?{
+        parte_offset:z.number().int().min(0).max(10000).optional(),
+        turno_offset:z.number().int().min(0).max(10000).optional(),
+        segmento_offset:z.number().int().min(0).max(10000).optional(),
+        observacion_antes_de:z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
+        observacion_limite:z.number().int().min(1).max(100).optional(),
+      }:{}),
     },
     async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args, undefined, dictadoOnly),
   );
