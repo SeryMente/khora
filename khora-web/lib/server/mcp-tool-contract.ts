@@ -42,6 +42,7 @@ export function describeMcpTool(
   name: McpToolName,
   description: string,
   shape: z.ZodRawShape,
+  scopeOverride?: readonly string[],
 ) {
   const schema = z.toJSONSchema(z.object(shape), { target: "draft-7", io: "input" });
   // Keep the historical published top-level unknown-key policy. SDK input
@@ -51,6 +52,6 @@ export function describeMcpTool(
     name,
     description,
     inputSchema: { ...inputSchema, type: "object" as const, additionalProperties: false },
-    securitySchemes: [{ type: "oauth2" as const, scopes: [...MCP_TOOL_SCOPES[name]] }],
+    securitySchemes: [{ type: "oauth2" as const, scopes: [...(scopeOverride ?? MCP_TOOL_SCOPES[name])] }],
   };
 }

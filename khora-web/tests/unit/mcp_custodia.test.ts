@@ -566,3 +566,12 @@ test("remote recovery text is owner-bound, SHA-verified and excludes local Index
   const readQuery = db.calls.find(call => call.sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"));
   assert.deepEqual(readQuery?.params, [SESSION, ACTOR]);
 });
+
+test("Dictado archive enumeration constrains both count and page by owned linked dictado_session", async () => {
+  const db=mockDb(sql=>sql.includes("COUNT")||sql.includes("count(")?{rows:[{total:0}]}:{rows:[]});
+  const result=await toolKhoraCustodiaArchivos(ACTOR,{limite:1},db as any,true);
+  const queries=db.calls.filter(c=>c.sql.includes("FROM volcado WHERE usuario=$1"));
+  assert.equal(queries.length,2);
+  assert.ok(queries.every(c=>c.sql.includes("EXISTS")&&c.sql.includes("dictado_session")&&c.params?.[0]===ACTOR));
+  assert.equal(result.items.length,0);
+});
