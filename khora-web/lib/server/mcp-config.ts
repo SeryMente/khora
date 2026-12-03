@@ -70,6 +70,11 @@ export function getProtectedResourceMetadata(config = getMcpConfig()) {
   return {
     resource: config.canonicalUrl,
     authorization_servers: [config.issuer],
+    // Manual Bearer issuance is not an OAuth authorization-server scope.
+    khora_manual_bearer: {
+      profiles: [{scope:"dictado:read", exclusive:true, expires_in_seconds:86400, read_only:true}],
+      control_path:"/sistema/mcp",
+    },
     scopes_supported: ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"],
   };
 }

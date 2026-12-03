@@ -71,14 +71,15 @@ export default function PaginaMcpRevocacion() {
       const rows=new Map<string,LocalCapture>();
       for(const snap of local.snapshots){
         const limit=snap.corteAudio?.hastaParte??Number.POSITIVE_INFINITY;
-        const count=local.audios.filter(p=>p.sessionId===snap.sessionId&&p.part<=limit).length;
+        const declared=new Set(snap.audioPartes.map(p=>Number((p as any)?.parte)));
+        const count=local.audios.filter(p=>p.sessionId===snap.sessionId&&(snap.corteAudio?p.part<=limit:declared.has(p.part))).length;
         rows.set(snap.sessionId+":"+snap.revisionId,{sessionId:snap.sessionId,revisionId:snap.revisionId,
           at:snap.clientAt,mode:snap.fuenteEntrada==="dialogo"?"dialogo":snap.mode??"desconocida",
           localParts:count,declaredParts:snap.audioPartes.length});
       }
-      const withSnapshot=new Set(local.snapshots.map(s=>s.sessionId));
+      // Audio without a pinned textual cut can be synchronized independently of a historical revision.
       for(const sessionId of new Set(local.audios.map(p=>p.sessionId))){
-        if(!withSnapshot.has(sessionId))rows.set(sessionId+":audio",{sessionId,revisionId:null,at:null,
+        rows.set(sessionId+":audio",{sessionId,revisionId:null,at:null,
           mode:"solo audio",localParts:local.audios.filter(p=>p.sessionId===sessionId).length,declaredParts:0});
       }
       setLocalOwner(owner);setLocalRows([...rows.values()].sort((a,b)=>(b.at??0)-(a.at??0)));setLocalPage(0);
@@ -106,7 +107,8 @@ export default function PaginaMcpRevocacion() {
         if(!Number.isSafeInteger(n)||n<1)throw new Error("invalid_manifest");
         if(n<=(snap?.corteAudio?.hastaParte??Number.POSITIVE_INFINITY))selected.add(n);
       }
-      const pending=local.audios.filter(p=>p.sessionId===item.sessionId&&p.part<=(snap?.corteAudio?.hastaParte??Number.POSITIVE_INFINITY))
+      // A non-cut snapshot may not acquire unbound later audio. Audio-only selection is explicitly separate.
+      const pending=local.audios.filter(p=>p.sessionId===item.sessionId&&(!snap||(snap.corteAudio?p.part<=snap.corteAudio.hastaParte:selected.has(p.part))))
         .sort((a,b)=>a.part-b.part);
       if(!snap&&!pending.length)throw new Error("local_parts_changed");
       for(const p of pending){
@@ -125,6 +127,8 @@ export default function PaginaMcpRevocacion() {
         // No confirmarAudioLocal / cerrarSnapshotLocal: explicit synchronization preserves the local originals.
       }
       if(snap){
+        // Complete a paired cut from verified remote parts, including parts already acknowledged in another tab.
+        if(snap.corteAudio)for(let n=1;n<=snap.corteAudio.hastaParte;n++)selected.add(n);
         const audioPartes=[...selected].sort((a,b)=>a-b).map(n=>{
           const p=remote.get(n);
           if(!p||p.verificado!==true||!/^[a-f0-9]{64}$/i.test(String(p.sha256)))throw new Error("part_not_verified");
@@ -132,7 +136,21 @@ export default function PaginaMcpRevocacion() {
           if(original?.sha256&&String(original.sha256).toLowerCase()!==String(p.sha256).toLowerCase())throw new Error("part_conflict");
           return p;
         });
-        const revision={...snap,audioPartes};
+        // Non-cut revisions are submitted byte-for-semantics unchanged. A completed paired cut
+        // gets a deterministic new revision id only when its original manifest was incomplete.
+        let revision=snap;
+        if(snap.corteAudio){
+          if(audioPartes.length!==snap.corteAudio.hastaParte||Number(audioPartes.at(-1)?.end_ms)!==snap.corteAudio.finMs)throw new Error("cut_not_verified");
+          const originalCount=snap.audioPartes.length;
+          if(originalCount!==audioPartes.length){
+            const canonicalParts=audioPartes.map(p=>({parte:Number(p.parte),url:String(p.url),bytes:Number(p.bytes),sha256:String(p.sha256).toLowerCase(),verificado:true,fuenteAudio:p.fuenteAudio,start_ms:Number(p.start_ms)||0,end_ms:Number(p.end_ms)||0,duracion_ms:Number(p.duracion_ms)||0}));
+            const material=new TextEncoder().encode(JSON.stringify({sourceRevision:snap.revisionId,parts:canonicalParts}));
+            const h=await sha256(material.buffer);material.fill(0);
+            const hex=h.slice(0,12)+"8"+h.slice(13,16)+"a"+h.slice(17,32);
+            const derived=hex.slice(0,8)+"-"+hex.slice(8,12)+"-"+hex.slice(12,16)+"-"+hex.slice(16,20)+"-"+hex.slice(20,32);
+            revision={...snap,revisionId:derived,audioPartes:canonicalParts};
+          }
+        }
         const combined=snap.texto+(snap.parcial?"\n\n"+snap.parcial:"");
         const encoded=new TextEncoder().encode(combined);
         let expected:string;
@@ -140,9 +158,9 @@ export default function PaginaMcpRevocacion() {
         const saved=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},
           body:JSON.stringify(revision),signal:AbortSignal.timeout(15000)});
         const receipt=await saved.json();
-        if(!saved.ok||receipt.sessionId!==item.sessionId||receipt.revisionId!==snap.revisionId||receipt.sha256!==expected)throw new Error("checkpoint_not_verified");
+        if(!saved.ok||receipt.sessionId!==item.sessionId||receipt.revisionId!==revision.revisionId||receipt.sha256!==expected)throw new Error("checkpoint_not_verified");
       }
-      setLocalStatus("Selección sincronizada con confirmaciones de Custodia. Copias locales preservadas; verifica por MCP la sesión y revisión.");
+      setLocalStatus("Selección sincronizada con confirmaciones de Custodia. Copias locales preservadas; una revisión derivada de corte incompleto no reemplaza la original. Verifica sesión y revisión por MCP.");
     }catch{
       setLocalStatus("Sincronización no confirmada completamente. Puede haber partes ya confirmadas; no se han borrado originales. Reconsulta antes de reintentar.");
     }finally{setLocalBusy(false)}
@@ -459,6 +477,7 @@ export default function PaginaMcpRevocacion() {
             <div className="space-y-2">
               {localRows.slice(localPage*20,localPage*20+20).map(item=><div key={item.sessionId+":"+item.revisionId} className="border p-3 space-y-1 text-xs">
                 <div>{item.mode} · {item.at===null?"Fecha local no registrada":formatDate(new Date(item.at).toISOString())} · {item.localParts} partes locales</div>
+                {item.revisionId===null&&<p>Audio independiente de una revisión textual; sincroniza partes de la sesión, no modifica el texto.</p>}
                 <code className="block break-all">Sesión: {item.sessionId}</code>
                 <code className="block break-all">Revisión: {item.revisionId??"Sin checkpoint textual"}</code>
                 <button type="button" className="border p-2" disabled={localBusy} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>

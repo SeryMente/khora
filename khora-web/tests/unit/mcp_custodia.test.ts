@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import {
   CUSTODIA_BLOB_READ_BUDGET,
   verifyMcpArchiveText,
+  dictadoArchivePredicate, dictadoUiContract,
   toolKhoraCustodiaCatalogo,
   toolKhoraCustodiaArchivos,
   toolKhoraCustodiaLeerRecuperacion,
@@ -691,4 +692,59 @@ test("Dictado audio source, master WAV, continuation and original bytes are veri
     assert.equal(createHash("sha256").update(originals[0]).digest("hex"),sha[0]);
     assert.equal(createHash("sha256").update(originals[1]).digest("hex"),sha[1]);
   }finally{setLegacyBlobReaderForTesting(null);restore()}
+});
+
+test("Dictado legacy admission is explicit voice provenance only and denies conflicting linked sessions",()=>{
+  const predicate=dictadoArchivePredicate("volcado","$1");
+  assert.ok(predicate.includes("volcado.session_id IS NULL"));
+  assert.ok(predicate.includes("volcado.origen='web'"));
+  assert.ok(predicate.includes("volcado.fuente='dictado'"));
+  assert.ok(predicate.includes("NOT EXISTS (SELECT 1 FROM dictado_session linked WHERE linked.volcado_id=volcado.id)"));
+  assert.ok(!predicate.includes("fuente='texto'"));
+});
+test("Dictado UI projection is the canonical Ingreso scenario contract, never global corpus or live browser state",()=>{
+  const ui=dictadoUiContract();
+  assert.equal(ui.screen,"ingreso");assert.equal(ui.status,"STATIC_CONTRACT");
+  assert.equal(ui.browserState,"NOT_OBSERVED");
+  assert.deepEqual(ui.modalities,["dictado","cronica"]);
+  assert.ok(ui.scenarios.some(s=>s.scenario==="cronica"&&s.uiIds.includes("ingreso.cronica-checklist")));
+  assert.ok(ui.scenarios.some(s=>s.scenario==="dialogo_chrome"));
+  assert.equal(ui.recovery.button,"Recuperar capturas");
+  assert.ok(ui.scenarios.every(s=>s.uiIds.every(id=>id.startsWith("ingreso."))));
+});
+test("Dialogo and telemetry pagination are bounded, revision-pinned and keep exact bigint cursor",async()=>{
+  const text="synthetic",
+    turns=Array.from({length:401},(_,i)=>({fuente:"microphone",start_ms:i,end_ms:i+1,texto:"segment-"+i})),
+    snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:text,parcial:"",fuenteEntrada:"dialogo",audioPartes:[],
+      dialogo:{version:1,estado:"detenido",etiquetas:{microphone:"Mic",chrome_tab:"Chrome"},partesEsperadas:0,turnos:turns,segmentosRaw:turns.map((t,i)=>({...t,sequence:i+1}))}};
+  const db=mockDb((sql,params)=>{
+    if(sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"))return {rows:[remoteRecoveryFixture(snapshot,text)]};
+    if(sql.includes("FROM eventos_sistema e")){
+      if(params?.[2]){assert.equal(params[2],"9007199254740995");assert.ok(sql.includes("e.id<$3::bigint"));return {rows:[{id:"9007199254740994",fase:"dictado",event_id:"DICTADO_DETENIDO"}]};}
+      return {rows:[{id:"9007199254740996",fase:"dictado"},{id:"9007199254740995",fase:"dictado"},{id:"9007199254740994",fase:"dictado"}]};
+    }
+    return {rows:[]};
+  });
+  const first=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION,observacion_limite:2},db,true);
+  assert.equal(first.capture?.dialogo?.turns.length,200);
+  assert.equal(first.capture?.dialogo?.turnsPage.nextOffset,200);
+  assert.equal(first.observability?.nextBeforeId,"9007199254740995");
+  await assert.rejects(toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION,turno_offset:200},db,true),/revision_requerida/);
+  const page=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION,revision_id:REVISION_1,turno_offset:200,segmento_offset:400,observacion_antes_de:"9007199254740995",observacion_limite:2},db,true);
+  assert.equal(page.capture?.dialogo?.turns[0].text,"segment-200");
+  assert.equal(page.capture?.dialogo?.turnsPage.nextOffset,400);
+  assert.equal(page.capture?.dialogo?.rawSegments.length,1);
+  assert.equal(page.capture?.dialogo?.rawSegmentsPage.nextOffset,null);
+  assert.equal(page.observability?.items[0].id,"9007199254740994");
+  assert.equal(page.observability?.hasMore,false);
+});
+test("Absent handoff table is a diagnosed schema dependency, not a confirmed empty record",async()=>{
+  const text="synthetic",snapshot={sessionId:SESSION,revisionId:REVISION_1,texto:text,parcial:"",audioPartes:[],mode:"cronica",autoPublish:true,publicationIntentId:REVISION_2};
+  const db=mockDb(sql=>{
+    if(sql.includes("SELECT s.session_id,s.estado,s.checkpoint_text"))return {rows:[remoteRecoveryFixture(snapshot,text)]};
+    if(sql.includes("FROM integration_handoff"))throw {code:"42P01"};
+    return {rows:[]};
+  });
+  const result=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
+  assert.equal(result.capture?.publicationIntent?.handoff?.status,"SCHEMA_UNAVAILABLE");
 });
