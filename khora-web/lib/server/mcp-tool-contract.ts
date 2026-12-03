@@ -37,6 +37,12 @@ export const MCP_TOOL_SCOPES = {
 } as const;
 
 export type McpToolName = keyof typeof MCP_TOOL_SCOPES;
+// Deliberate allowlist; future Custodia tools cannot silently inherit Dictado access.
+export const DICTADO_MCP_TOOLS: readonly McpToolName[] = [
+  "khora_custodia_catalogo", "khora_custodia_archivos", "khora_custodia_revisiones",
+  "khora_custodia_leer_recuperacion", "khora_custodia_leer_archivo",
+  "khora_custodia_leer_audio", "khora_custodia_verificar_integridad",
+];
 
 export function describeMcpTool(
   name: McpToolName,
