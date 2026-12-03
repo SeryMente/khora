@@ -12,7 +12,7 @@ async function main() {
    const owners=await db.query(`SELECT DISTINCT COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario) AS usuario
     FROM dictado_session s LEFT JOIN volcado v ON v.id=s.volcado_id
     WHERE COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario) IS NOT NULL ORDER BY usuario`);
-   if(!execute){const state=await db.query("SELECT tipo,estado,count(*)::int AS cantidad FROM dictado_custodia_trabajo GROUP BY tipo,estado");console.log(JSON.stringify({modo:"solo_lectura",propietarios:owners.rows.length,trabajos:state.rows}));break;}
+   if(!execute){const state=await db.query("SELECT tipo,estado,count(*)::int AS cantidad FROM dictado_custodia_trabajo WHERE tipo='titulo' GROUP BY tipo,estado");console.log(JSON.stringify({modo:"solo_lectura",propietarios:owners.rows.length,trabajos:state.rows}));break;}
    for(const row of owners.rows){if(stop)break;await reconciliarCustodia(row.usuario,2);}
    console.log(JSON.stringify({modo:"ejecucion",propietarios:owners.rows.length,ciclo:"completo"}));
    if(!once&&!stop)await new Promise(resolve=>setTimeout(resolve,30000));

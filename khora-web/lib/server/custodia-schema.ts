@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS dictado_mp3_historial (
 );
 CREATE TABLE IF NOT EXISTS dictado_custodia_trabajo (
  clave TEXT PRIMARY KEY, session_id TEXT NOT NULL REFERENCES dictado_session(session_id),
- usuario TEXT NOT NULL, tipo TEXT NOT NULL CHECK(tipo IN ('titulo','espejo')),
+ usuario TEXT NOT NULL, tipo TEXT NOT NULL CHECK(tipo = 'titulo'),
  payload TEXT NOT NULL, estado TEXT NOT NULL DEFAULT 'pendiente', intentos INTEGER NOT NULL DEFAULT 0,
  lease_id UUID, lease_until TIMESTAMPTZ, siguiente_intento TIMESTAMPTZ NOT NULL DEFAULT now(),
  ultimo_error TEXT, resultado TEXT, creado_en TIMESTAMPTZ NOT NULL DEFAULT now(), actualizado_en TIMESTAMPTZ NOT NULL DEFAULT now()
