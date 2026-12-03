@@ -39,6 +39,49 @@ const ARCHIVE = "LEFT JOIN LATERAL (" +
 const OWNER = "COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$1";
 const OWNER_SESSION = "COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$2";
 
+/** Internal fixed SQL fragment. Never interpolate request-controlled identifiers. */
+export function dictadoArchivePredicate(alias: "volcado" | "owner_row", ownerParam: "$1" | "$2" | "$3"): string {
+  return " AND EXISTS (SELECT 1 FROM dictado_session ds WHERE " +
+    "(ds.volcado_id=" + alias + ".id OR (ds.volcado_id IS NULL AND ds.session_id=" + alias + ".session_id))" +
+    " AND COALESCE(ds.custodia_owner,ds.checkpoint_usuario," + alias + ".usuario)=" + ownerParam + ")";
+}
+
+const MAX_DIALOGO_PARTS = 1000;
+const MAX_DIALOGO_SEGMENTS = 2000;
+function projectDialogo(snapshot: any) {
+  const m = snapshot.dialogo;
+  if (snapshot.fuenteEntrada !== "dialogo" || !m || m.version !== 1) return null;
+  const source = (v: unknown) => v === "microphone" || v === "chrome_tab";
+  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const rawParts: any[] = Array.isArray(snapshot.audioPartes) ? snapshot.audioPartes : [];
+  const parts = rawParts.slice(0, MAX_DIALOGO_PARTS).flatMap(p =>
+    p && count(p.parte) && p.parte > 0 && count(p.bytes) && p.bytes > 0 && typeof p.sha256 === "string" && SHA.test(p.sha256) &&
+    source(p.fuenteAudio) && count(p.start_ms) && count(p.end_ms) && p.end_ms >= p.start_ms
+      ? [{ partIndex: p.parte as number, source: p.fuenteAudio as "microphone" | "chrome_tab",
+          bytes: p.bytes as number, sha256: p.sha256.toLowerCase() as string, startMs: p.start_ms as number, endMs: p.end_ms as number }]
+      : []);
+  const turns: any[] = Array.isArray(m.turnos) ? m.turnos : [];
+  const segments: any[] = Array.isArray(m.segmentosRaw) ? m.segmentosRaw : [];
+  const project = (rows: any[], raw: boolean) => rows.slice(0, MAX_DIALOGO_SEGMENTS).flatMap(t =>
+    t && source(t.fuente) && count(t.start_ms) && count(t.end_ms) && t.end_ms >= t.start_ms && typeof t.texto === "string" &&
+      (!raw || count(t.sequence))
+      ? [{ source: t.fuente, startMs: t.start_ms, endMs: t.end_ms, text: t.texto,
+          ...(raw ? { sequence: t.sequence } : { overlap: t.solapado === true }) }] : []);
+  const projectedTurns = project(turns, false), projectedSegments = project(segments, true);
+  return {
+    version: 1,
+    state: ["preparando", "grabando", "detenido", "interrumpido"].includes(m.estado) ? m.estado as string : null,
+    organized: typeof m.organizarComoDialogo === "boolean" ? m.organizarComoDialogo : null,
+    labels: { microphone: typeof m.etiquetas?.microphone === "string" ? m.etiquetas.microphone : null,
+      chrome_tab: typeof m.etiquetas?.chrome_tab === "string" ? m.etiquetas.chrome_tab : null },
+    expectedParts: count(m.partesEsperadas) ? m.partesEsperadas as number : null,
+    parts, partsComplete: count(m.partesEsperadas) && parts.length === rawParts.length && parts.length === m.partesEsperadas,
+    turns: projectedTurns, turnsTotal: turns.length, turnsComplete: projectedTurns.length === turns.length,
+    rawSegments: projectedSegments, rawSegmentsTotal: segments.length, rawSegmentsComplete: projectedSegments.length === segments.length,
+    semantics: "Snapshot persistido; atribución de fuente, no identidad de hablante. No acredita integridad física ni disponibilidad del master.",
+  };
+}
+
 const CUSTODIA_READONLY_ROLE_CHECK = String.raw`
 WITH allowed(relid, allowed_cols) AS (
   SELECT 'public.dictado_session'::regclass, ARRAY['session_id','volcado_id','estado','total_partes','creado_en','actualizado_en','cerrado_en','custodia_owner','checkpoint_usuario','checkpoint_text','checkpoint_sha256','checkpoint_en']::name[]
@@ -591,15 +634,17 @@ export async function toolKhoraCustodiaArchivos(
   actor: string,
   args: { limite?: number; offset?: number },
   db: Db = getMcpReadOnlyDb(),
+  dictadoOnly = false,
 ) {
   const limit = limitOf(args.limite);
   const offset = afterOf(args.offset);
   await assertCustodiaReadOnlyRole(db);
+  const boundary = dictadoOnly ? dictadoArchivePredicate("volcado", "$1") : "";
   const [count, page] = await Promise.all([
-    db.query("SELECT count(*)::int AS total FROM volcado WHERE usuario=$1", [actor]),
+    db.query("SELECT count(*)::int AS total FROM volcado WHERE usuario=$1" + boundary, [actor]),
     db.query(
       "SELECT id::text,folio,titulo,estado,recibido_en,chars,sha256,version_aprobada,sha256_aprobado,aprobado_en,aprobador,audio_url,audio_bytes,duracion_seg,fuente,session_id " +
-      "FROM volcado WHERE usuario=$1 ORDER BY recibido_en DESC,id DESC LIMIT $2 OFFSET $3",
+      "FROM volcado WHERE usuario=$1" + boundary + " ORDER BY recibido_en DESC,id DESC LIMIT $2 OFFSET $3",
       [actor, limit + 1, offset],
     ),
   ]);
@@ -629,6 +674,7 @@ export async function toolKhoraCustodiaArchivos(
     page: { limit, offset, totalItems, hasMore, nextOffset: hasMore ? offset + rows.length : null, lastPage: !hasMore },
     coverage: { listed: rows.length, total: totalItems, complete: offset + rows.length >= totalItems },
     excludes: ["transcript", "audio_url", "blob_url", "credentials"],
+    ...(dictadoOnly ? { scope: "dictado_session_bound_archives", unlinkedLegacyArchivesExcluded: true } : {}),
   };
 }
 
@@ -732,6 +778,14 @@ export async function toolKhoraCustodiaLeerRecuperacion(
       durationSeconds: Number.isFinite(Number(snapshot.duracionSeg)) ? Number(snapshot.duracionSeg) : null,
       mode: snapshot.mode === "cronica" ? "cronica" : snapshot.mode === "dictado" ? "dictado" : null,
       capturedAt: typeof snapshot.capturedAt === "string" ? snapshot.capturedAt : null,
+      eventTime: snapshot.mode === "cronica" && typeof snapshot.eventTime === "string" ? snapshot.eventTime : null,
+      eventTimeSemantics: "Hora referida del evento, no hora de captura o persistencia.",
+      publicationIntent: snapshot.mode === "cronica" ? {
+        authorizedBySnapshot: typeof snapshot.autoPublish === "boolean" ? snapshot.autoPublish : null,
+        id: typeof snapshot.publicationIntentId === "string" ? snapshot.publicationIntentId : null,
+        handoffStatus: "NOT_QUERIED",
+      } : null,
+      dialogo: projectDialogo(snapshot),
       corteAudio: snapshot.corteAudio && Number.isSafeInteger(Number(snapshot.corteAudio.hastaParte))
         ? { declaredParts: Number(snapshot.corteAudio.hastaParte), endMs: Number(snapshot.corteAudio.finMs) || 0 }
         : null,
