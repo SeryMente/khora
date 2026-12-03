@@ -253,7 +253,7 @@ export async function toolKhoraDictadoObservacion(actor:string, sessionId:string
   const limit=paging.limit??20;
   if(!Number.isSafeInteger(limit)||limit<1||limit>100)throw new Error("observacion_limite_invalido");
   const before=paging.beforeId;
-  if(before!==undefined&&(!/^[1-9][0-9]{0,18}$/.test(before)||BigInt(before)>9223372036854775807n))throw new Error("observacion_cursor_invalido");
+  if(before!==undefined&&(!/^[1-9][0-9]{0,18}$/.test(before)||(before.length===19&&before>"9223372036854775807")))throw new Error("observacion_cursor_invalido");
   try {
     // Re-check owner on every read and project only bounded, schema-shaped metadata.
     const r=await db.query(
