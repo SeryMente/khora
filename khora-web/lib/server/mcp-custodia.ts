@@ -1,6 +1,9 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { getMcpReadOnlyDb } from "./mcp-db";
 import { descifrarTexto } from "./cripto";
+import { analizarChecklistCronica } from "../cronica/checklist";
+import { getAllScenariosForScreen } from "../ui-review/registry";
+import { toolKhoraDictadoObservacion } from "./mcp-observability";
 import { leerBlobVerificado, type LeerBlobOptions } from "./audio-mp3";
 
 type Db = { query: (sql: string, params?: any[]) => Promise<{ rows: any[] }> };
@@ -11,6 +14,7 @@ type CursorPayload = {
   actor: string;
   sessionId?: string;
   fingerprint: string;
+  filterKey?: string;
   activity?: string;
   sessionCursor?: string;
   savedAt?: string;
@@ -38,6 +42,78 @@ const ARCHIVE = "LEFT JOIN LATERAL (" +
   ") v ON TRUE";
 const OWNER = "COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$1";
 const OWNER_SESSION = "COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$2";
+
+/** Internal fixed SQL fragment. Never interpolate request-controlled identifiers. */
+export function dictadoArchivePredicate(alias: "volcado" | "owner_row", ownerParam: "$1" | "$2" | "$3"): string {
+  return " AND (EXISTS (SELECT 1 FROM dictado_session ds WHERE " +
+    "(ds.volcado_id=" + alias + ".id OR (ds.volcado_id IS NULL AND ds.session_id=" + alias + ".session_id))" +
+    " AND COALESCE(ds.custodia_owner,ds.checkpoint_usuario," + alias + ".usuario)=" + ownerParam + ")" +
+    // Legacy writer marked voice/audio-origin Dictado explicitly; general text is ambiguous.
+    " OR (" + alias + ".session_id IS NULL AND " + alias + ".origen='web' AND " + alias + ".fuente='dictado'" +
+    " AND NOT EXISTS (SELECT 1 FROM dictado_session linked WHERE linked.volcado_id=" + alias + ".id)))";
+}
+
+/** Verify the archived plaintext, independently of storage encryption. */
+export function verifyMcpArchiveText(text: string, sha: unknown, failed = false) {
+  if (failed) return "UNREADABLE";
+  if (typeof sha !== "string" || !SHA.test(sha.trim())) return "NOT_RECORDED";
+  return createHash("sha256").update(text, "utf8").digest("hex") === sha.trim().toLowerCase() ? "VERIFIED" : "MISMATCH";
+}
+
+const MAX_DIALOGO_PARTS = 1000;
+const MAX_DIALOGO_SEGMENTS = 200;
+const MAX_DIALOGO_TEXT_CHARS = 250_000;
+type DialogoPaging = { parte_offset?:number; turno_offset?:number; segmento_offset?:number; sourcePart?:number };
+function projectDialogo(snapshot: any, paging:DialogoPaging={}) {
+  const m = snapshot.dialogo;
+  if (snapshot.fuenteEntrada !== "dialogo" || !m || m.version !== 1) return null;
+  const source = (v: unknown) => v === "microphone" || v === "chrome_tab";
+  const count = (v: unknown) => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+  const timing = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0;
+  const rawParts: any[] = Array.isArray(snapshot.audioPartes) ? snapshot.audioPartes : [];
+  const partOffset = paging.parte_offset ?? 0;
+  const partRows = paging.sourcePart !== undefined ? rawParts.filter(p=>p?.parte===paging.sourcePart) : rawParts.slice(partOffset, partOffset+MAX_DIALOGO_PARTS);
+  const parts = partRows.flatMap(p =>
+    p && count(p.parte) && p.parte > 0 && count(p.bytes) && p.bytes > 0 && typeof p.sha256 === "string" && SHA.test(p.sha256) &&
+    source(p.fuenteAudio) && timing(p.start_ms) && timing(p.end_ms) && p.end_ms >= p.start_ms
+      ? [{ partIndex: p.parte as number, source: p.fuenteAudio as "microphone" | "chrome_tab",
+          bytes: p.bytes as number, sha256: p.sha256.toLowerCase() as string, startMs: p.start_ms as number, endMs: p.end_ms as number }]
+      : []);
+  const turns: any[] = Array.isArray(m.turnos) ? m.turnos : [];
+  const segments: any[] = Array.isArray(m.segmentosRaw) ? m.segmentosRaw : [];
+  const project = (rows: any[], raw: boolean, offset:number) => {
+    const items: Array<{source:string;startMs:number;endMs:number;text:string;sequence?:number;overlap?:boolean}> = [];
+    let cursor = offset, chars = 0, invalid = 0;
+    while(cursor < rows.length && cursor-offset < MAX_DIALOGO_SEGMENTS) {
+      const t=rows[cursor];
+      if(!t || !source(t.fuente) || !timing(t.start_ms) || !timing(t.end_ms) || t.end_ms<t.start_ms ||
+         typeof t.texto!=="string" || t.texto.length>(raw?10000:100000) || (raw&&!count(t.sequence))) {
+        invalid++;cursor++;continue;
+      }
+      if(chars+t.texto.length>MAX_DIALOGO_TEXT_CHARS)break;
+      items.push({source:t.fuente,startMs:t.start_ms,endMs:t.end_ms,text:t.texto,
+        ...(raw?{sequence:t.sequence}:{overlap:t.solapado===true})});
+      chars+=t.texto.length;cursor++;
+    }
+    return {items, page:{offset,scanned:cursor-offset,invalid,total:rows.length,nextOffset:cursor<rows.length?cursor:null},
+      complete:offset===0&&cursor===rows.length&&invalid===0};
+  };
+  const projectedTurns = project(turns, false, paging.turno_offset??0), projectedSegments = project(segments, true, paging.segmento_offset??0);
+  return {
+    version: 1,
+    state: ["preparando", "grabando", "detenido", "interrumpido"].includes(m.estado) ? m.estado as string : null,
+    organized: typeof m.organizarComoDialogo === "boolean" ? m.organizarComoDialogo : null,
+    labels: { microphone: typeof m.etiquetas?.microphone === "string" ? m.etiquetas.microphone : null,
+      chrome_tab: typeof m.etiquetas?.chrome_tab === "string" ? m.etiquetas.chrome_tab : null },
+    expectedParts: count(m.partesEsperadas) ? m.partesEsperadas as number : null,
+    parts, partsComplete: paging.sourcePart===undefined && partOffset===0 && count(m.partesEsperadas) && parts.length === rawParts.length && parts.length === m.partesEsperadas,
+    partsPage: {offset:partOffset,scanned:partRows.length,invalid:partRows.length-parts.length,total:rawParts.length,
+      nextOffset:paging.sourcePart===undefined&&partOffset+partRows.length<rawParts.length?partOffset+partRows.length:null},
+    turns: projectedTurns.items, turnsTotal: turns.length, turnsComplete: projectedTurns.complete, turnsPage:projectedTurns.page,
+    rawSegments: projectedSegments.items, rawSegmentsTotal: segments.length, rawSegmentsComplete: projectedSegments.complete, rawSegmentsPage:projectedSegments.page,
+    semantics: "Snapshot persistido; atribución de fuente, no identidad de hablante. No acredita integridad física ni disponibilidad del master.",
+  };
+}
 
 const CUSTODIA_READONLY_ROLE_CHECK = String.raw`
 WITH allowed(relid, allowed_cols) AS (
@@ -385,11 +461,18 @@ function revisionPartStats(manifest: Manifest, parts: any[], complete: boolean) 
 
 export async function toolKhoraCustodiaCatalogo(
   actor: string,
-  args: { limite?: number; cursor?: string },
+  args: { limite?: number; cursor?: string; modalidad?: "dictado"|"cronica"|"dialogo"|"desconocida"; estado?: string; desde?: string; hasta?: string },
   db: Db = getMcpReadOnlyDb(),
+  dictadoOnly = false,
 ) {
-  const limit = limitOf(args.limite);
+  const limit = dictadoOnly ? Math.min(20, limitOf(args.limite)) : limitOf(args.limite);
   const cursor = decodeCursor(args.cursor, "catalog", actor);
+  const filters = dictadoOnly ? { modalidad: args.modalidad ?? null, estado: args.estado ?? null, desde: args.desde ?? null, hasta: args.hasta ?? null } : null;
+  const filterKey = filters ? createHash("sha256").update(JSON.stringify(filters)).digest("hex") : undefined;
+  if (cursor && cursor.filterKey !== filterKey) throw new Error("cursor_invalido");
+  if (filters && ((filters.desde && !Number.isFinite(Date.parse(filters.desde))) ||
+      (filters.hasta && !Number.isFinite(Date.parse(filters.hasta))) ||
+      (filters.desde && filters.hasta && Date.parse(filters.desde) > Date.parse(filters.hasta)))) throw new Error("fecha_invalida");
   await assertCustodiaReadOnlyRole(db);
   const activity = "COALESCE(s.creado_en,to_timestamp(0))";
   const sql =
@@ -449,12 +532,40 @@ export async function toolKhoraCustodiaCatalogo(
     fingerprint,
     activity: iso(last.actividad) || new Date(0).toISOString(),
     sessionCursor: String(last.session_id),
+    ...(filterKey ? { filterKey } : {}),
   }) : null;
 
+  // Filter the pinned source page, never claim the filtered total equals the universe.
+  // Only owner-bound immutable checkpoint IDs from this page may be decrypted.
+  const modalities = new Map<string, "dictado"|"cronica"|"dialogo"|"desconocida">();
+  if (dictadoOnly) {
+    const eligible = rows.filter(r => r.revision_id);
+    if (eligible.length) {
+      const selected = await db.query("SELECT session_id,revision_id::text,snapshot FROM dictado_checkpoint WHERE usuario=$1 AND revision_id::text=ANY($2::text[])", [actor, eligible.map(r=>String(r.revision_id))]);
+      for (const candidate of selected.rows) {
+        const source = eligible.find(r=>String(r.session_id)===String(candidate.session_id)&&String(r.revision_id)===String(candidate.revision_id));
+        if (!source) continue;
+        try {
+          const snap = JSON.parse(descifrarTexto(candidate.snapshot));
+          if (snap.sessionId !== String(source.session_id) || snap.revisionId !== String(source.revision_id)) continue;
+          modalities.set(String(source.session_id), snap.fuenteEntrada==="dialogo" ? "dialogo" : snap.mode==="cronica" ? "cronica" : snap.mode==="dictado" ? "dictado" : "desconocida");
+        } catch { /* Unreadable/legacy mode is unknown, not Dictado by assumption. */ }
+      }
+    }
+  }
+  const selectedRows = filters ? rows.filter(r=>{
+    const modality=modalities.get(String(r.session_id))??"desconocida";
+    const created=Date.parse(iso(r.creado_en)??"");
+    return (!filters.modalidad||modality===filters.modalidad)&&(!filters.estado||String(r.estado)===filters.estado)&&
+      (!filters.desde||Number.isFinite(created)&&created>=Date.parse(filters.desde))&&
+      (!filters.hasta||Number.isFinite(created)&&created<=Date.parse(filters.hasta));
+  }) : rows;
   return {
-    items: rows.map((row: any) => ({
+    ...(dictadoOnly ? { interface: dictadoUiContract() } : {}),
+    items: selectedRows.map((row: any) => ({
       sessionId: String(row.session_id),
       state: String(row.estado),
+      ...(dictadoOnly ? { modality: modalities.get(String(row.session_id))??"desconocida" } : {}),
       createdAt: iso(row.creado_en),
       updatedAt: iso(row.actualizado_en),
       closedAt: iso(row.cerrado_en),
@@ -484,7 +595,8 @@ export async function toolKhoraCustodiaCatalogo(
       fingerprintPinned: true,
       fingerprintStatus: cursor ? "MATCHED_WITH_PREVIOUS_PAGE" : "BASELINE_CREATED",
       lastPage: !hasMore,
-      consumerMustVerify: ["cursor continuity", "unique sessionId count", "aggregated items equals totalItems"],
+      consumerMustVerify: dictadoOnly ? ["cursor continuity", "unique sessionId count", "aggregated scannedItems equals unfiltered totalItems; continue even when items is empty"] : ["cursor continuity", "unique sessionId count", "aggregated items equals totalItems"],
+      ...(filters ? { filters, scannedItems: rows.length, returnedItems: selectedRows.length, unknownModalities: rows.filter(r=>!modalities.has(String(r.session_id))||modalities.get(String(r.session_id))==="desconocida").length, totalItemsSemantics: "unfiltered owner-bound source universe" } : {}),
     },
     universe: {
       ownerRule: "COALESCE(custodia_owner,checkpoint_usuario,linked_archive_owner)=authenticated_actor",
@@ -591,15 +703,17 @@ export async function toolKhoraCustodiaArchivos(
   actor: string,
   args: { limite?: number; offset?: number },
   db: Db = getMcpReadOnlyDb(),
+  dictadoOnly = false,
 ) {
   const limit = limitOf(args.limite);
   const offset = afterOf(args.offset);
   await assertCustodiaReadOnlyRole(db);
+  const boundary = dictadoOnly ? dictadoArchivePredicate("volcado", "$1") : "";
   const [count, page] = await Promise.all([
-    db.query("SELECT count(*)::int AS total FROM volcado WHERE usuario=$1", [actor]),
+    db.query("SELECT count(*)::int AS total FROM volcado WHERE usuario=$1" + boundary, [actor]),
     db.query(
       "SELECT id::text,folio,titulo,estado,recibido_en,chars,sha256,version_aprobada,sha256_aprobado,aprobado_en,aprobador,audio_url,audio_bytes,duracion_seg,fuente,session_id " +
-      "FROM volcado WHERE usuario=$1 ORDER BY recibido_en DESC,id DESC LIMIT $2 OFFSET $3",
+      "FROM volcado WHERE usuario=$1" + boundary + " ORDER BY recibido_en DESC,id DESC LIMIT $2 OFFSET $3",
       [actor, limit + 1, offset],
     ),
   ]);
@@ -629,13 +743,15 @@ export async function toolKhoraCustodiaArchivos(
     page: { limit, offset, totalItems, hasMore, nextOffset: hasMore ? offset + rows.length : null, lastPage: !hasMore },
     coverage: { listed: rows.length, total: totalItems, complete: offset + rows.length >= totalItems },
     excludes: ["transcript", "audio_url", "blob_url", "credentials"],
+    ...(dictadoOnly ? { scope: "dictado_linked_or_explicit_legacy_voice", ambiguousLegacyArchivesExcluded: true, legacyRule:"session_id null, origen web, fuente dictado, no conflicting linked session" } : {}),
   };
 }
 
 export async function toolKhoraCustodiaLeerRecuperacion(
   actor: string,
-  args: { session_id: string; revision_id?: string },
+  args: { session_id: string; revision_id?: string; observacion_antes_de?:string; observacion_limite?:number } & DialogoPaging,
   db: Db = getMcpReadOnlyDb(),
+  dictadoOnly = false,
 ) {
   const sessionId = args.session_id;
   if (typeof sessionId !== "string" || !sessionId.trim() || sessionId.length > 200) throw new Error("sesion_invalida");
@@ -644,6 +760,11 @@ export async function toolKhoraCustodiaLeerRecuperacion(
   }
   await assertCustodiaReadOnlyRole(db);
   if (!(await owns(db, actor, sessionId))) throw new Error("sesion_no_encontrada_o_no_autorizada");
+  if(dictadoOnly){
+    const offsets=[args.parte_offset,args.turno_offset,args.segmento_offset];
+    if(offsets.some(v=>v!==undefined&&(!Number.isSafeInteger(v)||v<0||v>10000)))throw new Error("pagina_dialogo_invalida");
+    if(offsets.some(v=>v!==undefined&&v>0)&&!args.revision_id)throw new Error("revision_requerida_para_paginacion");
+  }
   const revisionFilter = args.revision_id ? " AND revision_id=$3::uuid" : "";
   const params = args.revision_id ? [sessionId, actor, args.revision_id] : [sessionId, actor];
   const result = await db.query(
@@ -707,6 +828,10 @@ export async function toolKhoraCustodiaLeerRecuperacion(
   const partialText = snapshot && typeof snapshot.parcial === "string" ? snapshot.parcial : "";
   const transcriptText = snapshot && typeof snapshot.texto === "string" ? snapshot.texto : text;
   const declaredParts = manifest.declaredParts;
+  const safeSnapshot = dictadoOnly && shaStatus !== "VERIFIED" ? null : snapshot;
+  const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(text) : null;
+  const handoff = cronica ? await readDictadoHandoff(db, actor, sessionId, safeSnapshot.publicationIntentId) : null;
+  const observation = dictadoOnly ? await toolKhoraDictadoObservacion(actor, sessionId, db, {beforeId:args.observacion_antes_de,limit:args.observacion_limite}) : null;
   return {
     sessionId,
     state: String(row.estado),
@@ -716,9 +841,9 @@ export async function toolKhoraCustodiaLeerRecuperacion(
     savedAtSemantics: "hora de persistencia/recepción del servidor",
     clientAt: clientIso(row.client_at),
     clientAtSemantics: "reloj del cliente; no demuestra hora de recepción ni presencia local",
-    text: transcriptText,
-    partialText,
-    combinedText: text,
+    text: dictadoOnly && shaStatus !== "VERIFIED" ? null : transcriptText,
+    partialText: dictadoOnly && shaStatus !== "VERIFIED" ? null : partialText,
+    combinedText: dictadoOnly && shaStatus !== "VERIFIED" ? null : text,
     transcriptChars: text.length,
     emptyTranscript: text.trim().length === 0,
     sha256: expectedSha ?? null,
@@ -726,12 +851,24 @@ export async function toolKhoraCustodiaLeerRecuperacion(
       textSha256: shaStatus,
       snapshot: snapshotStatus,
     },
-    capture: snapshot ? {
+    ...(dictadoOnly ? { observability: observation, browserState: { status: "NOT_OBSERVED", localInventory: "CONSENT_IN_CONTROL_MCP", physicalPermissions: "NOT_VERIFIED" } } : {}),
+    capture: safeSnapshot ? {
       title: typeof snapshot.titulo === "string" ? snapshot.titulo : null,
       inputSource: typeof snapshot.fuenteEntrada === "string" ? snapshot.fuenteEntrada : null,
       durationSeconds: Number.isFinite(Number(snapshot.duracionSeg)) ? Number(snapshot.duracionSeg) : null,
       mode: snapshot.mode === "cronica" ? "cronica" : snapshot.mode === "dictado" ? "dictado" : null,
       capturedAt: typeof snapshot.capturedAt === "string" ? snapshot.capturedAt : null,
+      ...(dictadoOnly ? {
+        eventTime: safeSnapshot?.mode === "cronica" && typeof safeSnapshot.eventTime === "string" ? safeSnapshot.eventTime : null,
+        eventTimeSemantics: "Hora referida del evento, no hora de captura o persistencia.",
+        cronicaContext: cronica ? { ...cronica, semantics:"Checklist recalculado con texto verificado; no implica geolocalización ni publicación." } : null,
+        publicationIntent: cronica ? {
+          authorizedBySnapshot: typeof safeSnapshot.autoPublish === "boolean" ? safeSnapshot.autoPublish : null,
+          id: typeof safeSnapshot.publicationIntentId === "string" ? safeSnapshot.publicationIntentId : null,
+          handoff,
+        } : null,
+        dialogo: safeSnapshot ? projectDialogo(safeSnapshot,args) : null,
+      } : {}),
       corteAudio: snapshot.corteAudio && Number.isSafeInteger(Number(snapshot.corteAudio.hastaParte))
         ? { declaredParts: Number(snapshot.corteAudio.hastaParte), endMs: Number(snapshot.corteAudio.finMs) || 0 }
         : null,
@@ -1044,5 +1181,42 @@ export async function toolKhoraCustodiaVerificarIntegridad(
       SYNCED: "No se usa como resultado de esta herramienta: una marca almacenada no sustituye la verificación física actual",
     },
     excludes: ["blob_url", "clear_bytes", "audio_base64", "snapshot", "transcript", "credentials"],
+  };
+}
+
+/** Read only the exact handoff bound to the owner's session, never representations or destinations. */
+async function readDictadoHandoff(db: Db, actor: string, sessionId: string, intent: unknown) {
+  if (typeof intent !== "string" || !UUID.test(intent)) return { status:"INTENT_NOT_RECORDED" };
+  try {
+    const r = await db.query(
+      "SELECT h.state,h.auto_publish,h.publication_authorized,h.version,h.source_sha256,h.event_time,h.captured_at,h.created_at " +
+      "FROM integration_handoff h JOIN dictado_session s ON s.session_id=h.session_id " +
+      "JOIN volcado v ON v.id=h.volcado_id AND v.usuario=$1 AND (s.volcado_id=v.id OR (s.volcado_id IS NULL AND v.session_id=s.session_id)) " +
+      "WHERE h.owner=$1 AND h.session_id=$2 AND h.intent_id=$3::uuid AND h.mode='cronica' AND " + OWNER + " LIMIT 2", [actor,sessionId,intent]);
+    if (!r.rows.length) return { status:"NOT_RECORDED", published:"NOT_VERIFIED" };
+    if (r.rows.length!==1) return { status:"AMBIGUOUS", published:"NOT_VERIFIED" };
+    const row=r.rows[0];
+    const valid=(row.state==="queued"&&row.auto_publish===true&&row.publication_authorized===true)||
+      (row.state==="disabled"&&row.auto_publish===false&&row.publication_authorized===false);
+    if (!valid || !SHA.test(String(row.source_sha256??"").trim())) return {status:"INVALID_CONTRACT",published:"NOT_VERIFIED"};
+    return { status:"RECORDED", state:row.state, publicationAuthorized:row.publication_authorized,
+      version:row.version, sourceSha256:String(row.source_sha256).trim(), eventTime:row.event_time??null,
+      capturedAt:iso(row.captured_at), persistedAt:iso(row.created_at), published:"NOT_VERIFIED" };
+  } catch(error) {
+    const code=(error as {code?:string})?.code;
+    return {status:code==="42501"?"UNAVAILABLE_READ_GRANT":code==="42P01"?"SCHEMA_UNAVAILABLE":"READ_UNAVAILABLE",published:"NOT_VERIFIED"};
+  }
+}
+
+/** Canonical static component contract: no corpus, browser state, secrets or cross-screen projection. */
+export function dictadoUiContract(){
+  return {
+    screen:"ingreso", navigation:["Ingresos","Dictado"], modalities:["dictado","cronica"],
+    scenarios:getAllScenariosForScreen("ingreso").map(s=>({
+      scenario:s.scenario,title:s.title,description:s.description,uiIds:s.ui_ids,
+    })),
+    recovery:{button:"Recuperar capturas",ariaHaspopup:"dialog",local:"CONTROL_MCP_EXPLICIT_CONSENT",remote:"khora_custodia_catalogo",
+      source:"app/components/shared/IngresoView.tsx"},
+    status:"STATIC_CONTRACT", browserState:"NOT_OBSERVED",
   };
 }

@@ -37,11 +37,18 @@ export const MCP_TOOL_SCOPES = {
 } as const;
 
 export type McpToolName = keyof typeof MCP_TOOL_SCOPES;
+// Deliberate allowlist; future Custodia tools cannot silently inherit Dictado access.
+export const DICTADO_MCP_TOOLS: readonly McpToolName[] = [
+  "khora_custodia_catalogo", "khora_custodia_archivos", "khora_custodia_revisiones",
+  "khora_custodia_leer_recuperacion", "khora_custodia_leer_archivo",
+  "khora_custodia_leer_audio", "khora_custodia_verificar_integridad",
+];
 
 export function describeMcpTool(
   name: McpToolName,
   description: string,
   shape: z.ZodRawShape,
+  scopeOverride?: readonly string[],
 ) {
   const schema = z.toJSONSchema(z.object(shape), { target: "draft-7", io: "input" });
   // Keep the historical published top-level unknown-key policy. SDK input
@@ -51,6 +58,6 @@ export function describeMcpTool(
     name,
     description,
     inputSchema: { ...inputSchema, type: "object" as const, additionalProperties: false },
-    securitySchemes: [{ type: "oauth2" as const, scopes: [...MCP_TOOL_SCOPES[name]] }],
+    securitySchemes: [{ type: "oauth2" as const, scopes: [...(scopeOverride ?? MCP_TOOL_SCOPES[name])] }],
   };
 }
