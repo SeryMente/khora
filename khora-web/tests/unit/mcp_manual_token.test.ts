@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
+import { getProtectedResourceMetadata } from "../../lib/server/mcp-config.js";
 import { createManualMcpToken, authenticateManualMcpToken } from "../../lib/server/mcp-manual-token.js";
 import { setDbForTesting, resetDbForTesting } from "../../lib/server/neon.js";
 import { GET as getMcpRoute, POST as postMcpRoute } from "../../app/api/mcp/route.js";
@@ -272,4 +273,12 @@ test("exclusive Dictado Bearer advertises only seven read tools and rejects mixe
     owner="operador@khora.app";generation=8;assert.equal((await call("tools/list")).status,401);
     generation=7;active=false;assert.equal((await call("tools/list")).status,401);
   } finally {resetDbForTesting()}
+});
+
+test("discovery advertises restricted manual Bearer separately from OAuth grantable scopes",()=>{
+  const metadata=getProtectedResourceMetadata();
+  assert.ok(metadata);
+  assert.ok(!metadata.scopes_supported.includes("dictado:read"));
+  assert.deepEqual(metadata.khora_manual_bearer.profiles,[{scope:"dictado:read",exclusive:true,expires_in_seconds:86400,read_only:true}]);
+  assert.equal(metadata.khora_manual_bearer.control_path,"/sistema/mcp");
 });

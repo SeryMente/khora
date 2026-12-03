@@ -117,3 +117,13 @@ test("local recovery inventory and synchronization require explicit browser cons
   assert.ok(!page.includes("await confirmarAudioLocal(") && !page.includes("await cerrarSnapshotLocal("));
   assert.match(page,/No se enviará texto ni audio/);
 });
+
+test("local synchronization separates unbound session audio from historical revisions and preserves source ids",()=>{
+  const page=fs.readFileSync(path.join(root,"app/sistema/mcp/page.tsx"),"utf8");
+  assert.ok(page.includes('let revision=snap'));
+  assert.ok(page.includes('sourceRevision:snap.revisionId'));
+  assert.ok(page.includes('revision={...snap,revisionId:derived'));
+  assert.ok(page.includes('receipt.revisionId!==revision.revisionId'));
+  assert.ok(page.includes('selected.has(p.part)'));
+  assert.ok(page.includes('sessionId+":audio"'));
+});
