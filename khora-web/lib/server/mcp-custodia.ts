@@ -830,7 +830,7 @@ export async function toolKhoraCustodiaLeerRecuperacion(
   const declaredParts = manifest.declaredParts;
   const safeSnapshot = dictadoOnly && shaStatus !== "VERIFIED" ? null : snapshot;
   const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(text) : null;
-  const handoff = cronica ? await readDictadoHandoff(db, actor, sessionId, safeSnapshot.publicationIntentId) : null;
+  const handoff = cronica ? await readDictadoHandoff(db, actor, sessionId, safeSnapshot.publicationIntentId, actualSha) : null;
   const observation = dictadoOnly ? await toolKhoraDictadoObservacion(actor, sessionId, db, {beforeId:args.observacion_antes_de,limit:args.observacion_limite}) : null;
   return {
     sessionId,
@@ -1185,7 +1185,7 @@ export async function toolKhoraCustodiaVerificarIntegridad(
 }
 
 /** Read only the exact handoff bound to the owner's session, never representations or destinations. */
-async function readDictadoHandoff(db: Db, actor: string, sessionId: string, intent: unknown) {
+async function readDictadoHandoff(db: Db, actor: string, sessionId: string, intent: unknown, revisionSha: string) {
   if (typeof intent !== "string" || !UUID.test(intent)) return { status:"INTENT_NOT_RECORDED" };
   try {
     const r = await db.query(
@@ -1199,6 +1199,9 @@ async function readDictadoHandoff(db: Db, actor: string, sessionId: string, inte
     const valid=(row.state==="queued"&&row.auto_publish===true&&row.publication_authorized===true)||
       (row.state==="disabled"&&row.auto_publish===false&&row.publication_authorized===false);
     if (!valid || !SHA.test(String(row.source_sha256??"").trim())) return {status:"INVALID_CONTRACT",published:"NOT_VERIFIED"};
+    // An intent can survive edits. A handoff for a different archived text must never certify this revision.
+    if (String(row.source_sha256).trim().toLowerCase() !== revisionSha.toLowerCase())
+      return {status:"RECORDED_DIFFERENT_REVISION",published:"NOT_VERIFIED",sourceSha256:String(row.source_sha256).trim().toLowerCase()};
     return { status:"RECORDED", state:row.state, publicationAuthorized:row.publication_authorized,
       version:row.version, sourceSha256:String(row.source_sha256).trim(), eventTime:row.event_time??null,
       capturedAt:iso(row.captured_at), persistedAt:iso(row.created_at), published:"NOT_VERIFIED" };

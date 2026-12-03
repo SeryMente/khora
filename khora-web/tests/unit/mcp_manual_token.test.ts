@@ -282,3 +282,27 @@ test("discovery advertises restricted manual Bearer separately from OAuth granta
   assert.deepEqual(metadata.khora_manual_bearer.profiles,[{scope:"dictado:read",exclusive:true,expires_in_seconds:86400,read_only:true}]);
   assert.equal(metadata.khora_manual_bearer.control_path,"/sistema/mcp");
 });
+
+test("manual Dictado credentials fail closed when malformed, expired or revoked between reads",async()=>{
+  let selected=0,updated=0,active=true,race=false;
+  const mock={
+    query:async(sql:string)=>{
+      if(sql.includes("FROM mcp_manual_tokens")){
+        selected++;assert.match(sql,/revocado_en IS NULL AND expira_en > NOW/);
+        return {rowCount:active?1:0,rows:active?[{id:"33333333-3333-3333-3333-333333333333",scope:"dictado:read"}]:[]};
+      }
+      if(sql.includes("UPDATE mcp_manual_tokens")){
+        updated++;assert.match(sql,/revocado_en IS NULL AND expira_en > NOW/);
+        return {rowCount:race?0:1,rows:[]};
+      }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  setDbForTesting(mock);
+  try{
+    assert.equal(await authenticateManualMcpToken("khora_mcp_v1_bad"),null);assert.equal(selected,0);
+    active=false;assert.equal(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)),null);assert.equal(updated,0);
+    active=true;race=true;assert.equal(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)),null);assert.equal(updated,1);
+    race=false;assert.ok(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)));assert.equal(updated,2);
+  }finally{resetDbForTesting()}
+});
