@@ -23,7 +23,12 @@ test.beforeEach(async({page})=>{
 const field=(page:any)=>page.locator('[data-ui-id="ingreso.textarea"]');
 test('entrada limpia; nada restaura ni inicia micrófono por abrir',async({page})=>{
  expect(await page.evaluate(()=>{const nav=document.querySelector('nav[aria-label="Barra de sistema"]')!;const shell=nav.parentElement!;return shell.getBoundingClientRect().height>=nav.getBoundingClientRect().height&&getComputedStyle(shell).backgroundColor!=='rgba(0, 0, 0, 0)';})).toBe(true);await expect(field(page)).toHaveValue('');await expect(page.getByRole('img',{name:'Micrófono en espera'})).toBeVisible();await expect(page.getByRole('button',{name:'Recuperar capturas',exact:false})).toBeVisible();
- await expect(page.locator('[data-ui-id="ingreso.stats"]')).not.toBeVisible();await expect(page.locator('[data-ui-id="ingreso.btn-chrome"]')).toHaveCount(0);
+ await expect(page.locator('[data-ui-id="ingreso.stats"]')).not.toBeVisible();
+ const chrome=page.locator('[data-ui-id="ingreso.btn-chrome"]');
+ // C047 exposes the optional dialogue control directly; merely opening Ingreso never starts capture.
+ await expect(chrome).toBeVisible();await expect(chrome).toBeEnabled();await expect(chrome).toHaveAttribute('aria-expanded','false');
+ await expect(page.locator('[data-ui-id="ingreso.organizar-dialogo"]')).toHaveCount(0);
+ await expect(page.locator('[data-ui-id="ingreso.btn-detener"]')).toHaveCount(0);
  expect(await page.evaluate(()=>{const a=document.querySelector('[data-ui-id="ingreso.btn-archivar"]')!.getBoundingClientRect(),n=document.querySelector('nav[aria-label="Barra de sistema"]')!.getBoundingClientRect();return a.bottom<n.top;})).toBe(true);
  await page.screenshot({path:'test-results/ingreso-desktop-empty.png',fullPage:true});
 });
@@ -52,7 +57,31 @@ test('móvil: sin desbordamientos, panel usable y captura intacta',async({page})
  await page.getByRole('button',{name:'Recuperar capturas',exact:false}).click();await page.screenshot({path:'test-results/ingreso-mobile-recovery.png',fullPage:true});expect(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await page.getByRole('button',{name:'Cerrar recuperaciones'}).click();await expect(field(page)).toHaveValue('');
 });
 test('actividad de audio conectada al flujo real del grabador',async({page})=>{
- await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();await expect(page.getByRole('img',{name:'Actividad real del micrófono'})).toBeVisible();await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText('Micrófono activo');await expect.poll(()=>page.getByRole('img',{name:'Actividad real del micrófono'}).evaluate((c:any)=>{const pixels=c.getContext('2d').getImageData(0,0,240,30).data;return pixels.some((x:number,i:number)=>i%4===3&&x>0);})).toBe(true);await expect(page.locator('[data-ui-id="ingreso.aviso-degradado"]')).toContainText('pendiente');expect(await page.locator('[data-ui-id="ingreso.aviso-degradado"]').evaluate(el=>el.getBoundingClientRect().bottom<document.querySelector('nav[aria-label="Barra de sistema"]')!.getBoundingClientRect().top)).toBe(true);await page.screenshot({path:'test-results/ingreso-desktop-recording.png',fullPage:true});await page.locator('[data-ui-id="ingreso.btn-detener"]').click();await expect(page.getByRole('img',{name:'Micrófono en espera'})).toBeVisible();
+ const rejected=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/audio'&&r.request().method()==='POST'&&r.status()===400);
+ await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();await expect(page.getByRole('img',{name:'Actividad real del micrófono'})).toBeVisible();await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText('Micrófono activo');await expect.poll(()=>page.getByRole('img',{name:'Actividad real del micrófono'}).evaluate((c:any)=>{const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+ // The idle placeholder occupies only the four center rows. Detect real analyser amplitude, not placeholder pixels.
+ return pixels.some((x:number,i:number)=>i%4===3&&x>0&&Math.abs(Math.floor(i/(c.width*4))+0.5-c.height/2)>3);})).toBe(true);const failed=await rejected;
+ expect((await failed.json()).error).toBe('synthetic_unavailable_audio_server');
+ // The current custody contract exposes upload failure in the persistent storage status,
+ // not the unrelated ASR degradation notice. Require actual rejection and retained local audio.
+ const status=page.locator('[data-ui-id="ingreso.custodia-status"]');
+ await expect(status).toContainText('confirmación remota pendiente');
+ await expect(status).toContainText('Conserva esta pestaña o exporta');
+ expect(await status.evaluate(el=>el.getBoundingClientRect().bottom<document.querySelector('nav[aria-label="Barra de sistema"]')!.getBoundingClientRect().top)).toBe(true);
+ const detail=page.locator('details').filter({has:page.getByText('Detalle de sincronización de audio',{exact:true})});
+ await expect(detail).toBeVisible();
+ await detail.locator('summary').click();
+ await expect(detail).toContainText('Copia local confirmada.');
+ await expect(detail).toContainText('HTTP 400');
+ await expect(detail).toContainText('No se archivará como completo');
+ await detail.locator('summary').click();
+ await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeDisabled();
+ await page.screenshot({path:'test-results/ingreso-desktop-recording.png',fullPage:true});
+ const checkpoint=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/dictado/checkpoint'&&r.method()==='POST'&&r.postDataJSON()?.fuenteEntrada==='microfono');
+ await page.locator('[data-ui-id="ingreso.btn-detener"]').click();
+ await expect(page.getByRole('img',{name:'Micrófono en espera'})).toBeVisible();
+ expect((await checkpoint).postDataJSON().mode).toBe('dictado');
+ await expect(status).toContainText('confirmación remota pendiente');
 });
 test('opciones secundarias y tema claro conservan orden visual',async({page})=>{
  await page.evaluate(()=>document.documentElement.dataset.theme='light');await page.getByRole('button',{name:'Más opciones de captura'}).click();await expect(page.locator('[data-ui-id="ingreso.btn-chrome"]')).toBeVisible();await page.screenshot({path:'test-results/ingreso-desktop-light.png',fullPage:true});
@@ -69,4 +98,16 @@ test('preparación fallida explica bloqueo y permite reintentar sin perder texto
 });
 test('sin sesión no se habilita el micrófono ni se presenta como listo',async({page})=>{
  await page.route('**/api/dictado/checkpoint**',route=>{const u=new URL(route.request().url());if(u.searchParams.get('bootstrap')==='1')return route.fulfill({status:401,json:{error:'no_autenticado'}});return route.fallback();});await page.reload();await expect(page.locator('[data-ui-id="ingreso.btn-iniciar"]')).toBeDisabled();await expect(page.locator('[data-ui-id="ingreso.custodia-status"]')).toContainText('Inicia sesión');await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toHaveText('Captura no preparada');await expect(page.locator('[data-ui-id="ingreso.btn-detener"]')).toHaveCount(0);
+});
+
+test('un nuevo checkpoint manual declara Dictado sin metadata inventada de Crónica',async({page})=>{
+ const content='Contenido manual sintético para verificar modalidad.';
+ const checkpoint=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/dictado/checkpoint'&&r.method()==='POST'&&r.postDataJSON()?.texto===content);
+ await field(page).fill(content);
+ await page.locator('[data-ui-id="ingreso.btn-confirmar-edicion"]').click();
+ const payload=(await checkpoint).postDataJSON();
+ expect(payload.mode).toBe('dictado');expect(payload.fuenteEntrada).toBe('texto');
+ expect(payload.publicationIntentId).toBeUndefined();expect(payload.autoPublish).toBeUndefined();
+ expect(payload.eventTime).toBeUndefined();
+ await expect(field(page)).toHaveValue(content);
 });

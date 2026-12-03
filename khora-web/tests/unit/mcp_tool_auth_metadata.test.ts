@@ -105,3 +105,25 @@ test("Jules scopes flow through OAuth metadata, consent, token exchange, manual 
   assert.match(route, /const julesTool = \(/);
   assert.doesNotMatch(route, /gatedTool\("jules_/);
 });
+
+test("local recovery inventory and synchronization require explicit browser consent and preserve originals",()=>{
+  const page=fs.readFileSync(path.join(root,"app/sistema/mcp/page.tsx"),"utf8");
+  assert.ok(page.includes("onClick={cargarInventarioLocal}"));
+  assert.ok(page.includes("onClick={()=>sincronizarSeleccionLocal(item)}"));
+  assert.ok(page.includes("Consultar únicamente el inventario"));
+  assert.ok(page.includes("Sincronizar únicamente esta selección"));
+  assert.match(page,/owner!==localOwner/);
+  assert.match(page,/receipt.sha256!==expected/);
+  assert.ok(!page.includes("await confirmarAudioLocal(") && !page.includes("await cerrarSnapshotLocal("));
+  assert.match(page,/No se enviará texto ni audio/);
+});
+
+test("local synchronization separates unbound session audio from historical revisions and preserves source ids",()=>{
+  const page=fs.readFileSync(path.join(root,"app/sistema/mcp/page.tsx"),"utf8");
+  assert.ok(page.includes('let revision=snap'));
+  assert.ok(page.includes('sourceRevision:snap.revisionId'));
+  assert.ok(page.includes('revision={...snap,revisionId:derived'));
+  assert.ok(page.includes('receipt.revisionId!==revision.revisionId'));
+  assert.ok(page.includes('selected.has(p.part)'));
+  assert.ok(page.includes('sessionId+":audio"'));
+});

@@ -21,3 +21,14 @@
 .cronicaPublish{display:flex;align-items:flex-start;gap:10px;margin:0 0 14px;padding:10px 14px;border:1px solid var(--studio-line);border-radius:8px;font-size:13px;color:var(--studio-ink,var(--khora-ink))}
 .cronicaPublish input{width:17px;height:17px;margin:2px 0 0;accent-color:var(--khora-ink);flex-shrink:0}
 @media(max-width:680px){.modeSelector{margin-bottom:12px}.cronicaPanel{padding:14px 12px}.cronicaPanel ul{grid-template-columns:1fr}.cronicaPublish{font-size:12px}}
+
+/* Keep the archive action above the fixed system dock on compact desktop windows.
+   Preserve the full-height editor on larger displays and the existing mobile layout. */
+@media(min-width:681px) and (max-height:820px){
+  .studio{padding-top:20px;padding-bottom:16px}
+  .heading{margin-bottom:16px}
+  .editor{padding-top:20px;padding-bottom:8px}
+  .textarea{min-height:clamp(120px,calc(100dvh - 610px),240px)}
+  .capturebar,.sheetfooter{padding-top:12px;padding-bottom:12px}
+  .bottombar{padding-top:12px}
+}
