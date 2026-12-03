@@ -34,7 +34,7 @@ const messages: Record<string, [string, string, string, boolean]> = {
   MCP_OAUTH_METADATA_INVALID: ["La configuración de conexión de esta aplicación no cumple los requisitos de Khora.", "Quien mantiene la aplicación debe revisar su registro y el método de conexión admitido.", "validation", false],
   MANUAL_TOKEN_SCOPE_INVALID: ["Los permisos elegidos para esta credencial no están admitidos o están repetidos.", "Elige permisos de la lista de Khora, sin repetirlos y solo los necesarios.", "validation", false],
   MANUAL_TOKEN_SCOPE_REQUIRED: ["No elegiste ningún permiso para esta credencial de acceso.", "Elige al menos un permiso, solo de los necesarios para la tarea.", "validation", false],
-  MANUAL_TOKEN_EXPIRY_INVALID: ["La duración elegida para la credencial de acceso no está admitida.", "Elige 30, 90 o 365 días.", "validation", false],
+  MANUAL_TOKEN_EXPIRY_INVALID: ["La duración elegida para la credencial de acceso no está admitida.", "Elige 30, 90 o 365 días para permisos anteriores; Dictado exclusivo admite 24 horas.", "validation", false],
   MANUAL_TOKEN_ACTOR_INVALID: ["Khora no pudo reconocer una sesión de usuario válida.", "Vuelve a iniciar sesión en Khora.", "authorization", false],
   MANUAL_TOKEN_ID_REQUIRED: ["Falta indicar qué credencial de acceso quieres gestionar.", "Selecciona la credencial en la lista de Khora. No envíes su valor secreto.", "validation", false],
   MANUAL_TOKEN_ID_INVALID: ["La referencia de la credencial de acceso no tiene el formato esperado.", "Selecciona una credencial de la lista de Khora; no uses su valor secreto como referencia.", "validation", false],

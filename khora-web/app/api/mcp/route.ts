@@ -32,7 +32,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeMcpTool, type McpToolName } from "@/lib/server/mcp-tool-contract";
+import { describeMcpTool, DICTADO_MCP_TOOLS, type McpToolName } from "@/lib/server/mcp-tool-contract";
 import { normativeReceiptSchema } from "@/lib/server/normative-receipt-schema";
 import {
   toolKhoraResumen,
@@ -44,7 +44,7 @@ import {
 import { toolKhoraUiReview } from "@/lib/server/mcp-ui-review";
 import { toolKhoraEstadoVivo, toolKhoraEventosRecientes, toolKhoraObservacionInstantanea, toolKhoraEventosDesde } from "@/lib/server/mcp-observability";
 import { assertNormativeTurnOpen, openNormativeTurn, applyNormativePrinciple, verifyNormativeTurn, releaseNormativeTurn } from "@/lib/server/mcp-normative";
-import { authenticateManualMcpToken, MANUAL_MCP_TOKEN_PREFIX } from "@/lib/server/mcp-manual-token";
+import { authenticateManualMcpToken, MANUAL_MCP_TOKEN_PREFIX, DICTADO_MANUAL_SCOPE } from "@/lib/server/mcp-manual-token";
 import { getCurrentSiSnapshot, getCurrentMethodologySnapshot, getCurrentVerifierInfo } from "@/lib/server/norm-check";
 import { assertNormativeRuntimeContext, REASONING_MODES, REQUIRED_OUTPUT_FORMAT_VERSION, REQUIRED_PLATFORM, type ReasoningMode } from "@/lib/server/normative-runtime";
 
@@ -194,18 +194,23 @@ async function handleMcpRequest(req: NextRequest) {
     tokenGeneration = payload.gen;
   }
 
+  // Only an exclusively scoped, hash-backed manual token may use this profile.
+  // Never reinterpret OAuth or an existing broad credential as a Dictado token.
+  const dictadoOnly = scopes.includes(DICTADO_MANUAL_SCOPE);
+  if (dictadoOnly && (!manualToken || scopes.length !== 1)) return makeUnauthorizedResponse(config);
+
   // El Bearer puede ser OAuth (JWT) o un token manual opaco gestionado por KHORA.
   if (
     !actor ||
     !Number.isSafeInteger(tokenGeneration) ||
-    (!scopes.includes("custodia:metadata:read") && !scopes.includes("custodia:content:read") && !scopes.includes("custodia:integrity:verify") && !scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
+    (!dictadoOnly && !scopes.includes("custodia:metadata:read") && !scopes.includes("custodia:content:read") && !scopes.includes("custodia:integrity:verify") && !scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
   ) {
     return makeUnauthorizedResponse(config);
   }
 
   // Every read-capable identity is pinned to the single configured Custodia owner.
   // Tool SQL predicates remain mandatory; this is the global authentication boundary.
-  const ownerReadScopes = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
+  const ownerReadScopes = new Set([DICTADO_MANUAL_SCOPE, "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
   if (scopes.some((scope) => ownerReadScopes.has(scope))) {
     if (actor.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) {
       return NextResponse.json(
@@ -216,7 +221,7 @@ async function handleMcpRequest(req: NextRequest) {
     actor = config.allowedEmail;
   }
 
-  const requireScope = (scope: "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify" | "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
+  const requireScope = (scope: typeof DICTADO_MANUAL_SCOPE | "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify" | "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
     scopes.includes(scope)
       ? null
       : scopeFailure(config, scope, correlation_id);
@@ -255,6 +260,7 @@ async function handleMcpRequest(req: NextRequest) {
     inputSchema: z.ZodRawShape,
     handler: (args: any) => Promise<any>,
   ) => {
+    if (dictadoOnly) return; // No global data, runtime, or normative mutation handlers in this profile.
     const observedHandler = async (args: any, requireTurn: boolean) => {
       const context = { operation: name, correlation_id };
       try {
@@ -283,6 +289,7 @@ async function handleMcpRequest(req: NextRequest) {
 
   // Jules has its own scopes; the single configured developer owner does not need a normative-turn token for routine development actions.
   const julesTool = (name: McpToolName, description: string, inputSchema: z.ZodRawShape, handler: (args: any) => Promise<any>) => {
+    if (dictadoOnly) return;
     toolsList.push(describeMcpTool(name, description, inputSchema));
     return mcpServer.tool(name, description, inputSchema, async (args: any) => {
       try { return await handler(args); }
@@ -297,9 +304,10 @@ async function handleMcpRequest(req: NextRequest) {
     inputSchema: z.ZodRawShape,
     handler: (args: any) => Promise<any>,
   ) => {
-    toolsList.push(describeMcpTool(name, description, inputSchema));
+    if (dictadoOnly && !DICTADO_MCP_TOOLS.includes(name)) return;
+    toolsList.push(describeMcpTool(name, description, inputSchema, dictadoOnly ? [DICTADO_MANUAL_SCOPE] : undefined));
     return mcpServer.tool(name, description, inputSchema, async (args: any) => {
-      const denied = requireScope(requiredScope);
+      const denied = requireScope(dictadoOnly ? DICTADO_MANUAL_SCOPE : requiredScope);
       if (denied) return denied;
       try {
         const result = await handler(args);
@@ -496,8 +504,14 @@ async function handleMcpRequest(req: NextRequest) {
     {
       limite: z.number().int().min(1).max(100).optional(),
       cursor: z.string().max(2048).optional(),
+      ...(dictadoOnly ? {
+        modalidad: z.enum(["dictado","cronica","dialogo","desconocida"]).optional(),
+        estado: z.string().trim().min(1).max(80).optional(),
+        desde: z.string().datetime({offset:true}).optional(),
+        hasta: z.string().datetime({offset:true}).optional(),
+      } : {}),
     },
-    async (args: any) => toolKhoraCustodiaCatalogo(actor, args),
+    async (args: any) => toolKhoraCustodiaCatalogo(actor, args, undefined, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_archivos", "custodia:metadata:read",
     "Inventario paginado del archivo de Custodia del propietario. Devuelve metadatos, estado, folio, hashes y datos de audio sin transcripción ni URLs de almacenamiento.",
@@ -505,7 +519,7 @@ async function handleMcpRequest(req: NextRequest) {
       limite: z.number().int().min(1).max(100).optional(),
       offset: z.number().int().nonnegative().optional(),
     },
-    async (args: any) => toolKhoraCustodiaArchivos(actor, args),
+    async (args: any) => toolKhoraCustodiaArchivos(actor, args, undefined, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_revisiones", "custodia:metadata:read",
     "Historial paginado de revisiones remotas de una sesión, con tiempos de persistencia, SHA y estado del manifiesto/partes; no devuelve texto, snapshots ni URLs.",
@@ -521,8 +535,15 @@ async function handleMcpRequest(req: NextRequest) {
     {
       session_id: z.string().trim().min(1).max(200),
       revision_id: z.string().uuid().optional(),
+      ...(dictadoOnly?{
+        parte_offset:z.number().int().min(0).max(10000).optional(),
+        turno_offset:z.number().int().min(0).max(10000).optional(),
+        segmento_offset:z.number().int().min(0).max(10000).optional(),
+        observacion_antes_de:z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
+        observacion_limite:z.number().int().min(1).max(100).optional(),
+      }:{}),
     },
-    async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args),
+    async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args, undefined, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_leer_archivo", "custodia:content:read",
     "Lee la transcripción archivada del propietario por folio o UUID, con posibilidad de seleccionar una versión histórica.",
@@ -530,19 +551,20 @@ async function handleMcpRequest(req: NextRequest) {
       id: z.string().trim().min(1).max(128),
       version: z.number().int().positive().optional(),
     },
-    async (args: any) => toolKhoraLeerVolcado(actor, args),
+    async (args: any) => toolKhoraLeerVolcado(actor, args, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_leer_audio", "custodia:content:read",
-    "Lee bytes reales del audio original o MP3 por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
+    dictadoOnly ? "Lee original por parte/fuente, MP3 o master WAV derivado de Diálogo, por bloques con SHA de continuación." : "Lee bytes reales del audio original o MP3 por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
     {
       id: z.string().trim().min(1).max(200),
-      formato: z.enum(["original", "mp3"]).optional(),
+      formato: (dictadoOnly ? z.enum(["original", "mp3", "master_wav"]) : z.enum(["original", "mp3"])).optional(),
+      ...(dictadoOnly ? { fuente: z.enum(["microphone","chrome_tab"]).optional() } : {}),
       parte: z.number().int().positive().optional(),
       offset_bytes: z.number().int().nonnegative().optional(),
       limite_bytes: z.number().int().min(1).max(262144).optional(),
       sha256_esperado: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
     },
-    async (args: any) => toolKhoraLeerAudio(actor, args),
+    async (args: any) => toolKhoraLeerAudio(actor, args, dictadoOnly),
   );
   custodiaReadTool("khora_custodia_verificar_integridad", "custodia:integrity:verify",
     "Relee objetos originales cifrados desde B2, descifra en memoria y compara bytes/SHA-256 por partes. Devuelve VERIFIED/MISMATCH/MISSING/UNVERIFIABLE con límites de lectura; no expone URLs ni bytes y no modifica el objeto.",

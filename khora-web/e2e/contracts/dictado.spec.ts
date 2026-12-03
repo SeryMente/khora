@@ -29,6 +29,8 @@ test('Dictado retains canonical tokens, icons and safe layout after recovery red
     const bottom = await page.locator('[data-ui-id="ingreso.btn-archivar"]').boundingBox();
     const dock = await page.locator('nav[aria-label="Barra de sistema"]').boundingBox();
     expect(bottom!.y + bottom!.height).toBeLessThan(dock!.y);
+    // At compact desktop height the primary archive action must remain accessible above the dock.
+    expect(bottom!.height).toBeGreaterThanOrEqual(44);
     const html = await main.innerHTML();
     expect(html).not.toContain('class="cora-');
     for (const legacy of ['#b00', '#a60', '#070']) expect(html).not.toContain(legacy);
