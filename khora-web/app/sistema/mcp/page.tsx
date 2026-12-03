@@ -21,7 +21,7 @@ interface ManualToken {
 }
 
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
-const SUPPORTED_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
+const SUPPORTED_SCOPES = ["dictado:read", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
 const DEFAULT_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"] as const;
 
 function formatDate(value: string | null) {
@@ -67,9 +67,16 @@ export default function PaginaMcpRevocacion() {
   }, []);
 
   function toggleScope(scope: string) {
-    setSelectedScopes((current) =>
-      current.includes(scope) ? current.filter((item) => item !== scope) : [...current, scope],
-    );
+    if (scope === "dictado:read") {
+      setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
+      setExpiresInDays(1);
+      setLabel("Dictado MCP");
+      return;
+    }
+    if (selectedScopes.includes("dictado:read")) setExpiresInDays(30);
+    setSelectedScopes((current) => current.includes(scope)
+      ? current.filter(item => item !== scope)
+      : [...current.filter(item => item !== "dictado:read"), scope]);
   }
 
   async function copiar(text: string, tipo: string) {
@@ -97,7 +104,7 @@ export default function PaginaMcpRevocacion() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scopes: selectedScopes,
-          expires_in_days: expiresInDays,
+          expires_in_days: selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays),
           etiqueta: label,
         }),
       });
@@ -243,19 +250,20 @@ export default function PaginaMcpRevocacion() {
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             />
             <select
-              value={expiresInDays}
+              value={selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays)}
               onChange={(event) => setExpiresInDays(Number(event.target.value))}
               className="p-3 text-sm border bg-transparent"
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             >
-              <option value={30}>30 días</option>
-              <option value={90}>90 días</option>
-              <option value={365}>365 días</option>
+              {selectedScopes.includes("dictado:read")
+                ? <option value={1}>24 horas — solo Dictado</option>
+                : <><option value={30}>30 días</option><option value={90}>90 días</option><option value={365}>365 días</option></>}
             </select>
           </div>
 
           <div className="space-y-2">
             <span className="text-xs uppercase opacity-60">Scopes del token</span>
+            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
             <div className="grid gap-2 sm:grid-cols-3">
               {SUPPORTED_SCOPES.map((scope) => (
                 <label
