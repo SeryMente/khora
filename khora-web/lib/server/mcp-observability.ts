@@ -247,3 +247,26 @@ export async function toolKhoraEventosDesde(args: {
     eventos: events,
   };
 }
+
+/** Separate least-privilege projection. Never use the global runtime tools with Dictado credentials. */
+export async function toolKhoraDictadoObservacion(actor:string, sessionId:string, db:{query:(sql:string,params?:any[])=>Promise<{rows:any[]}>}=getMcpReadOnlyDb()) {
+  try {
+    // Re-check owner on every read and project only bounded, schema-shaped metadata.
+    const r=await db.query(
+      "SELECT e.id::text,e.event_uuid,e.event_id,e.fase,e.outcome,e.estado,e.sequence,e.duration_ms,e.reason_code,e.correlacion_id,e.causation_id,e.cliente_en,e.servidor_en " +
+      "FROM eventos_sistema e WHERE e.session_id=$2 AND e.fase='dictado' AND e.component='ingreso_workspace' " +
+      "AND EXISTS (SELECT 1 FROM dictado_session s LEFT JOIN volcado v ON v.id=s.volcado_id WHERE s.session_id=e.session_id AND COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$1) " +
+      "ORDER BY e.id DESC LIMIT 21",[actor,sessionId]);
+    const identifier=(v:unknown)=>typeof v==="string"&&/^[A-Za-z0-9_.:-]{1,80}$/.test(v)?v:null;
+    const date=(v:unknown)=>v!=null&&Number.isFinite(Date.parse(String(v)))?new Date(String(v)).toISOString():null;
+    const items=r.rows.slice(0,20).map(e=>({id:identifier(e.id),eventId:identifier(e.event_id),eventUuid:identifier(e.event_uuid),
+      phase:e.fase==="dictado"?"dictado":null,outcome:identifier(e.outcome),state:identifier(e.estado),
+      sequence:Number.isSafeInteger(Number(e.sequence))?Number(e.sequence):null,
+      durationMs:e.duration_ms!=null&&Number.isFinite(Number(e.duration_ms))?Number(e.duration_ms):null,reasonCode:identifier(e.reason_code),
+      correlationId:identifier(e.correlacion_id),causationId:identifier(e.causation_id),clientAt:date(e.cliente_en),serverAt:date(e.servidor_en)}));
+    return {status:"READ",sessionId,items,limit:20,hasMore:r.rows.length>20,semantics:"Persisted remote telemetry; not current browser state or physical permission."};
+  } catch(error) {
+    const code=(error as {code?:string})?.code;
+    return {status:code==="42501"?"UNAVAILABLE_READ_GRANT":code==="42P01"?"SCHEMA_UNAVAILABLE":"READ_UNAVAILABLE",sessionId,items:[],hasMore:null};
+  }
+}

@@ -2,8 +2,7 @@ import { McpDiagnosticError, diagnose, type McpDiagnostic } from "./mcp-diagnost
 // @l0 L0-002 §4 · @req MCP-TOOL-01/REQ-1
 import { getMcpReadOnlyDb } from "./mcp-db";
 import { descifrarTexto } from "./cripto";
-import { assertCustodiaReadOnlyRole, dictadoArchivePredicate } from "./mcp-custodia";
-import { createHash } from "node:crypto";
+import { assertCustodiaReadOnlyRole, dictadoArchivePredicate, verifyMcpArchiveText } from "./mcp-custodia";
 
 /**
  * Mapeo 1:1 para plegar acentos preservando exactamente las posiciones de los índices
@@ -215,11 +214,7 @@ export async function toolKhoraLeerVolcado(actor: string, args: {
   const db = getMcpReadOnlyDb();
   await assertCustodiaReadOnlyRole(db);
   const volcadoId = await resolverVolcadoId(actor, args.id, dictadoOnly);
-  const verifyText = (text: string, sha: unknown, failed: boolean) => {
-    if (failed) return "UNREADABLE";
-    if (typeof sha !== "string" || !/^[0-9a-f]{64}$/i.test(sha.trim())) return "NOT_RECORDED";
-    return createHash("sha256").update(text, "utf8").digest("hex") === sha.trim().toLowerCase() ? "VERIFIED" : "MISMATCH";
-  };
+  const verifyText = verifyMcpArchiveText;
 
   if (!volcadoId) {
     throw new McpDiagnosticError("MCP_VOLCADO_NOT_FOUND");
