@@ -752,3 +752,19 @@ test("Absent handoff table is a diagnosed schema dependency, not a confirmed emp
   const result=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
   assert.equal(result.capture?.publicationIntent?.handoff?.status,"SCHEMA_UNAVAILABLE");
 });
+
+test("explicit normal capture checkpoints enter Dictado catalog; ambiguous historical snapshots do not",async()=>{
+  const a={total:2,fingerprint:FP_A,...catalogRow("session-a","2026-10-30T12:00:00.000Z"),revision_id:REVISION_1};
+  const b={total:2,fingerprint:FP_A,...catalogRow("session-b","2026-10-30T11:00:00.000Z"),revision_id:REVISION_2};
+  const actualCaptureShape={sessionId:"session-a",revisionId:REVISION_1,clientAt:1793361600000,texto:"synthetic",parcial:"",titulo:"",fuenteEntrada:"microfono",duracionSeg:5,audioPartes:[],mode:"dictado"};
+  const legacy={...actualCaptureShape,sessionId:"session-b",revisionId:REVISION_2,mode:undefined};
+  const db=mockDb(sql=>{
+    if(sql.includes("WITH owned AS"))return {rows:[a,b]};
+    if(sql.includes("revision_id::text=ANY"))return {rows:[actualCaptureShape,legacy].map(x=>({session_id:x.sessionId,revision_id:x.revisionId,snapshot:cifrarTexto(JSON.stringify(x))}))};
+    return {rows:[]};
+  });
+  const result=await toolKhoraCustodiaCatalogo(ACTOR,{limite:2,modalidad:"dictado"},db,true);
+  assert.deepEqual(result.items.map(x=>[x.sessionId,x.modality]),[["session-a","dictado"]]);
+  assert.equal(result.page.unknownModalities,1);
+  assert.ok(!JSON.stringify(result).includes("synthetic"));
+});
