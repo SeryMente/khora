@@ -57,6 +57,32 @@ test('móvil: sin desbordamientos, panel usable y captura intacta',async({page})
  await page.getByRole('button',{name:'Recuperar capturas',exact:false}).click();await page.screenshot({path:'test-results/ingreso-mobile-recovery.png',fullPage:true});expect(await page.getByRole('dialog').evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);await page.getByRole('button',{name:'Cerrar recuperaciones'}).click();await expect(field(page)).toHaveValue('');
 });
 test('actividad de audio conectada al flujo real del grabador',async({page})=>{
+ // Inject a deterministic synthetic microphone stream, not fake analyser pixels.
+ // The product still uses its real MediaRecorder, the same stream and its own AudioContext.
+ await page.evaluate(()=>{
+   navigator.mediaDevices.getUserMedia=async()=>{
+     const ctx=new AudioContext(); const tone=ctx.createOscillator(),gain=ctx.createGain(),destination=ctx.createMediaStreamDestination();
+     tone.frequency.value=440;gain.gain.value=.35;tone.connect(gain);gain.connect(destination);tone.start();
+     await ctx.resume();(window as any).__syntheticTestMic={ctx,tone};
+     return destination.stream;
+   };
+ });
+ const localEvidence=()=>page.evaluate(async(owner)=>{
+   const db=await new Promise<IDBDatabase>((resolve,reject)=>{const request=indexedDB.open("khora-custodia-v1",1);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);});
+   try{
+     const get=async(store:string,key?:string)=>new Promise<any>((resolve,reject)=>{const st=db.transaction(store).objectStore(store),r=key===undefined?st.getAll():st.get(key);r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)});
+     const rows=(await get("records")).filter((x:any)=>x.owner===owner),key=await get("keys",owner);
+     if(!key)return null;
+     const decrypt=(row:any)=>crypto.subtle.decrypt({name:"AES-GCM",iv:row.iv,additionalData:new TextEncoder().encode(owner+":"+row.id)},key,row.data);
+     const snapshots=rows.filter((x:any)=>x.kind==="snapshot");
+     for(const row of snapshots){
+       const snapshot=JSON.parse(new TextDecoder().decode(await decrypt(row)));
+       const audio=rows.find((x:any)=>x.kind==="audio"&&x.sessionId===snapshot.sessionId);
+       if(audio){const data=await decrypt(audio);return {mode:snapshot.mode,source:snapshot.fuenteEntrada,localAudio:data.byteLength>0,confirmedParts:snapshot.audioPartes.length};}
+     }
+     return null;
+   }finally{db.close()}
+ },owner);
  const rejected=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/audio'&&r.request().method()==='POST'&&r.status()===400);
  await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();await expect(page.getByRole('img',{name:'Actividad real del micrófono'})).toBeVisible();await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText('Micrófono activo');await expect.poll(()=>page.getByRole('img',{name:'Actividad real del micrófono'}).evaluate((c:any)=>{const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
  // The idle placeholder occupies only the four center rows. Detect real analyser amplitude, not placeholder pixels.
@@ -77,11 +103,12 @@ test('actividad de audio conectada al flujo real del grabador',async({page})=>{
  await detail.locator('summary').click();
  await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeDisabled();
  await page.screenshot({path:'test-results/ingreso-desktop-recording.png',fullPage:true});
- const checkpoint=page.waitForRequest(r=>new URL(r.url()).pathname==='/api/dictado/checkpoint'&&r.method()==='POST'&&r.postDataJSON()?.fuenteEntrada==='microfono');
+ // The capture contains only audio whose upload was rejected: no confirmed remote audio may be invented.
+ await expect.poll(localEvidence).toEqual({mode:"dictado",source:"microfono",localAudio:true,confirmedParts:0});
  await page.locator('[data-ui-id="ingreso.btn-detener"]').click();
  await expect(page.getByRole('img',{name:'Micrófono en espera'})).toBeVisible();
- expect((await checkpoint).postDataJSON().mode).toBe('dictado');
  await expect(status).toContainText('confirmación remota pendiente');
+ await expect.poll(localEvidence).toEqual({mode:"dictado",source:"microfono",localAudio:true,confirmedParts:0});
 });
 test('opciones secundarias y tema claro conservan orden visual',async({page})=>{
  await page.evaluate(()=>document.documentElement.dataset.theme='light');await page.getByRole('button',{name:'Más opciones de captura'}).click();await expect(page.locator('[data-ui-id="ingreso.btn-chrome"]')).toBeVisible();await page.screenshot({path:'test-results/ingreso-desktop-light.png',fullPage:true});

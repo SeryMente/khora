@@ -1300,7 +1300,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
       const payload = {
         texto,
-        ...(metadataCronica(texto)),
+        ...(modoRegistroRef.current === "cronica" ? metadataCronica(texto) : {}),
         sessionId: sesionIdRef.current || null,
         titulo: titulo.trim().length > 0 ? titulo.trim() : null,
         audioUrl,
