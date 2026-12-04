@@ -85,7 +85,9 @@ for (const theme of ["dark", "light"]) {
             await expect(overlay).toHaveCSS("background-color", theme === "dark" ? "rgb(0, 0, 0)" : "rgb(244, 242, 239)");
             await expect(page.locator("body")).toHaveCSS("background-color", theme === "dark" ? "rgb(0, 0, 0)" : "rgb(244, 242, 239)");
             await expect(page.locator('[data-testid="khora-shell"]')).toHaveCount(1);
-            await expect(identity).toHaveScreenshot(`intervalo-${theme}-${viewport.width}.png`, { animations: "allow", threshold: 2 / 255, maxDiffPixelRatio: 0.001 });
+            // Preserve the original references on other platforms; Linux rasterization has its own baseline.
+            const platformSuffix = process.platform === "linux" ? "-linux" : "";
+            await expect(identity).toHaveScreenshot(`intervalo-${theme}-${viewport.width}${platformSuffix}.png`, { animations: "allow", threshold: 2 / 255, maxDiffPixelRatio: 0.001 });
             const initialVariant = await overlay.locator("svg").getAttribute("data-variant");
             for (const ms of [0, 130, 260, 500, 899, 900, 1050, 1199]) {
                 await overlay.evaluate((node, ms) => {
