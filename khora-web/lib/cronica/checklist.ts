@@ -34,7 +34,7 @@ function hasWhatHappened(text: string): boolean {
  * Recomputed from the current editor text on every edit.
  * Resolved tracks are therefore reversible and can never gate archiving.
  */
-export function analizarChecklistCronica(text: string, provisionalTail = ""): CronicaChecklist {
+export function analizarChecklistCronica(text: string, provisionalTail = "", revisionCoherent = true): CronicaChecklist {
   const full = extractEvidence(text);
   // Interim ASR may retract a mark, but it must not certify a new one.
   // Only strip a tail proven to be the exact visible, whitespace-delimited suffix.
@@ -43,7 +43,9 @@ export function analizarChecklistCronica(text: string, provisionalTail = ""): Cr
   const boundary = visible.length - tail.length;
   const hasVisibleTail = Boolean(tail && boundary >= 0 && visible.endsWith(tail) && (boundary === 0 || /\s/u.test(visible[boundary - 1])));
   const stable = hasVisibleTail ? extractEvidence(visible.slice(0, boundary).trimEnd()) : full;
-  const agree = (key: keyof typeof full) => full[key] !== null && stable[key] === full[key] ? full[key] : null;
+  // A mismatched tail or a transient editor revision is not proof of stability.
+  const eligible = revisionCoherent && (!tail || hasVisibleTail);
+  const agree = (key: keyof typeof full) => eligible && full[key] !== null && stable[key] === full[key] ? full[key] : null;
   const eventTime = agree("eventTime");
   const place = agree("place");
   const moment = agree("moment");

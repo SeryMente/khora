@@ -239,3 +239,15 @@ test("Crónica: refuses imagined or attributed places, unrelated event times and
   for(const text of ["Es veintinueve de febrero de dos mil veinticuatro, son las ocho.","Ayer fue el incidente. Hablo de ese mismo incidente: ocurrió a las nueve de la noche.","Son las dos de la tarde; hoy es lunes."])assert.ok(analizarChecklistCronica(text).eventTime,text);
   assert.equal(analizarChecklistCronica("No solo no estaba trabajando, estaba descansando.").tracks.find(t=>t.id==="momento")?.resolved,true);
 });
+
+test("Cronica: stale editor revisions or nonmatching provisional tails cannot certify marks",()=>{
+  const text = "Hoy a las ocho estaba en la oficina mientras preparaba la cena.";
+  const target = ["fecha_hora","lugar","momento"];
+  const resolved = (partial = "", coherent = true) =>
+    analizarChecklistCronica(text,partial,coherent).tracks.filter(t=>target.includes(t.id)&&t.resolved).map(t=>t.id);
+  assert.deepEqual(resolved(),target);
+  assert.deepEqual(resolved("No estoy ahi."),[]);
+  assert.deepEqual(resolved("",false),[]);
+  assert.deepEqual(resolved("mientras preparaba la cena.",false),[]);
+  assert.deepEqual(resolved("mientras preparaba la cena."),["fecha_hora","lugar"]);
+});
