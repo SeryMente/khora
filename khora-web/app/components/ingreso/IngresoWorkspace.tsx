@@ -7,7 +7,7 @@ import { verificarCierreCaptura } from "@/lib/audio/custodia";
 // @l0 L0-002-R · @req UI-04/INGRESO-INTEGRADO
 
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { guardarSnapshotLocal, guardarAudioLocal, recuperarLocal, confirmarAudioLocal, cerrarSnapshotLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { CHECKPOINT_IDLE_MS, CHECKPOINT_MAX_MS, AUDIO_CHECKPOINT_MS, LOCAL_CHECKPOINT_MS, nuevaRevision, textoRecuperable, type CapturaSnapshot } from "@/lib/custodia/contrato";
@@ -132,7 +132,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if (modoRegistroRef.current !== "cronica") return { mode: "dictado" as const };
     if (!capturedAtRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) capturedAtRef.current = new Date().toISOString();
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
-    const eventTime = analizarChecklistCronica(value + (partial ? "\n\n" + partial : "")).eventTime;
+    const eventTime = analizarChecklistCronica(value, partial).eventTime;
     return {
       mode: "cronica" as const,
       autoPublish: autoPublishRef.current,
@@ -1680,7 +1680,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setAutoPublishState(enabled);
     void guardarCheckpoint(true);
   };
-  const cronicaChecklist = modoRegistro === "cronica" ? analizarChecklistCronica(texto) : null;
+  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? analizarChecklistCronica(texto, parcial) : null, [modoRegistro, texto, parcial]);
 
   return (
     <>

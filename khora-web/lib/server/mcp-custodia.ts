@@ -829,7 +829,7 @@ export async function toolKhoraCustodiaLeerRecuperacion(
   const transcriptText = snapshot && typeof snapshot.texto === "string" ? snapshot.texto : text;
   const declaredParts = manifest.declaredParts;
   const safeSnapshot = dictadoOnly && shaStatus !== "VERIFIED" ? null : snapshot;
-  const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(text) : null;
+  const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(transcriptText, partialText) : null;
   const handoff = cronica ? await readDictadoHandoff(db, actor, sessionId, safeSnapshot.publicationIntentId, actualSha) : null;
   const observation = dictadoOnly ? await toolKhoraDictadoObservacion(actor, sessionId, db, {beforeId:args.observacion_antes_de,limit:args.observacion_limite}) : null;
   return {

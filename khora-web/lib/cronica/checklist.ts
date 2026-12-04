@@ -1,3 +1,5 @@
+import { extractEvidence } from "./evidencia";
+
 export type CronicaTrackId = "fecha_hora" | "lugar" | "momento" | "que_pasa";
 
 export type CronicaTrack = {
@@ -12,43 +14,6 @@ export type CronicaChecklist = {
   tracks: CronicaTrack[];
   completeCount: number;
 };
-
-/**
- * Conservative, local-only extraction for the Crónica checklist.
- * It never uses IP addresses, request headers, geolocation or a remote model.
- */
-const DATE_RE = /\b(?:hoy|ayer|anteayer|mañana|el\s+(?:lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo)(?:\s+pasado)?|este\s+(?:lunes|martes|miércoles|miercoles|jueves|viernes|sábado|sabado|domingo))\b|\b\d{1,2}[/-]\d{1,2}(?:[/-]\d{2,4})?\b|\b\d{1,2}\s+de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre)\b/i;
-const TIME_RE = /\b(?:a\s+las?\s+\d{1,2}(?::\d{2})?\s*(?:h|hrs?|am|pm)?|por\s+la\s+(?:mañana|tarde|noche)|de\s+madrugada|al\s+mediodía)\b/i;
-
-function cleanEvidence(value: string | undefined): string | null {
-  const cleaned = value?.replace(/\s+/g, " ").replace(/^[\s,.;:]+|[\s,.;:]+$/g, "").trim();
-  return cleaned ? cleaned.slice(0, 180) : null;
-}
-
-function findEventTime(text: string): string | null {
-  const date = DATE_RE.exec(text);
-  const time = TIME_RE.exec(text);
-  if (!date || !time) return null;
-  const distance = time.index >= date.index
-    ? time.index - (date.index + date[0].length)
-    : date.index - (time.index + time[0].length);
-  if (Math.abs(distance) > 80) return null;
-  const start = Math.min(date.index, time.index);
-  const end = Math.max(date.index + date[0].length, time.index + time[0].length);
-  return cleanEvidence(text.slice(start, end));
-}
-
-function findPlace(text: string): string | null {
-  const knownPlace = /\b(?:en|desde|hacia|hasta|cerca de|junto a|frente a|dentro de)\s+(?:(?:mi|el|la|los|las|un|una)\s+)?(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clínica|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estación|estacion|cafetería|cafeteria|centro)\b/i.exec(text);
-  if (knownPlace) return cleanEvidence(knownPlace[0]);
-  const namedPlace = /\b(?:en|desde|hacia|hasta|cerca de|junto a|frente a|dentro de)\s+(?:(?:el|la|los|las)\s+)?([A-ZÁÉÍÓÚÑ][\p{L}\p{M}'’.-]*(?:\s+[A-ZÁÉÍÓÚÑ][\p{L}\p{M}'’.-]*){0,3})/u.exec(text);
-  return cleanEvidence(namedPlace?.[0]);
-}
-
-function findMoment(text: string): string | null {
-  const match = /\b(?:al\s+(?:llegar|salir|despertar|levant(?:arme|arnos)|terminar|comenzar|empezar|volver|regresar|cerrar|abrir)|cuando\s+(?:lleg(?:ué|amos)|sal(?:í|imos)|despert(?:é|amos)|termin(?:é|amos)|volv(?:í|imos))|mientras\s+(?:esperaba|caminaba|trabajaba|comía|hablaba|conducía|descansaba)|después\s+de\s+(?:comer|desayunar|trabajar|salir|llegar)|antes\s+de\s+(?:comer|desayunar|dormir|salir|llegar)|durante\s+(?:la\s+)?(?:mañana|tarde|noche)|por\s+la\s+(?:mañana|tarde|noche)|al\s+mediodía|de\s+madrugada|camino\s+a\s+\w+)/i.exec(text);
-  return cleanEvidence(match?.[0]);
-}
 
 function hasWhatHappened(text: string): boolean {
   const normalized = text.trim();
@@ -69,10 +34,19 @@ function hasWhatHappened(text: string): boolean {
  * Recomputed from the current editor text on every edit.
  * Resolved tracks are therefore reversible and can never gate archiving.
  */
-export function analizarChecklistCronica(text: string): CronicaChecklist {
-  const eventTime = findEventTime(text);
-  const place = findPlace(text);
-  const moment = findMoment(text);
+export function analizarChecklistCronica(text: string, provisionalTail = ""): CronicaChecklist {
+  const full = extractEvidence(text);
+  // Interim ASR may retract a mark, but it must not certify a new one.
+  // Only strip a tail proven to be the exact visible, whitespace-delimited suffix.
+  const tail = provisionalTail.trim();
+  const visible = text.trimEnd();
+  const boundary = visible.length - tail.length;
+  const hasVisibleTail = Boolean(tail && boundary >= 0 && visible.endsWith(tail) && (boundary === 0 || /\s/u.test(visible[boundary - 1])));
+  const stable = hasVisibleTail ? extractEvidence(visible.slice(0, boundary).trimEnd()) : full;
+  const agree = (key: keyof typeof full) => full[key] !== null && stable[key] === full[key] ? full[key] : null;
+  const eventTime = agree("eventTime");
+  const place = agree("place");
+  const moment = agree("moment");
   const what = hasWhatHappened(text);
   const tracks: CronicaTrack[] = [
     { id: "fecha_hora", label: "Fecha y hora", resolved: Boolean(eventTime), evidence: eventTime },

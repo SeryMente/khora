@@ -115,3 +115,68 @@ test("Dictado normal mantiene interfaz y payload sin autorización de Integraci�
   expect(archiveRequests[0]).not.toHaveProperty("autoPublish");
   expect(archiveRequests[0]).not.toHaveProperty("publicationIntentId");
 });
+
+
+test("UI Crónica natural: actualización y revocación inmediata durante edición", async ({ page }) => {
+  const archiveRequests: any[] = [];
+  const snapshots: any[] = [];
+  await openIngreso(page, archiveRequests, snapshots);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
+  const row=(label:string)=>panel.locator("li").filter({has:page.getByText(label,{exact:true})});
+  await editor.fill("Hoy es jueves tres de diciembre de dos mil veintiséis, son las nueve y cuarto de la noche. Me encuentro en queretaro, haciendo una pausa entre llamadas.");
+  for(const label of ["Fecha y hora","Lugar","Momento"])await expect(row(label).getByLabel("Pista resuelta")).toBeVisible();
+  await editor.fill("Estoy en casa. Esa ubicación era inventada.");
+  for(const label of ["Fecha y hora","Lugar","Momento"])await expect(row(label).getByLabel("Pista pendiente")).toBeVisible();
+  await editor.fill("Estoy en casa. Me corrijo: en la oficina.");
+  await expect(row("Lugar").getByLabel("Pista resuelta")).toBeVisible();
+  await expect(row("Lugar")).toContainText("en la oficina");
+  await editor.fill("No estoy en la oficina.");
+  await expect(row("Lugar").getByLabel("Pista pendiente")).toBeVisible();
+  await fillAndConfirm(page,"Tengo una idea.");
+  await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeEnabled();
+});
+
+test.use({permissions:["microphone"],launchOptions:{args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]}});
+
+test.describe("Crónica ASR sintético",()=>{
+  test("provisional no certifica, definitivo marca y retractación provisional desmarca",async({page})=>{
+    await page.addInitScript(()=>{
+      const w=window as any;const lab=w.__cronicaASR={instances:[] as any[]};
+      class Recognition{
+        active=false; finals:any[]=[];
+        onstart?:()=>void;onend?:()=>void;onresult?:(e:any)=>void;
+        constructor(){lab.instances.push(this);}
+        start(){this.active=true;this.finals=[];setTimeout(()=>this.onstart?.(),0);}
+        stop(){this.active=false;setTimeout(()=>this.onend?.(),0);}
+        abort(){this.stop();}
+      }
+      w.SpeechRecognition=w.webkitSpeechRecognition=Recognition;
+    });
+    await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
+    await openIngreso(page,[],[]);
+    await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
+    await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText("Micrófono activo");
+    const field=page.getByRole("textbox",{name:"Texto de la captura"});
+    const row=page.locator('[data-ui-id="ingreso.cronica-checklist"] li').filter({has:page.getByText("Lugar",{exact:true})});
+    async function emit(text:string,final:boolean){
+      await page.evaluate(({text,final})=>{
+        const rec=[...(window as any).__cronicaASR.instances].reverse().find((r:any)=>r.active);
+        if(!rec)throw Error("recognizer unavailable");
+        const result:any=[{transcript:text,confidence:1}];result.isFinal=final;
+        const resultIndex=rec.finals.length;const results=[...rec.finals,result];if(final)rec.finals.push(result);
+        rec.onresult?.({resultIndex,results});
+      },{text,final});
+    }
+    await emit("Estoy en casa.",false);
+    await expect(field).toHaveValue("Estoy en casa.");
+    await expect(row.getByLabel("Pista pendiente")).toBeVisible();
+    await emit("Estoy en casa.",true);
+    await expect(row.getByLabel("Pista resuelta")).toBeVisible();
+    await emit("No estoy en casa.",false);
+    await expect(field).toHaveValue(/No estoy en casa/);
+    await expect(row.getByLabel("Pista pendiente")).toBeVisible();
+  });
+});
