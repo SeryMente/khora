@@ -141,7 +141,7 @@ test("UI Crónica natural: actualización y revocación inmediata durante edici�
 test.use({permissions:["microphone"],launchOptions:{args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]}});
 
 test.describe("Crónica ASR sintético",()=>{
-  test("provisional no certifica, definitivo marca y retractación provisional desmarca",async({page})=>{
+  test("provisional visible no certifica, definitivo marca y retractación provisional desmarca",async({page})=>{
     await page.addInitScript(()=>{
       const w=window as any;const lab=w.__cronicaASR={instances:[] as any[]};
       class Recognition{
@@ -172,11 +172,58 @@ test.describe("Crónica ASR sintético",()=>{
     }
     await emit("Estoy en casa.",false);
     await expect(field).toHaveValue("Estoy en casa.");
-    await expect(row.getByLabel("Pista pendiente")).toBeVisible();
+    await expect(row.getByLabel("Pista provisional")).toBeVisible();
+    await expect(row.getByLabel("Pista resuelta")).toHaveCount(0);
     await emit("Estoy en casa.",true);
     await expect(row.getByLabel("Pista resuelta")).toBeVisible();
     await emit("No estoy en casa.",false);
     await expect(field).toHaveValue(/No estoy en casa/);
     await expect(row.getByLabel("Pista pendiente")).toBeVisible();
   });
+  test("live report resolves four tracks through interim and final recognition",async({page})=>{
+    await page.addInitScript(()=>{
+      const w=window as any;const lab=w.__cronicaASR={instances:[] as any[]};
+      class Recognition{
+        active=false; finals:any[]=[];
+        onstart?:()=>void;onend?:()=>void;onresult?:(e:any)=>void;
+        constructor(){lab.instances.push(this);}
+        start(){this.active=true;this.finals=[];setTimeout(()=>this.onstart?.(),0);}
+        stop(){this.active=false;setTimeout(()=>this.onend?.(),0);}
+        abort(){this.stop();}
+      }
+      w.SpeechRecognition=w.webkitSpeechRecognition=Recognition;
+    });
+    await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
+    await openIngreso(page,[],[]);
+    await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
+    await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText("Micrófono activo");
+    const field=page.getByRole("textbox",{name:"Texto de la captura"});
+    const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
+    const narrative="Bueno esta es una prueba en vivo de la función de crónica y lo que voy a probar es que las pistas se resuelvan mientras voy dictando a ver por ejemplo es 12 es 7 de noviembre del 2025 7 de noviembre de 2025 es viernes y me encuentro en el centro vecinal fila 2 en la computadora a la que suelo acercarme a trabajar y utilizar estoy cerrando la jornada son las 4:39 queda poco menos de una hora me siento cansado aunque motivado fin de la prueba";
+    async function emit(text:string,final:boolean){
+      await page.evaluate(({text,final})=>{
+        const rec=[...(window as any).__cronicaASR.instances].reverse().find((r:any)=>r.active);
+        if(!rec)throw Error("recognizer unavailable");
+        const result:any=[{transcript:text,confidence:1}];result.isFinal=final;
+        const resultIndex=rec.finals.length;const results=[...rec.finals,result];if(final)rec.finals.push(result);
+        rec.onresult?.({resultIndex,results});
+      },{text,final});
+    }
+    const row=(label:string)=>panel.locator("li").filter({has:page.getByText(label,{exact:true})});
+    const beforeHour=narrative.slice(0,narrative.indexOf(" son las"));
+    await emit(beforeHour,false);
+    await expect(field).toHaveValue(beforeHour);
+    await expect(row("Lugar").getByLabel("Pista provisional")).toBeVisible();
+    await expect(row("Momento").getByLabel("Pista provisional")).toBeVisible();
+    await expect(row("Fecha y hora").getByLabel("Pista pendiente")).toBeVisible();
+    await emit(narrative,false);
+    await expect(field).toHaveValue(narrative);
+    await expect(panel.getByLabel("Pista provisional",{exact:true})).toHaveCount(3);
+    await expect(panel.getByLabel("Pista resuelta",{exact:true})).toHaveCount(1);
+    await emit(narrative,true);
+    await expect(panel.getByLabel("Pista resuelta",{exact:true})).toHaveCount(4);
+    await expect(panel.getByLabel("Pista provisional",{exact:true})).toHaveCount(0);
+  });
+
 });

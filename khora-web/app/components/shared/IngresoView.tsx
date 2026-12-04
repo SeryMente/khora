@@ -97,12 +97,12 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    <button type="button" data-ui-id="ingreso.modalidad-cronica" className={v.mode==="cronica"?s.modeActive:s.secondary} aria-pressed={v.mode==="cronica"} disabled={locked} onClick={()=>a.onModeChange?.("cronica")}>Crónica</button>
   </div>
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
-   <div className={s.cronicaHeading}><h2>Crónica</h2><span>{(v.cronicaChecklist||[]).filter(track=>track.resolved).length}/4 pistas</span></div>
-   <p>Guía opcional para situar el relato. Las pistas se recalculan al editar y nunca bloquean el archivo.</p>
+   <div className={s.cronicaHeading}><h2>Crónica</h2><span>{(v.cronicaChecklist||[]).filter(track=>track.resolved).length}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional).length} provisionales</>}</span></div>
+   <p>Guía opcional para situar el relato. Las pistas se recalculan mientras dictas o editas y nunca bloquean el archivo. Las marcas provisionales se confirman al consolidar el texto.</p>
    <ul>
     {(v.cronicaChecklist||[]).map(track=><li key={track.id} className={track.resolved?s.cronicaResolved:s.cronicaPending}>
-     <span aria-label={track.resolved?"Pista resuelta":"Pista pendiente"}>{track.resolved?"✓":"○"}</span>
-     <span><strong>{track.label}</strong>{track.evidence&&<small>{track.evidence}</small>}</span>
+     <span aria-label={track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"}>{track.resolved||track.provisional?"✓":"○"}</span>
+     <span><strong>{track.label}</strong>{track.evidence&&<small>{track.evidence}{track.provisional?" · provisional":""}</small>}</span>
     </li>)}
    </ul>
    <p className={s.cronicaTiming}>Fecha y hora se detecta solo en lo mencionado en el relato. {v.capturedAt&&<>Hora de captura, guardada aparte: {new Date(v.capturedAt).toLocaleString("es-MX")}.</>}</p>
