@@ -128,7 +128,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const vistaVivaRef = useRef({ texto, parcial, titulo, archivado });
   vistaVivaRef.current = { texto, parcial, titulo, archivado };
   const metadataCronica = (value: string, partial = "") => {
-    if (modoRegistroRef.current !== "cronica") return {};
+    // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
+    if (modoRegistroRef.current !== "cronica") return { mode: "dictado" as const };
     if (!capturedAtRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) capturedAtRef.current = new Date().toISOString();
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
     const eventTime = analizarChecklistCronica(value + (partial ? "\n\n" + partial : "")).eventTime;
@@ -1299,7 +1300,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
       const payload = {
         texto,
-        ...(metadataCronica(texto)),
+        ...(modoRegistroRef.current === "cronica" ? metadataCronica(texto) : {}),
         sessionId: sesionIdRef.current || null,
         titulo: titulo.trim().length > 0 ? titulo.trim() : null,
         audioUrl,

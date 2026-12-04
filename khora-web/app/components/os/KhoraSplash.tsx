@@ -81,11 +81,11 @@ export default function KhoraSplash({ active = true, theme, reducedMotion, onCom
 
         const start = async () => {
             // Resolve the actual next/font family, not a remotely fetched font.
-            const family = getComputedStyle(label).fontFamily;
-            const fontReady = Promise.all([
-                document.fonts.load(`600 36px ${family}`),
-                document.fonts.ready,
-            ]).then(() => "ready", () => "deadline");
+            // Only the real identity face is relevant: document.fonts.ready also waits for unrelated
+            // shell fonts, causing an unnecessary timeout when the intended face is already loaded.
+            const family = getComputedStyle(label).fontFamily.split(",")[0].trim();
+            const fontReady = document.fonts.load(`600 36px ${family}`, label.textContent || "Khora")
+                .then(faces => faces.length > 0 && faces.every(face => face.status === "loaded") ? "ready" : "unavailable", () => "unavailable");
             const deadline = new Promise<string>((resolve) => {
                 fontTimer = setTimeout(() => resolve("deadline"), FONT_DEADLINE_MS);
             });
@@ -95,7 +95,7 @@ export default function KhoraSplash({ active = true, theme, reducedMotion, onCom
             overlay.dataset.fontStatus = fontStatus;
             // Never reveal a browser fallback as if it were the approved identity.
             // A missing local asset must not trap the user on a blank surface.
-            if (fontStatus !== "ready" && !document.fonts.check(`600 36px ${family}`)) {
+            if (fontStatus !== "ready") {
                 overlay.dataset.fontStatus = "unavailable";
                 finish(true);
                 return;

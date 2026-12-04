@@ -77,8 +77,9 @@ function SeguridadContent() {
 
     event.preventDefault();
     const next = TABS[nextIndex];
+    // All tabs already exist. Move focus immediately so a subsequent key cannot target the old tab.
+    document.getElementById("security-tab-" + next.id)?.focus();
     openTab(next.id);
-    window.requestAnimationFrame(() => document.getElementById("security-tab-" + next.id)?.focus());
   }
 
   return <div className="w-full max-w-5xl space-y-8">

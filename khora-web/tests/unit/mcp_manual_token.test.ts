@@ -2,9 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
+import { getProtectedResourceMetadata } from "../../lib/server/mcp-config.js";
 import { createManualMcpToken, authenticateManualMcpToken } from "../../lib/server/mcp-manual-token.js";
 import { setDbForTesting, resetDbForTesting } from "../../lib/server/neon.js";
-import { GET as getMcpRoute } from "../../app/api/mcp/route.js";
+import { GET as getMcpRoute, POST as postMcpRoute } from "../../app/api/mcp/route.js";
 
 process.env.MCP_OAUTH_CLIENT_ID = "test-client-id";
 process.env.MCP_OAUTH_CLIENT_SECRET = "test-client-secret";
@@ -60,6 +61,16 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
     assert.equal(result.record.generacion, 7);
     assert.equal(inserted.token_prefix, result.token.slice(0, 21));
     assert.notEqual(inserted.token_hash, result.token);
+
+    const dictado = await createManualMcpToken({
+      usuario: "operador@khora.app", scopes: ["dictado:read"], label: "Dictado",
+    });
+    assert.equal(dictado.record.scope, "dictado:read");
+    assert.ok(dictado.record.expira_en.getTime() - Date.now() <= 86_400_000);
+    assert.ok(dictado.record.expira_en.getTime() - Date.now() > 86_390_000);
+    await assert.rejects(createManualMcpToken({usuario:"operador@khora.app", scopes:["dictado:read","norm:turn"]}), /MANUAL_TOKEN_SCOPE_INVALID/);
+    await assert.rejects(createManualMcpToken({usuario:"operador@khora.app", scopes:["dictado:read"], expiresInDays:30}), /MANUAL_TOKEN_EXPIRY_INVALID/);
+    await assert.rejects(createManualMcpToken({usuario:"intruso@example.invalid", scopes:["dictado:read"]}), /MCP_GLOBAL_READ_OWNER_REQUIRED/);
 
     const custodyToken = await createManualMcpToken({
       usuario: "operador@khora.app",
@@ -220,4 +231,78 @@ test("canonical MCP accepts a valid manual Bearer token and still enforces globa
   } finally {
     resetDbForTesting();
   }
+});
+
+test("exclusive Dictado Bearer advertises only seven read tools and rejects mixed scope or revocation", async () => {
+  let generation = 7, scope = "dictado:read", owner = "operador@khora.app", active = true;
+  const manualToken = "khora_mcp_v1_" + "c".repeat(64);
+  const mockDbPool = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM mcp_manual_tokens")) return {rowCount:active?1:0,rows:active?[{
+        id:"33333333-3333-3333-3333-333333333333",token_prefix:manualToken.slice(0,21),usuario:owner,
+        resource:"https://khora.example.com/api/mcp",scope,generacion:7,etiqueta:"Dictado",
+        emitido_en:new Date(),expira_en:new Date(Date.now()+1000),ultimo_uso_en:null,revocado_en:null
+      }]:[]};
+      if (sql.includes("UPDATE mcp_manual_tokens")) return {rowCount:1,rows:[]};
+      if (sql.includes("FROM mcp_revocacion")) return {rowCount:1,rows:[{generacion:generation}]};
+      return {rowCount:0,rows:[]};
+    },
+  };
+  const call = (method:string,params:unknown={}) => postMcpRoute(new NextRequest("https://khora.example.com/api/mcp",{
+    method:"POST",headers:{authorization:"Bearer "+manualToken,accept:"application/json, text/event-stream","content-type":"application/json","mcp-protocol-version":"2025-03-26"},
+    body:JSON.stringify({jsonrpc:"2.0",id:1,method,params})
+  }));
+  const json = async (res:Response) => {
+    const body=await res.text();
+    const raw=body.trim().startsWith("{")?body:body.split(/\r?\n/).find(l=>l.startsWith("data: "))?.slice(6);
+    assert.ok(raw,"expected JSON or MCP SSE response");
+    return JSON.parse(raw);
+  };
+  setDbForTesting(mockDbPool);
+  try {
+    const res=await call("tools/list");
+    assert.equal(res.status,200);
+    const tools=(await json(res)).result.tools as Array<{name:string;securitySchemes:Array<{scopes:string[]}>}>;
+    assert.equal(tools.length,7);
+    assert.ok(tools.every(t=>t.name.startsWith("khora_custodia_")));
+    assert.ok(tools.every(t=>t.securitySchemes[0].scopes.join(" ")==="dictado:read"));
+    const denied=await json(await call("tools/call",{name:"khora_leer_volcado",arguments:{id:"1"}}));
+    assert.ok(denied.error || denied.result?.isError);
+    scope="dictado:read norm:turn";assert.equal((await call("tools/list")).status,401);
+    scope="dictado:read";owner="intruso@example.invalid";assert.equal((await call("tools/list")).status,403);
+    owner="operador@khora.app";generation=8;assert.equal((await call("tools/list")).status,401);
+    generation=7;active=false;assert.equal((await call("tools/list")).status,401);
+  } finally {resetDbForTesting()}
+});
+
+test("discovery advertises restricted manual Bearer separately from OAuth grantable scopes",()=>{
+  const metadata=getProtectedResourceMetadata();
+  assert.ok(metadata);
+  assert.ok(!metadata.scopes_supported.includes("dictado:read"));
+  assert.deepEqual(metadata.khora_manual_bearer.profiles,[{scope:"dictado:read",exclusive:true,expires_in_seconds:86400,read_only:true}]);
+  assert.equal(metadata.khora_manual_bearer.control_path,"/sistema/mcp");
+});
+
+test("manual Dictado credentials fail closed when malformed, expired or revoked between reads",async()=>{
+  let selected=0,updated=0,active=true,race=false;
+  const mock={
+    query:async(sql:string)=>{
+      if(sql.includes("FROM mcp_manual_tokens")){
+        selected++;assert.match(sql,/revocado_en IS NULL AND expira_en > NOW/);
+        return {rowCount:active?1:0,rows:active?[{id:"33333333-3333-3333-3333-333333333333",scope:"dictado:read"}]:[]};
+      }
+      if(sql.includes("UPDATE mcp_manual_tokens")){
+        updated++;assert.match(sql,/revocado_en IS NULL AND expira_en > NOW/);
+        return {rowCount:race?0:1,rows:[]};
+      }
+      throw new Error("Unexpected SQL");
+    }
+  };
+  setDbForTesting(mock);
+  try{
+    assert.equal(await authenticateManualMcpToken("khora_mcp_v1_bad"),null);assert.equal(selected,0);
+    active=false;assert.equal(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)),null);assert.equal(updated,0);
+    active=true;race=true;assert.equal(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)),null);assert.equal(updated,1);
+    race=false;assert.ok(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)));assert.equal(updated,2);
+  }finally{resetDbForTesting()}
 });

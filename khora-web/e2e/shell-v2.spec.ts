@@ -4,7 +4,7 @@ const routes = [
   { path: '/sistema/ingreso', expectedTitle: 'Ingreso' },
   { path: '/sistema/ingreso?modo=dictado', expectedTitle: 'Ingreso' },
   { path: '/sistema/ingreso?modo=captura', expectedTitle: 'Ingreso' },
-  { path: '/sistema/ingreso?modo=archivo', expectedTitle: 'Ingreso' },
+  { path: '/sistema/ingreso?modo=archivo', expectedTitle: 'Archivo', expectedPath: '/sistema/custodia?vista=archivo' },
   { path: '/sistema/ingreso?modo=revision', expectedTitle: 'Ingreso' },
   { path: '/sistema/ingreso?modo=ingesta', expectedTitle: 'Ingreso a memoria' },
   { path: '/sistema/custodia', expectedTitle: 'Custodia' },
@@ -12,7 +12,7 @@ const routes = [
   { path: '/sistema/seguridad', expectedTitle: 'Seguridad' },
   { path: '/sistema/mcp', expectedTitle: 'Control MCP & Revocación' },
   { path: '/sistema/otros', expectedTitle: 'Evidencia normativa' },
-  { path: '/grafo', expectedTitle: 'Grafo PKG - Proyección Leiden' },
+  { path: '/grafo', expectedTitle: 'Grafo' },
   { path: '/mapa', expectedTitle: 'Mapa Visual de Ramificaciones' },
   { path: '/capturar', expectedTitle: 'Ingreso' },
   { path: '/sistema/dictado', expectedTitle: 'Ingreso' },
@@ -25,6 +25,7 @@ test.describe('Shell Navegación v3', () => {
     for (const route of routes) {
       await page.goto('' + route.path);
       await page.waitForLoadState('domcontentloaded');
+      if (route.expectedPath) await expect(page).toHaveURL(new URL(route.expectedPath,page.url()).href);
       await expect(page.locator('[data-testid="khora-splash"]')).toHaveCount(0, { timeout: 3000 });
 
       try {

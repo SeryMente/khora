@@ -241,33 +241,22 @@ for (const viewport of [
       await firstTab.focus();
       await page.keyboard.press("End");
       await expect(page.getByRole("tab", { name: "Control MCP", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "Control MCP", exact: true })).toBeFocused();
       await page.keyboard.press("Home");
       await expect(page.getByRole("tab", { name: "Seguridad", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "Seguridad", exact: true })).toBeFocused();
       await page.keyboard.press("ArrowRight");
       await expect(page.getByRole("tab", { name: "Entorno Persistente", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("tab", { name: "Entorno Persistente", exact: true })).toBeFocused();
     });
 
     test("el grafo mantiene interacción accesible por teclado", async ({ page }) => {
-      await page.route("**/api/grafo**", async (route) => {
-        await route.fulfill({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({
-            nodes: [
-              {
-                id: "node-ui-001",
-                summary: "Nodo sintético accesible",
-                community: 1,
-                level: 2,
-                centrality: 3,
-                origen: "fixture-ui",
-                timestamp: "2026-10-06T00:00:00Z",
-                verificacion: "VERIFIED",
-              },
-            ],
-            edges: [],
-          }),
-        });
+      const nodeFixture={id:"node-ui-001",summary:"Nodo sintético accesible",community:1,communityId:"synthetic-community",communityRevision:"synthetic-revision",level:2,centrality:3,origen:"fixture-ui",timestamp:"2026-10-06T00:00:00Z",verificacion:"VERIFIED"};
+      let served=0;
+      // Fixture uses the current paired graph endpoint and preserves the keyboard interaction assertions.
+      await page.route(/\/api\/grafos(?:\?.*)?$/, async (route) => {
+        served++;
+        await route.fulfill({json:{source_count:1,pending:0,revision:"synthetic-revision",automatic:{nodes:[nodeFixture],edges:[],communities:1},curated:{nodes:[],edges:[],communities:0},proposals:[],judgments:[]}});
       });
 
       await page.goto("/grafo", { waitUntil: "domcontentloaded" });
@@ -275,13 +264,14 @@ for (const viewport of [
 
       const node = page.getByRole("button", { name: "Inspeccionar nodo: Nodo sintético accesible" });
       await expect(node).toBeVisible();
+      expect(served).toBeGreaterThan(0);
       await node.focus();
       await page.keyboard.press("Enter");
 
-      await expect(page.getByRole("heading", { name: "Inspección de Comunidad", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Inspección de entidad", exact: true })).toBeVisible();
 
       await page.getByRole("button", { name: "Cerrar inspección" }).click();
-      await expect(page.getByRole("heading", { name: "Inspección de Comunidad", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("heading", { name: "Inspección de entidad", exact: true })).toHaveCount(0);
     });
 
     test("el tema cambia mediante control nativo y conserva accesibilidad", async ({ page }) => {

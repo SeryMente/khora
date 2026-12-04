@@ -35,13 +35,11 @@ test("dictation checkpoints persist start, immediate inline-edit pause, resume, 
 
       stop() {
         this.started = false;
-        if (this.onend) setTimeout(() => this.onend?.(), 300);
+        // A stale callback must be delivered AFTER resume, not on a machine-dependent timer.
+        if (this.onend) ((window as any).__dictadoPendingEnds ??= []).push(this.onend);
       }
 
-      abort() {
-        this.started = false;
-        if (this.onend) setTimeout(() => this.onend?.(), 300);
-      }
+      abort() { this.stop(); }
     }
     (window as any).SpeechRecognition = MockSpeechRecognition;
     (window as any).webkitSpeechRecognition = MockSpeechRecognition;
@@ -98,11 +96,17 @@ test("dictation checkpoints persist start, immediate inline-edit pause, resume, 
     () => recordedEvents.some((event) => event.event_name === "REANUDACION_POR_EDICION_COMPLETADA"),
     { timeout: 7000 },
   ).toBeTruthy();
+  const delivered=await page.evaluate(()=>{
+    const pending=((window as any).__dictadoPendingEnds ?? []) as Array<()=>void>;
+    const callbacks=pending.splice(0); callbacks.forEach(fn=>fn()); return callbacks.length;
+  });
+  expect(delivered).toBeGreaterThan(0);
   await expect.poll(
     () => recordedEvents.some((event) => event.event_name === "REARME_INSTANCIA_ANTERIOR"),
     { timeout: 7000 },
   ).toBeTruthy();
 
+  await expect(page.locator('[data-ui-id="ingreso.btn-detener"]')).toBeVisible();
   await page.locator('[data-ui-id="ingreso.btn-detener"]').click();
   await expect.poll(
     () => recordedEvents.some((event) => event.event_name === "DICTADO_DETENIDO"),
