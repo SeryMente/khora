@@ -51,13 +51,15 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toHaveCount(0);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toBeVisible();
+  await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("1/4 pistas")).toBeVisible();
+  await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"] time')).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
   const toggle = page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)");
   await expect(toggle).toBeChecked();
 
   await fillAndConfirm(page, textComplete);
   const checklist = page.locator('[data-ui-id="ingreso.cronica-checklist"]');
   await expect(checklist.getByText("4/4 pistas")).toBeVisible();
-  for (const label of ["Fecha y hora", "Lugar", "Momento", "Qué pasa"]) await expect(checklist.getByText(label, { exact: true })).toBeVisible();
+  for (const label of ["Fecha y hora", "Lugar", "Momento", "Contenido del relato"]) await expect(checklist.getByText(label, { exact: true })).toBeVisible();
 
   await expect.poll(() => checkpointSnapshots.some(snapshot => snapshot.mode === "cronica" && snapshot.autoPublish === true)).toBe(true);
   const snapshot = checkpointSnapshots.find(value => value.mode === "cronica" && value.autoPublish === true);
@@ -87,7 +89,7 @@ test("UI Crónica incompleta y checkmark desactivado: permite archivar sin autor
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
   await fillAndConfirm(page, "No sé si mañana pasará algo.");
-  await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("0/4 pistas")).toBeVisible();
+  await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("1/4 pistas")).toBeVisible();
   const archive = page.locator('[data-ui-id="ingreso.btn-archivar"]');
   await expect(archive).toBeEnabled();
   const post = page.waitForResponse(response => response.url().endsWith("/api/dictado") && response.request().method() === "POST" && response.status() === 201);
@@ -128,7 +130,8 @@ test("UI Crónica natural: actualización y revocación inmediata durante edici�
   await editor.fill("Hoy es jueves tres de diciembre de dos mil veintiséis, son las nueve y cuarto de la noche. Me encuentro en queretaro, haciendo una pausa entre llamadas.");
   for(const label of ["Fecha y hora","Lugar","Momento"])await expect(row(label).getByLabel("Pista resuelta")).toBeVisible();
   await editor.fill("Estoy en casa. Esa ubicación era inventada.");
-  for(const label of ["Fecha y hora","Lugar","Momento"])await expect(row(label).getByLabel("Pista pendiente")).toBeVisible();
+  await expect(row("Fecha y hora").getByLabel("Pista resuelta")).toBeVisible();
+  for(const label of ["Lugar","Momento","Contenido del relato"])await expect(row(label).getByLabel("Pista pendiente")).toBeVisible();
   await editor.fill("Estoy en casa. Me corrijo: en la oficina.");
   await expect(row("Lugar").getByLabel("Pista resuelta")).toBeVisible();
   await expect(row("Lugar")).toContainText("en la oficina");
@@ -216,7 +219,7 @@ test.describe("Crónica ASR sintético",()=>{
     await expect(field).toHaveValue(beforeHour);
     await expect(row("Lugar").getByLabel("Pista provisional")).toBeVisible();
     await expect(row("Momento").getByLabel("Pista provisional")).toBeVisible();
-    await expect(row("Fecha y hora").getByLabel("Pista pendiente")).toBeVisible();
+    await expect(row("Fecha y hora").getByLabel("Pista resuelta")).toBeVisible();
     await emit(narrative,false);
     await expect(field).toHaveValue(narrative);
     await expect(panel.getByLabel("Pista provisional",{exact:true})).toHaveCount(3);
@@ -224,6 +227,31 @@ test.describe("Crónica ASR sintético",()=>{
     await emit(narrative,true);
     await expect(panel.getByLabel("Pista resuelta",{exact:true})).toHaveCount(4);
     await expect(panel.getByLabel("Pista provisional",{exact:true})).toHaveCount(0);
+  });
+
+  test("second ASR failure: automatic clock, exact spatial head, meaningful content and revocation",async({page})=>{
+    const snapshots:any[]=[];
+    await openIngreso(page,[],snapshots);
+    await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]'),editor=page.getByRole("textbox",{name:"Texto de la captura"});
+    const row=(label:string)=>panel.locator("li").filter({has:page.getByText(label,{exact:true})});
+    const timestamp=await panel.locator("time").getAttribute("datetime");
+    expect(timestamp).toBeTruthy();
+    await expect(panel.getByText("1/4 pistas")).toBeVisible();
+    const narrative="Bien esta es otra prueba del método de crónica voy a empezar diciendo la fecha es 7 de noviembre del 2025 a las 5 10 de la tarde este nombre es centro vecinal me encuentro terminando el turno me quedan veinte minutos de trabajo y bueno motivado por por los avances en varios proyectos verificando si esto funciona no encuentro en el Centro Vecinal CV fila 2";
+    await editor.fill(narrative);
+    await expect(panel.getByText("4/4 pistas")).toBeVisible();
+    await expect(row("Fecha y hora")).toContainText("7 de noviembre del 2025 a las 5 10 de la tarde");
+    await expect(row("Lugar")).toContainText("en el Centro Vecinal CV fila 2");
+    await expect(row("Momento")).toContainText("terminando el turno");
+    await expect(row("Contenido del relato")).toContainText("motivado por por los avances en varios proyectos");
+    await editor.fill("Estoy en varios proyectos verificando la oficina.");
+    await expect(row("Lugar").getByLabel("Pista pendiente")).toBeVisible();
+    await editor.fill("Estoy en casa.");
+    await expect(row("Contenido del relato").getByLabel("Pista pendiente")).toBeVisible();
+    await editor.fill(" ");
+    await expect(panel.getByText("1/4 pistas")).toBeVisible();
+    await expect(panel.locator("time")).toHaveAttribute("datetime",timestamp!);
   });
 
 });

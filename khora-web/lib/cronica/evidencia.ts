@@ -8,7 +8,7 @@ import { isKnownToponym } from "./toponimos";
 type Slot = "date" | "time" | "place" | "moment";
 type Span = { slot: Slot; start: number; end: number; key: string; clause: number; episode: number };
 type Clause = { text: string; start: number; index: number; episode: number; sentence: number; question: boolean; speculative: boolean };
-type Result = { eventTime: string | null; place: string | null; moment: string | null };
+type Result = { eventTime: string | null; place: string | null; moment: string | null; what: string | null };
 const nums = "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte veintiuno veintidos veintitres veinticuatro veinticinco veintiseis veintisiete veintiocho veintinueve treinta".split(" ");
 const NUMBER = "(?:\\d{1,2}|treinta y uno|primero|una|un|" + nums.slice().reverse().join("|") + ")";
 const months = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" ");
@@ -59,11 +59,11 @@ const UNKNOWN=/\b(?:no (?:se|recuerdo|puedo precisar|tengo claro)|desconozco|sin
 const IRREAL=/\b(?:quiza[s]?|tal vez|a lo mejor|supongamos|imaginemos|(?:me )?imagine que|(?:me )?imaginaba que|sone que|sonaba que|en (?:un|mi) sueno|fantasee|me gustaria|quisiera|desearia|deseo|hipotetic[oa]|si (?:fuera|estuviera|ocurriera|pasara|hubiera|hubiese|habria)|podria(?:s|n|mos)?|planeo|pienso en ir|voy a estar|iba a estar)\b/;
 const EXAMPLE=/\b(?:ejemplo|inventad[oa]|inventando|fictici[oa]|simulacion|la palabra|una palabra|el campo|una frase|me refiero a|(?:el|un|la) personaje|(?:en|de) la pelicula|(?:en|de) la novela|la cita que lei)\b/;
 const BREAK=/\b(?:otro episodio|otro incidente|otra ocasion|otro acontecimiento|en otro momento|cambiando de tema)\b/;
-const PLACE_HEAD=/\b(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estacion|cafeteria|centro|biblioteca|cuarto|habitacion|sala|zona|barrio|colonia|municipio|ciudad|pueblo|edificio|cubiculo|pasillo|patio|mostrador|puente|anden|plaza|jardin|comedor|cocina|recamara|vestibulo|recepcion|taller|almacen|bodega|consultorio|laboratorio|estacionamiento|carretera|banqueta|acera|esquina|escritorio|habitaculo|autobus|coche|auto|tren|metro|vehiculo|montana|playa|rio|bosque|campo|estadio|mercado|iglesia|hotel|piso|entrada|salida|escalera|ascensor|ventana|puerta)\b/;
-const NONPLACE=/\b(?:problemas?|desacuerdo|dudas?|riesgo|peligro|proceso|contra|favor|contacto|mente|shock|crisis|espera|pausa|descanso|silencio|llamadas?|reunion virtual|chrome|zoom|internet|linea|teams|whatsapp|chatgpt|facebook|ejemplo|teoria|practica|abstracto|cuenta|consideracion|condiciones|estado|forma|modo|medio de|plena|proyecto|funcion|momento|situacion)\b/;
+const PLACE_HEAD=/^(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estacion|cafeteria|centro|biblioteca|cuarto|habitacion|sala|zona|barrio|colonia|municipio|ciudad|pueblo|edificio|cubiculo|pasillo|patio|mostrador|puente|anden|plaza|jardin|comedor|cocina|recamara|vestibulo|recepcion|taller|almacen|bodega|consultorio|laboratorio|estacionamiento|carretera|banqueta|acera|esquina|escritorio|habitaculo|autobus|coche|auto|tren|metro|vehiculo|montana|playa|rio|bosque|campo|estadio|mercado|iglesia|hotel|piso|entrada|salida|escalera|ascensor|ventana|puerta)\b/;
+const NONPLACE=/\b(?:problemas?|desacuerdo|dudas?|riesgo|peligro|proceso|contra|favor|contacto|mente|shock|crisis|espera|pausa|descanso|silencio|llamadas?|reunion virtual|chrome|zoom|internet|linea|teams|whatsapp|chatgpt|facebook|ejemplo|teoria|practica|abstracto|cuenta|consideracion|condiciones|estado|forma|modo|medio de|plena|proyectos?|funciones?|momentos?|situaciones?|conceptos?|ideas?|opiniones?|propuestas?|avances?|acuerdos?|objetivos?|planes?|sistemas?|programas?|asuntos?|conflictos?)\b/;
 const PLACE_ANCHOR=/\b(?:estoy|estaba|estuve|estamos|estabamos|estuvimos|se encuentra|me encuentro|nos encontramos|me encontraba|nos encontrabamos|me hallo|me hallaba|nos hallamos|me ubico|ocurrio|sucedio|paso|tuvo lugar|me sente|vivo|vivia|trabajo|trabajaba|ocurre)\b/;
 const EVENT_ANCHOR=/\b(?:ocurrio|sucedio|paso|tuvo lugar|recibi|me avisaron|note|observe|vi|escuche|me paso|me llego|acontecio|senti|me senti|pense|crei|oigo|siento|observo|recuerdo|recorde)\b/;
-const STOP_PLACE=/\b(?:en\s+(?:el|la|mi|un|una)\s+(?:computadora|ordenador|equipo|puesto|escritorio|mesa|fila|asiento)|estoy|estaba|cerrando|haciendo|preparando|acabando|terminando|esperando|trabajando|mientras|cuando|durante|antes de|despues de|porque|pero|aunque|y (?:estoy|estaba|me|vi|note|observe|recibi|entonces)|para|ocurrio|sucedio|paso|les cuento|hoy|ayer|a las|senti|me senti|pense|crei|oigo|siento|observo|recuerdo|recorde|escuche|note|observe|recibi|vi)\b/;
+const STOP_PLACE=/\b(?:en|desde|junto a|cerca de|frente a|me queda[n]?|no encuentro|no me encuentro|me encuentro|me hallo|me siento|y bueno|(?:\p{L}{2,}(?:ando|iendo|yendo))|se (?:encuentra|ubica|llama|halla|realiza|hace)|en\s+(?:el|la|mi|un|una)\s+(?:computadora|ordenador|equipo|puesto|escritorio|mesa|fila|asiento)|estoy|estaba|cerrando|haciendo|preparando|acabando|terminando|esperando|trabajando|mientras|cuando|durante|antes de|despues de|porque|pero|aunque|y (?:estoy|estaba|me|vi|note|observe|recibi|entonces)|para|ocurrio|sucedio|paso|les cuento|hoy|ayer|a las|senti|me senti|pense|crei|oigo|siento|observo|recuerdo|recorde|escuche|note|observe|recibi|vi)\b/u;
 const MOMENT_NOUN=/\b(?:pausa|descanso|llamadas?|turno|jornada|tareas?|trabajo|trayecto|camino|viaje|preparacion|cena|comida|desayuno|reunion|clase|sesion|actividad|ejercicio|entrevista|guardia|transicion|cambio|inicio|fin|espera|receso|intervalo|recreo|consulta|almuerzo|celebracion|descarga|carga)\b/;
 const MOMENT_HEAD=/\b(?:mientras|durante|cuando|antes de|despues de|al|entre|en plena|en pleno|en medio del?|en el transcurso de|a mitad del?|a mediados de|a punto de|camino a|me quedaban|por la (?:manana|tarde|noche)|de madrugada|al mediodia|a medianoche)\b/g;
 const GERUND=/\b\p{L}{2,}(?:ando|iendo|yendo)\b/u;
@@ -72,7 +72,7 @@ const FINITE_ACTIVITY=/\b(?:estaba|estaban|acababa|acababan|iba|iban|\p{L}{2,}(?
 const RETRACTION=/\b(?:eso|esa (?:ubicacion|fecha|hora|informacion)|ese (?:lugar|dato|contexto)|lo (?:anterior|que dije))\s+(?:era|fue|es|resulto|no era|no fue)\s+(?:inventad[oa]|fictici[oa]|fals[oa]|un ejemplo|incorrect[oa]|una mentira)\b/;
 const PLACE_METAPHOR=/\b(?:zona de confort|zona de riesgo|zona de peligro|recta final|trabajo de \p{L}+(?:ar|er|ir)|casa de que|sala virtual|atencion virtual|servicio virtual|entorno virtual|espacio virtual|en la nube|de mi imaginacion|en mi imaginacion|espacio virtual)\b/u;
 const AMBIGUOUS_NAME=/^(?:paz|amor|victoria|esperanza|soledad|libertad|union|reforma|progreso|independencia|salud|justicia|igualdad|verdad|duda|confianza|silencio|espera|recreo|descanso|crisis|marcha|avance|alerta|guardia|trinidad|santa|santo|palma|palmas|buenavista|vista|luz|luna|sol|rosa|dolores|mercedes|santiago|san jose|la paz|la victoria|la esperanza|la union|la libertad|el progreso|la reforma)$/;
-const TIME_BOUNDARY=/^(?:\s*$|\s*(?:de la |del |de madrugada|de hoy|de ayer|del dia|hora\b|horas\b|y (?:luego|entonces|despues)|(?:y|o)\s+a\s+las?|en punto|exactamente|aproximadamente|mas o menos|ocurrio|sucedio|paso|llegue|sali|entre|volvi|regrese|recibi|note|observe|vi|senti|me\b|empezo|termino|estaba|estuve|estoy|trabajaba|escuche|hice|fui|tuve|vino|son[o]?|llamo|salio|llego)\b|\s*[:,.])/;
+const TIME_BOUNDARY=/^(?:\s*$|\s*(?:de la |del |de madrugada|de hoy|de ayer|del dia|hora\b|horas\b|y (?:luego|entonces|despues)|(?:y|o)\s+a\s+las?|en punto|exactamente|aproximadamente|mas o menos|ocurrio|sucedio|paso|llegue|sali|entre|volvi|regrese|queda[n]?|falta[n]?|resta[n]?|recibi|note|observe|vi|senti|me\b|empezo|termino|estaba|estuve|estoy|trabajaba|escuche|hice|fui|tuve|vino|son[o]?|llamo|salio|llego)\b|\s*[:,.])/;
 const DATE_EQUIVALENCE=/\b(?:hoy|ayer|anteayer)\s+(?:es|fue|era|estamos a)\b/;
 const REPAIR_TIME=/\b(?:a\s+las?|son\s+las?|eran\s+las?)\b/;
 
@@ -138,8 +138,80 @@ function repairSlots(t:string):Slot[]{
   if(/\b(?:momento|contexto|actividad)\b/.test(t))slots.push("moment");
   return slots.length?slots:["date","time","place","moment"];
 }
+// Shared evidence boundaries: stop at independent assertions and never
+// return half words, even when a long unpunctuated ASR clause exceeds a cap.
+const SCENE_END=/\b(?:me quedan?|me siento|me senti|me encuentro|me hallo|estoy|estaba|son las?|eran las?|no encuentro|no me encuentro|y bueno|pero|aunque|y (?:entonces|luego|despues|ahora|me)|fin de la prueba)\b/u;
+function boundedEnd(t:string,from:number,limit:number):number {
+  const tail=t.slice(from),next=SCENE_END.exec(tail);
+  let end=Math.min(t.length,from+limit,next?from+next.index:t.length);
+  if(end<t.length&&/[\p{L}\p{N}]/u.test(t[end-1]??"")&&/[\p{L}\p{N}]/u.test(t[end]??""))
+    while(end>from&&!/\s/.test(t[end-1]))end--;
+  while(end>from&&/[\s,:-]/.test(t[end-1]))end--;
+  return end;
+}
+type ContentFrame = { kind: "emotion"|"sensation"|"observation"|"reflection"|"action"|"fact"|"circumstance"; pattern: RegExp; priority:number; needsComplement:boolean };
+// Proposals are semantic frames, not sufficient standalone keywords:
+// predicate, speaker/scope, complements, evidence boundary and retraction
+// must agree. The original text is never rewritten.
+const CONTENT_FRAMES:ContentFrame[]=[
+  {kind:"emotion",pattern:/\b(?:(?:no\s+)?(?:me siento|me senti|estoy|estaba|ando|me encuentro)\s+(?:muy\s+|un poco\s+|bastante\s+|algo\s+|realmente\s+)?(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|content[oa]s?|feliz|felices|triste[s]?|tranquil[oa]s?|aliviad[oa]s?|preocupad[oa]s?|nervios[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|confundid[oa]s?|abrumad[oa]s?|bien|mal)|(?:me siento|me senti)\s+(?!en\b|como\b|aqui\b|ahi\b)\p{L}+)\b/gu,priority:100,needsComplement:false},
+  {kind:"emotion",pattern:/\b(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|aliviad[oa]s?|preocupad[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|abrumad[oa]s?|feliz|triste|tranquil[oa])(?=\s+(?:por|con|de|aunque|porque|y)\b)/gu,priority:95,needsComplement:true},
+  {kind:"sensation",pattern:/\b(?:me duele[n]?|me arde|me molesta|siento|senti|tengo (?:dolor|hambre|sed|sueno|frio|calor|mareo|nausea[s]?|cansancio|miedo|alegria|tristeza|ansiedad|energia))\b/gu,priority:90,needsComplement:false},
+  {kind:"observation",pattern:/\b(?:observe|observo|note|noto|vi|veo|escuche|escucho|me di cuenta|me percate|he notado|me sorprende|me preocupa|me alegra|me cuesta|descubri|comprobe|constate|me llamo la atencion)\b/gu,priority:85,needsComplement:true},
+  {kind:"reflection",pattern:/\b(?:pense|pienso|creo|considero|reflexiono|me parece|me pregunto|se me ocurrio|se me ocurre|tengo una idea|decidi|he decidido|me propongo|quiero entender)\b/gu,priority:80,needsComplement:true},
+  {kind:"action",pattern:/\b(?:no pude|no logre|trabaje|hice|termine|complete|resolvi|prepare|organice|aprendi|escribi|lei|hable|comi|camine|fui|estuve|llegue|sali|volvi|regrese|recibi|encontre|entregue|consegui|intente|construi|repare|corrigi|ayude|verificando|comprobando|probando|evaluando|revisando|resolviendo|corrigiendo|aprendiendo|escribiendo|organizando|preparando|avanzando|trabajando|construyendo|arreglando|investigando|analizando|intentando|he (?:terminado|avanzado|logrado|resuelto|aprendido|comprobado|trabajado|revisado))\b/gu,priority:70,needsComplement:true},
+  {kind:"fact",pattern:/\b(?:se (?:rompio|cayo|detuvo|apago|encendio|abrio|cerro|perdio|gano|inundo)|llovio|temblo|sono|aparecio|desaparecio|inundo|fallo|funciono|crecio|cayo|murio|nacio|comenzo|empezo|termino|ocurrio|sucedio|hubo|hay|existe|fue un dia (?:tranquilo|dificil|intenso|productivo|agotador|complicado|largo|agradable))\b/gu,priority:60,needsComplement:false},
+  {kind:"circumstance",pattern:/\b(?:me quedan?|me faltan?|me sobran?|llevo)\s+(?:\d+|\p{L}+)\s+(?:minutos?|horas?|dias?|semanas?)\s+(?:de|para)\b/gu,priority:50,needsComplement:true},
+];
+const THIRD_PERSON=/^\s*(?:él|ella|ellos|ellas|ese hombre|esa mujer|esa persona|mi (?:hermano|hermana|jefe|jefa|pareja|amigo|amiga))\b/iu;
+const PURE_META=/\b(?:voy a (?:empezar|comenzar) diciendo|voy a dictar|lo que voy a probar|la prueba consiste en|fin de la prueba|la palabra|el campo|el checklist)\b/;
+const EMPTY_CONTENT=/^(?:no\s+(?:paso|ocurrio|sucedio|hay|hice|vi|senti|siento|sucedia)\s+(?:nada|ningun\s+\w+|ninguna\s+\w+)?|nada\s+(?:paso|ocurrio|sucedio))[\s.!?]*$/;
+function extractContent(text:string,starts:number[],ends:number[],clauses:Clause[],quotes:[number,number][]):string|null{
+  let best:{priority:number;start:number;end:number}|null=null;
+  for(const c of clauses){
+    const t=c.text,raw=text.slice(starts[c.start],ends[c.start+t.length-1]).trim();
+    // A factual retraction may itself contain a word like "inventado".
+    // Apply it before discarding speculative/example clauses.
+    const retract=RETRACTION.exec(t);
+    if(!c.question&&retract&&!IRREAL.test(t)&&!ATTRIBUTION.test(t)&&
+      /\b(?:eso|lo anterior|lo que dije|ese dato|ese contexto)\b/.test(retract[0])&&
+      !quotes.some(([a,b])=>c.start+retract.index<b&&c.start+retract.index+retract[0].length>a)){best=null;continue;}
+    if(c.question||c.speculative||UNKNOWN.test(t)||EMPTY_CONTENT.test(t.trim()))continue;
+    const explicitOther=THIRD_PERSON.test(raw)||(!/^(?:hoy|ayer|anteayer|manana|anoche|esta|este|el|la|los|las)\b/.test(t.trim())&&
+      /^[A-ZÁÉÍÓÚÑ][\p{Ll}]{1,24}\s+(?:llegó|dijo|hizo|fue|vino|salió|entró|comió|trabajó|llamó|cambió|rompió|avisó)\b/u.test(raw));
+    if(explicitOther&&!/\b(?:me siento|me senti|observe|note|me di cuenta|yo)\b/.test(t))continue;
+    for(const frame of CONTENT_FRAMES){
+      for(const m of t.matchAll(frame.pattern)){
+        const pos=m.index!,endHead=pos+m[0].length,prefix=t.slice(0,pos),tail=t.slice(endHead);
+        if(ATTRIBUTION.test(prefix)||/\b(?:supongamos|imaginemos|si|quizas?|tal vez|a lo mejor)\s+(?:\p{L}+\s+){0,4}$/u.test(prefix))continue;
+        if(/\b(?:no|nunca|jamas|ni)\s*$/.test(prefix)&&!["emotion","sensation","reflection","action"].includes(frame.kind))continue;
+        const actualSpeaker=/\b(?:me|yo|estoy|estaba|trabaje|he|mi|motivad[oa]|siento|pense)\b/.test(prefix);
+        if(frame.kind==="emotion"&&/^(?:motivad|cansad|agotad|aliviad|preocupad|frustrad|emocionad|satisfech|orgullos|decepcionad|ansios|animad|desanimad|abrumad|feliz|triste|tranquil)/.test(m[0])&&
+          prefix.trim()&&!actualSpeaker&&!/\b(?:bueno|ademas|tambien|y)\s*$/.test(prefix))continue;
+        if(frame.kind==="action"&&PURE_META.test(prefix.slice(-110))&&/\b(?:voy a|para|lo que)\b/.test(prefix.slice(-45)))continue;
+        if(frame.needsComplement&&!tail.trim()&&!/^(?:tengo una idea|trabaje)$/.test(m[0]))continue;
+        if(/^\s*(?:nada|ningun[oa]?s?)\b/.test(tail)&&frame.kind==="fact")continue;
+        if(frame.kind==="action"&&/^(?:fui|estuve|llegue|sali|volvi|regrese)$/.test(m[0])&&/^\s*(?:en|a|de|del)\b/.test(tail)&&!/\b(?:porque|para|con|despues)\b/.test(tail))continue;
+        let start=pos;
+        if(/\bno\s*$/.test(prefix)&&["emotion","sensation","reflection","action"].includes(frame.kind))start=prefix.lastIndexOf("no");
+        let end=Math.max(endHead,boundedEnd(t,endHead,145));
+        if(frame.kind==="emotion"){
+          const nextAction=/\b(?:verificando|comprobando|revisando|evaluando|probando|trabajando)\b/.exec(t.slice(endHead,end));
+          if(nextAction)end=endHead+nextAction.index;
+        }
+        if(frame.needsComplement&&end===endHead&&!/^(?:tengo una idea|trabaje)$/.test(m[0]))continue;
+        const a=c.start+start,b=c.start+end;
+        if(quotes.some(([q0,q1])=>a<q1&&b>q0)||starts[a]===undefined||ends[b-1]===undefined)continue;
+        const original=text.slice(starts[a],ends[b-1]).trim();
+        if(!original||original.length>180)continue;
+        if(!best||frame.priority>best.priority||(frame.priority===best.priority&&a>best.start))best={priority:frame.priority,start:a,end:b};
+      }
+    }
+  }
+  return best?text.slice(starts[best.start],ends[best.end-1]).trim():null;
+}
 export function extractEvidence(text:string):Result{
-  const empty={eventTime:null,place:null,moment:null};
+  const empty={eventTime:null,place:null,moment:null,what:null};
   if(!text.trim()||text.length>80000)return empty;
   const {value,starts,ends}=normalize(text);
   const clauses=split(value);
@@ -149,12 +221,12 @@ export function extractEvidence(text:string):Result{
   const quotes:[number,number][]=[];
   for(const m of value.matchAll(/"[^"]*(?:"|$)|«[^»]*(?:»|$)|“[^”]*(?:”|$)/g))quotes.push([m.index!,m.index!+m[0].length]);
   if(quotes.length>256)return empty;
-  function offer(slot:Slot,c:Clause,start:number,end:number,key?:string){
+  function offer(slot:Slot,c:Clause,start:number,end:number,key?:string,corroboratedMention=false){
     if(c.question||c.speculative||start<0||end<=start||end>c.text.length)return;
     const a=c.start+start,b=c.start+end;
     if(quotes.some(([q0,q1])=>a<q1&&b>q0))return;
     const prefix=c.text.slice(0,start);
-    if(/\b(?:no|nunca|jamas|ni|sin)\b/.test(prefix)&&!/\b(?:no solo|no obstante)\b/.test(prefix))return;
+    if(/\b(?:no|nunca|jamas|ni|sin)\b/.test(prefix)&&!/\b(?:no solo|no obstante)\b/.test(prefix)&&!(slot==="place"&&corroboratedMention))return;
     if(UNKNOWN.test(c.text)||IRREAL.test(c.text)||EXAMPLE.test(c.text)||/\b(?:dije|dijo|dijeron|escribi|se lee|dice que)\b/.test(prefix))return;
     if(/\b(?:no (?:fue|era|paso|ocurrio|sucedio|estaba|estoy|es el contexto|era el contexto)|ni siquiera)\b/.test(c.text))return;
     if(starts[a]===undefined||ends[b-1]===undefined)return;
@@ -194,14 +266,19 @@ export function extractEvidence(text:string):Result{
       offer("date",c,m.index!,m.index!+m[0].length);
       if(/^(?:esta |anoche)/.test(m[0]))offer("time",c,m.index!,m.index!+m[0].length);
     }
-    const hourPattern=new RegExp("\\b(?:(?:a|son|eran|es|era|cerca de|alrededor de|como a|a eso de)\\s+las?)\\s+("+NUMBER+")(?::(\\d{2})|\\s+(y media|y cuarto|menos cuarto|y "+MINUTE+"|"+MINUTE+"))?(?:\\s*(am|pm|hrs?)(?=\\s|$))?(?:\\s+de\\s+la\\s+(manana|tarde|noche|madrugada))?\\b","g");
+    const hourPattern=new RegExp("\\b(?:(?:a|son|eran|es|era|cerca de|alrededor de|como a|a eso de)\\s+las?)\\s+("+NUMBER+")(?::(\\d{2})|\\s+(y media|y cuarto|menos cuarto|y "+MINUTE+"|con "+MINUTE+"|"+MINUTE+"))?(?:\\s*(am|pm|hrs?)(?=\\s|$))?(?:\\s+de\\s+la\\s+(manana|tarde|noche|madrugada))?\\b","g");
     for(const m of t.matchAll(hourPattern)){
       const spoken=m[3];
-      const bareMinutes=spoken&&!/^(?:y |menos )/.test(spoken);
-      if(bareMinutes&&!/^(?:son|eran|es|era)\s/.test(m[0]))continue;
-      const h=num(m[1]),mins=m[2]?Number(m[2]):spoken==="y media"?30:spoken==="y cuarto"?15:spoken==="menos cuarto"?45:spoken?minute(spoken.replace(/^y /,"")):0;
+      const bareMinutes=spoken&&!/^(?:y |con |menos )/.test(spoken);
+      // ASR omits punctuation/conjunctions. A day-period, or a nearby
+      // explicit calendar declaration and a temporal boundary, grounds the pair.
+      const following=t.slice(m.index!+m[0].length);
+      const calendarAnchor=accepted.date.some(s=>s.clause===c.index&&s.start<starts[c.start+m.index!]);
+      if(bareMinutes&&!/^(?:son|eran|es|era)\s/.test(m[0])&&!m[4]&&!m[5]&&!(calendarAnchor&&TIME_BOUNDARY.test(following)))continue;
+      if(bareMinutes&&!m[4]&&!m[5]&&!TIME_BOUNDARY.test(following))continue;
+      const h=num(m[1]),mins=m[2]?Number(m[2]):spoken==="y media"?30:spoken==="y cuarto"?15:spoken==="menos cuarto"?45:spoken?minute(spoken.replace(/^(?:y|con) /,"")):0;
       if(h<0||h>23||mins<0||mins>59||!Number.isFinite(h)||!Number.isFinite(mins)){if(!c.speculative)invalidTime=true;continue;}
-      if((m[4]&&/^[ap]/.test(m[4])||m[5])&&h>12){if(!c.speculative)invalidTime=true;continue;}
+      if((m[4]&&/^[ap]/.test(m[4])||m[5])&&(h<1||h>12)){if(!c.speculative)invalidTime=true;continue;}
       const suffix=t.slice(m.index!+m[0].length);
       if(/^:\d/.test(suffix))continue;
       const explicit=/^(?:son|eran|es|era)\s/.test(m[0])||Boolean(m[2]||m[3]||m[4]||m[5]);
@@ -212,16 +289,47 @@ export function extractEvidence(text:string):Result{
     }
     for(const m of t.matchAll(/\b(?:por la (?:manana|tarde|noche)|de madrugada|al mediodia|a medianoche)\b/g))
       offer("time",c,m.index!,m.index!+m[0].length);
-    for(const m of t.matchAll(/\b(?:en|desde|dentro del?|junto al?|debajo del?|encima del?|cerca del?|frente al?|al lado del?)\s+[\p{L}\p{N}][\p{L}\p{N}' -]{0,90}/gu)){
-      let phrase=m[0].trim();const stop=STOP_PLACE.exec(phrase);if(stop&&stop.index>0)phrase=phrase.slice(0,stop.index).trim();
-      phrase=phrase.replace(/\s+y$/,"").trim();
-      if(PLACE_METAPHOR.test(phrase))continue;
-      const object=phrase.replace(/^(?:en|desde|dentro del?|junto al?|debajo del?|encima del?|cerca del?|frente al?|al lado del?)\s+/,"").replace(/^(?:el|la|los|las|mi|mis|tu|tus|su|sus|un|una)\s+/,"").trim();
+    // Enumerate independent spatial phrases with bounded noun heads and
+    // a nearby semantic role. An embedded physical keyword is not a head.
+    const prep=/\b(?:en|desde|dentro del?|junto al?|debajo del?|encima del?|cerca del?|frente al?|al lado del?)\s+/gu;
+    for(const m of t.matchAll(prep)){
+      const from=m.index!+m[0].length,tail=t.slice(from);
+      const words=tail.match(/^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*(?:\s+[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*){0,17}/u)?.[0];
+      if(!words)continue;
+      const stop=STOP_PLACE.exec(words);
+      let noun=(stop?words.slice(0,stop.index):words).trim().replace(/\s+(?:y|o|de|del|se)$/,"").trim();
+      if(!noun)continue;
+      let object=noun.replace(/^(?:el|la|los|las|mi|mis|tu|tus|su|sus|un|una)\s+/,"").trim();
+      const objectAt=from+noun.indexOf(object),first=object.match(/^[a-z]{2,5}\s+/)?.[0];
+      // A preserved uppercase institution acronym can precede the actual head.
+      if(first){
+        const literalHead=text.slice(starts[c.start+objectAt],ends[c.start+objectAt+first.trim().length-1]);
+        const remainder=object.slice(first.length);
+        if(/^[A-ZÁÉÍÓÚÑ]{2,5}$/.test(literalHead)&&PLACE_HEAD.test(remainder))object=remainder;
+      }
+      const phrase=m[0]+noun;
+      if(PLACE_METAPHOR.test(phrase)||/\b(?:virtual(?:es)?|imaginari[oa]s?|fictici[oa]s?|metaforic[oa]s?)\b/.test(object))continue;
       const physical=PLACE_HEAD.test(object)&&(!NONPLACE.test(object)||/^(?:sala de espera|cuarto de descanso|zona de descanso)\b/.test(object));
       if(NONPLACE.test(object)&&!physical)continue;
-      const prefix=t.slice(0,m.index!),role=REPAIR.test(prefix)||/^\s*sino\b/.test(t)||PLACE_ANCHOR.test(prefix)||EVENT_ANCHOR.test(t.slice(m.index!+phrase.length))||/^\s*(?:en|desde|dentro de|junto a|debajo de|frente a)\b/.test(t);
+      const prefix=t.slice(0,m.index!),suffix=t.slice(m.index!+phrase.length),near=prefix.slice(-110);
+      const adjacentRole=new RegExp(PLACE_ANCHOR.source+"(?:\\s+(?:aqui|ahi|alla|ahora|actualmente|justo|precisamente|sentad[oa]|ubicad[oa]|trabajando|fisicamente)){0,4}\\s*$").test(near);
+      const repaired=REPAIR.test(near)||/^\s*sino\s*$/.test(prefix);
+      const firstPhrase=!prefix.trim(),subsequentEvent=EVENT_ANCHOR.test(suffix.slice(0,90));
       const named=isKnownToponym(object)&&!AMBIGUOUS_NAME.test(object);
-      if((physical&&role)||(named&&(PLACE_ANCHOR.test(prefix)||EVENT_ANCHOR.test(prefix)||REPAIR.test(prefix))))offer("place",c,m.index!,m.index!+phrase.length);
+      // "No encuentro en..." can denote a negative search, not absence.
+      // A repeated named physical mention plus a present activity permits
+      // the literal place mention; it never repairs the user's words or
+      // certifies the speaker's actual position.
+      const core=object.match(/^[\p{L}]+\s+[\p{L}]+/u)?.[0];
+      const prior=clauses.filter(k=>k.index<c.index&&k.episode===c.episode&&!k.question&&!k.speculative).map(k=>k.text).join(" ")+" "+prefix;
+      const priorHead=core&&prior.match(new RegExp("\\b"+core.replace(/\s+/g,"\\s+")+"\\b","u"));
+      const corroborated=Boolean(physical&&core&&priorHead&&/\bno encuentro\s*$/.test(near)&&
+        /\b(?:me encuentro|estoy|me hallo)\s+\p{L}{2,}(?:ando|iendo|yendo)\b/u.test(prior)&&
+        !/\bno (?:me encuentro|estoy|me hallo)\b/.test(prior)&&!ATTRIBUTION.test(prior));
+      if(/\bno (?:me encuentro|estoy|estaba|me hallo)\b/.test(t)&&!corroborated)continue;
+      if((physical&&(adjacentRole||repaired||firstPhrase||subsequentEvent||corroborated))||
+        (named&&(adjacentRole||repaired||subsequentEvent)))
+        offer("place",c,m.index!,m.index!+phrase.length,undefined,corroborated);
     }
     // Prefer the outer activity clause over its nested modifiers.
     let momentOffered=false;
@@ -235,11 +343,13 @@ export function extractEvidence(text:string):Result{
         h==="cuando"?FINITE_ACTIVITY.test(tail)||GERUND.test(tail)||/^(?:llegue|sali|termine|volvi|regrese|desperte)\b/.test(tail):
         h==="entre"?MOMENT_NOUN.test(tail):
         activity||/^(?:la manana|la tarde|la noche|el dia)\b/.test(tail);
-      if(sufficient){offer("moment",c,m.index!,Math.min(t.length,m.index!+m[0].length+1+Math.min(120,tail.length)));momentOffered=true;break;}
+      if(sufficient){
+        offer("moment",c,m.index!,boundedEnd(t,m.index!+m[0].length,120));momentOffered=true;break;
+      }
     }
     const gerund=GERUND.exec(t);
     if(!momentOffered&&gerund&&(/^\s*\p{L}{2,}(?:ando|iendo|yendo)\b/u.test(t)||(/^\s*(?:y\s+)?(?:yo\s+)?(?:estoy|estaba|estamos|estabamos|me encuentro|me encontraba|me hallo|me hallaba)\b/.test(t)&&! /\bque\b/.test(t.slice(0,gerund.index)))))
-      offer("moment",c,gerund.index,Math.min(t.length,gerund.index+140));
+      offer("moment",c,gerund.index,boundedEnd(t,gerund.index+gerund[0].length,120));
   }
   // A bare repair marker is pending, not a reason to keep an old green mark.
   if(overflow)return empty;
@@ -323,7 +433,8 @@ export function extractEvidence(text:string):Result{
     }
   }
   const place=unique("place"),moment=unique("moment");
+  const what=extractContent(text,starts,ends,clauses,quotes);
   const episodes=new Set([eventTime?date?.episode:undefined,place?.episode,moment?.episode].filter(x=>x!==undefined));
-  if(episodes.size>1)return empty;
-  return{eventTime,place:literal(place),moment:literal(moment)};
+  if(episodes.size>1)return {...empty,what};
+  return{eventTime,place:literal(place),moment:literal(moment),what};
 }

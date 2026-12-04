@@ -98,14 +98,18 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   </div>
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
    <div className={s.cronicaHeading}><h2>Crónica</h2><span>{(v.cronicaChecklist||[]).filter(track=>track.resolved).length}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional).length} provisionales</>}</span></div>
-   <p>Guía opcional para situar el relato. Las pistas se recalculan mientras dictas o editas y nunca bloquean el archivo. Las marcas provisionales se confirman al consolidar el texto.</p>
+   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. Ninguna bloquea el archivo.</p>
    <ul>
     {(v.cronicaChecklist||[]).map(track=><li key={track.id} className={track.resolved?s.cronicaResolved:s.cronicaPending}>
      <span aria-label={track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"}>{track.resolved||track.provisional?"✓":"○"}</span>
-     <span><strong>{track.label}</strong>{track.evidence&&<small>{track.evidence}{track.provisional?" · provisional":""}</small>}</span>
+     <span><strong>{track.label}</strong>
+      {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:track.evidence}{track.provisional?" · provisional":""}</small>}
+      {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
+      {track.id==="que_pasa"&&!track.evidence&&<small>Hechos, acciones, emociones, sensaciones, observaciones o ideas.</small>}
+      </span>
     </li>)}
    </ul>
-   <p className={s.cronicaTiming}>Fecha y hora se detecta solo en lo mencionado en el relato. {v.capturedAt&&<>Hora de captura, guardada aparte: {new Date(v.capturedAt).toLocaleString("es-MX")}.</>}</p>
+   <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Lugar indica un espacio mencionado, no una geolocalización. Las marcas provisionales no certifican el texto definitivo.</p>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
    <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>

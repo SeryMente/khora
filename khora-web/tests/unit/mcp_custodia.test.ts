@@ -637,6 +637,8 @@ test("Dictado Crónica distinguishes event/capture/save times, intent, real hand
   let r=await toolKhoraCustodiaLeerRecuperacion(ACTOR,{session_id:SESSION},db,true);
   assert.equal(r.capture?.eventTime,snapshot.eventTime);assert.equal(r.capture?.capturedAt,snapshot.capturedAt);
   assert.equal(r.capture?.cronicaContext?.tracks.find(t=>t.id==="lugar")?.resolved,true);
+  const timeTrack=r.capture?.cronicaContext?.tracks.find(t=>t.id==="fecha_hora");
+  assert.equal(timeTrack?.source,"captura");assert.equal(timeTrack?.evidence,snapshot.capturedAt);assert.equal(timeTrack?.reportedEvidence,snapshot.eventTime);
   assert.equal(r.capture?.publicationIntent?.handoff?.status,"RECORDED");
   assert.equal((r.capture?.publicationIntent?.handoff as any)?.state,"queued");
   assert.equal(r.observability?.status,"READ");assert.equal(r.observability?.items[0].eventId,"DICTADO_DETENIDO");
