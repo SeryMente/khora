@@ -92,6 +92,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const autoPublishRef = useRef(true);
   const publicationIntentIdRef = useRef("");
   const capturedAtRef = useRef("");
+  const [capturedAt, setCapturedAt] = useState<string | null>(null);
+  const historicalTimeMissingRef = useRef(false);
+  const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value); };
   const [soportado, setSoportado] = useState(true);
   const [conAudio, setConAudio] = useState(false);
   const [escuchando, setEscuchando] = useState(false);
@@ -139,9 +142,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const metadataCronica = (value: string, partial = "", coherent = true) => {
     // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
     if (modoRegistroRef.current !== "cronica") return { mode: "dictado" as const };
-    if (!capturedAtRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) capturedAtRef.current = new Date().toISOString();
+    if (!capturedAtRef.current && !historicalTimeMissingRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) sincronizarCapturedAt(new Date().toISOString());
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
-    const eventTime = analizarChecklistCronica(value, partial, coherent).eventTime;
+    const eventTime = analizarChecklistCronica(value, partial, coherent, capturedAtRef.current||null).eventTime;
     return {
       mode: "cronica" as const,
       autoPublish: autoPublishRef.current,
@@ -151,7 +154,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     };
   };
   const marcarCapturaIniciada = () => {
-    if (!capturedAtRef.current) capturedAtRef.current = new Date().toISOString();
+    if (!capturedAtRef.current && !historicalTimeMissingRef.current) sincronizarCapturedAt(new Date().toISOString());
   };
   const snapshotRef = useRef<CapturaSnapshot | null>(null);
   const escrituraLocalRef = useRef<Promise<void>>(Promise.resolve());
@@ -485,7 +488,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;
       modoRegistroRef.current=recovery.mode==="cronica"?"cronica":"dictado";setModoRegistro(modoRegistroRef.current);
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
-      publicationIntentIdRef.current=recovery.publicationIntentId||"";capturedAtRef.current=recovery.capturedAt||"";
+      publicationIntentIdRef.current=recovery.publicationIntentId||"";
+      historicalTimeMissingRef.current=!recovery.capturedAt;sincronizarCapturedAt(recovery.capturedAt||null);
       fuenteEntradaSesionRef.current=recovery.fuenteEntrada;partesSubidasRef.current=recovery.audioPartes as typeof partesSubidasRef.current;partesRawRef.current=[];
       parteConsecutivaRef.current=maximoIndiceConocido(partesSubidasRef.current,[])+1;
       duracionRef.current=recovery.duracionSeg||0;setTitulo(recovery.titulo||"");
@@ -1536,7 +1540,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     sesionIdRef.current = "";
     modoRegistroRef.current = "dictado";setModoRegistro("dictado");
     autoPublishRef.current = true;setAutoPublishState(true);
-    publicationIntentIdRef.current = "";capturedAtRef.current = "";
+    publicationIntentIdRef.current = "";historicalTimeMissingRef.current=false;sincronizarCapturedAt(null);
     parteConsecutivaRef.current = 1;
     partesSubidasRef.current = [];
     partesRawRef.current = [];
@@ -1670,7 +1674,12 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if (guardando || archivado) return;
     modoRegistroRef.current = next;
     setModoRegistro(next);
-    if (next === "cronica" && !publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
+    if (next === "cronica") {
+      // Opening a new Crónica draft starts its record clock, while an
+      // existing or historical capture retains its original metadata.
+      marcarCapturaIniciada();
+      if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
+    }
     void guardarCheckpoint(true);
   };
   const cambiarAutoPublicacion = (enabled: boolean) => {
@@ -1679,7 +1688,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setAutoPublishState(enabled);
     void guardarCheckpoint(true);
   };
-  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? previsualizarChecklistCronica(texto, editando ? "" : parcial, cronicaRevisionCoherent) : null, [modoRegistro, texto, parcial, editando, cronicaRevisionCoherent]);
+  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? previsualizarChecklistCronica(texto, editando ? "" : parcial, cronicaRevisionCoherent, capturedAt) : null, [modoRegistro, texto, parcial, editando, cronicaRevisionCoherent, capturedAt]);
 
   return (
     <>
@@ -1693,7 +1702,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       />
       <IngresoView
       state={{
-        archivado,mode:modoRegistro,autoPublish,capturedAt:capturedAtRef.current||null,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
+        archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
         custodiaEstado,custodiaReady:!!custodiaOwner,custodiaPreparando,recuperando,recuperaciones:recoveryItems.length,stream:streamAudio,
         titulo,
         texto,

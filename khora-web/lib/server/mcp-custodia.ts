@@ -829,7 +829,7 @@ export async function toolKhoraCustodiaLeerRecuperacion(
   const transcriptText = snapshot && typeof snapshot.texto === "string" ? snapshot.texto : text;
   const declaredParts = manifest.declaredParts;
   const safeSnapshot = dictadoOnly && shaStatus !== "VERIFIED" ? null : snapshot;
-  const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(transcriptText, partialText) : null;
+  const cronica = dictadoOnly && safeSnapshot?.mode === "cronica" ? analizarChecklistCronica(transcriptText, partialText, true, typeof safeSnapshot.capturedAt==="string"?safeSnapshot.capturedAt:null) : null;
   const handoff = cronica ? await readDictadoHandoff(db, actor, sessionId, safeSnapshot.publicationIntentId, actualSha) : null;
   const observation = dictadoOnly ? await toolKhoraDictadoObservacion(actor, sessionId, db, {beforeId:args.observacion_antes_de,limit:args.observacion_limite}) : null;
   return {
@@ -861,7 +861,7 @@ export async function toolKhoraCustodiaLeerRecuperacion(
       ...(dictadoOnly ? {
         eventTime: safeSnapshot?.mode === "cronica" && typeof safeSnapshot.eventTime === "string" ? safeSnapshot.eventTime : null,
         eventTimeSemantics: "Hora referida del evento, no hora de captura o persistencia.",
-        cronicaContext: cronica ? { ...cronica, semantics:"Checklist recalculado con texto verificado; no implica geolocalización ni publicación." } : null,
+        cronicaContext: cronica ? { ...cronica, semantics:"Checklist recalculado con texto y metadatos verificados; capturedAt y eventTime permanecen independientes; Lugar es una mención, no geolocalización ni publicación." } : null,
         publicationIntent: cronica ? {
           authorizedBySnapshot: typeof safeSnapshot.autoPublish === "boolean" ? safeSnapshot.autoPublish : null,
           id: typeof safeSnapshot.publicationIntentId === "string" ? safeSnapshot.publicationIntentId : null,

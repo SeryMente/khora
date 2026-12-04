@@ -69,7 +69,7 @@ test("Qué pasa evita negaciones simples, hipótesis puras y terceros evidentes"
 });
 
 test("un checklist incompleto produce estado parcial, no un error ni una condición de bloqueo", () => {
-  const incomplete = analizarChecklistCronica("Hoy fue un día tranquilo.");
+  const incomplete = analizarChecklistCronica("Hoy es viernes.");
   assert.equal(incomplete.completeCount, 0);
   assert.equal(incomplete.tracks.length, 4);
   assert.equal("blocked" in incomplete, false);
@@ -296,11 +296,91 @@ test("live Crónica: provisional marks never become persisted or stale confirmed
   const live=previsualizarChecklistCronica(liveSpeechRegression,liveSpeechRegression);
   assert.deepEqual(live.tracks.slice(0,3).map(t=>[t.resolved,t.provisional]),[[false,true],[false,true],[false,true]]);
   assert.equal(live.eventTime,null);
-  assert.equal(live.completeCount,1);
+  assert.equal(live.completeCount,0);
+  assert.equal(live.tracks[3].provisional,true);
   const final=previsualizarChecklistCronica(liveSpeechRegression);
   assert.equal(final.completeCount,4);
   assert.ok(final.tracks.every(t=>!t.provisional));
   assert.equal(previsualizarChecklistCronica(liveSpeechRegression,"otra revisión",false).tracks.slice(0,3).some(t=>t.provisional||t.resolved),false);
   assert.equal(previsualizarChecklistCronica("Estoy en casa. No estoy en casa.","No estoy en casa.").tracks[1].resolved,false);
   assert.equal(previsualizarChecklistCronica("Estoy en casa. No estoy en casa.","No estoy en casa.").tracks[1].provisional,undefined);
+});
+
+// Structural surrogate of the second real failure; no private transcript.
+const secondLiveRegression = "Bien esta es otra prueba del método de crónica voy a empezar diciendo la fecha es 7 de noviembre del 2025 a las 5 10 de la tarde este nombre es centro vecinal me encuentro terminando el turno me quedan veinte minutos de trabajo y bueno motivado por por los avances en varios proyectos verificando si esto funciona no encuentro en el Centro Vecinal CV fila 2";
+
+test("Crónica v3: deterministic timestamp, independent reported time, absence and revision isolation",()=>{
+  const clock="2025-11-07T23:10:42.000Z";
+  const empty=analizarChecklistCronica("","",true,clock);
+  assert.equal(empty.completeCount,1);
+  assert.equal(empty.tracks[0].evidence,clock);
+  assert.equal(empty.tracks[0].source,"captura");
+  assert.equal(empty.eventTime,null);
+  const sample="Ayer a las ocho. Estoy en la biblioteca. Me siento motivado.";
+  const result=analizarChecklistCronica(sample,"",true,clock);
+  assert.equal(result.tracks[0].evidence,clock);
+  assert.equal(result.tracks[0].reportedEvidence,"Ayer a las ocho");
+  assert.equal(result.eventTime,"Ayer a las ocho");
+  const revised=analizarChecklistCronica("","different",false,clock);
+  assert.deepEqual(revised.tracks.map(t=>t.resolved),[true,false,false,false]);
+  assert.equal(revised.eventTime,null);
+  for(const missing of [null,"","yesterday","2025-02-29T12:00:00Z","2025-11-07T25:00:00Z","2025-11-07T12:00:00","2025-11-07T12:00:00+29:99"]){
+    const r=analizarChecklistCronica("","",true,missing);
+    assert.equal(r.tracks[0].resolved,false,missing||"missing");
+    assert.equal(r.eventTime,null);
+  }
+  const fallback=analizarChecklistCronica("Es 7 de noviembre de 2025 a las 5 10 de la tarde");
+  assert.equal(fallback.tracks[0].source,"relato");
+  assert.ok(fallback.eventTime);
+  const preview=previsualizarChecklistCronica(sample,sample,true,clock);
+  assert.equal(preview.tracks[0].resolved,true);
+  assert.equal(preview.tracks[0].reportedEvidence,"Ayer a las ocho");
+  assert.equal(preview.tracks[0].reportedProvisional,true);
+  assert.equal(preview.eventTime,null);
+  assert.equal(preview.completeCount,1);
+  assert.equal(preview.tracks[3].provisional,true);
+});
+test("Crónica v3: temporal ASR variants, ranges, quantities and no fabricated date",()=>{
+  let n=0;
+  for(let h=1;h<=12;h++)for(const minute of [0,5,10,25,39,59]){
+    const mm=String(minute).padStart(2,"0");
+    for(const separator of [":"," "," y "," con "]){
+      const text="Es 7 de noviembre del 2025 a las "+h+separator+mm+" de la tarde.";
+      const r=analizarChecklistCronica(text);
+      assert.ok(r.eventTime,text);
+      assert.ok(text.includes(r.eventTime!),text);
+      n++;
+    }
+  }
+  assert.equal(n,288);
+  for(const text of ["Hoy a las 5 70 de la tarde.","Hoy a las 15 10 de la tarde.","Hoy entregué material a las cinco diez personas.","Hoy entregué material a las 5 10 cajas.","Hoy a las 0 10 de la tarde.","A las cinco diez de la tarde."]){
+    assert.equal(analizarChecklistCronica(text).eventTime,null,text);
+  }
+});
+test("Crónica v3: the second report has literal, bounded, non-abstract evidence",()=>{
+  const r=analizarChecklistCronica(secondLiveRegression);
+  assert.equal(r.completeCount,4);
+  assert.equal(r.eventTime,"7 de noviembre del 2025 a las 5 10 de la tarde");
+  assert.equal(r.tracks[1].evidence,"en el Centro Vecinal CV fila 2");
+  assert.equal(r.tracks[2].evidence,"terminando el turno");
+  assert.equal(r.tracks[3].evidence,"motivado por por los avances en varios proyectos");
+  for(const track of r.tracks)assert.ok(track.evidence&&secondLiveRegression.includes(track.evidence),track.id);
+  const neg=["Estoy en varios proyectos verificando la oficina.","Estoy trabajando en proyectos de la biblioteca.","Estoy en casa no me encuentro en casa.","No encuentro en el centro vecinal.","El centro vecinal es conocido. No me encuentro en el centro vecinal.","Estoy en una oficina virtual."];
+  for(const text of neg)assert.equal(analizarChecklistCronica(text).tracks[1].resolved,false,text);
+  for(const place of ["la biblioteca","el centro vecinal fila 2","el parque","la oficina","el hospital","el patio"]){
+    for(const suffix of [" verificando si funciona."," y bueno motivado por los avances en varios proyectos."," en la computadora."]){
+      const text="Estoy en "+place+suffix;
+      assert.equal(analizarChecklistCronica(text).tracks[1].evidence,"en "+place,text);
+    }
+  }
+});
+test("Crónica v3: content frames need real evidence rather than time, place or metalinguistic cues",()=>{
+  for(const text of ["Motivado por los avances en varios proyectos.","Verificando si esto funciona.","Me quedan veinte minutos de trabajo.","No pude terminar el informe.","Hoy fue un día tranquilo.","El accidente ocurrió en Madrid.","Me siento bien.","Me duele la espalda.","Pienso que necesito aprender otra forma.","Me sentí aliviada.","Trabajé toda la mañana."]){
+    const t=analizarChecklistCronica(text).tracks[3];
+    assert.equal(t.resolved,true,text);
+    assert.ok(t.evidence&&text.includes(t.evidence),text);
+  }
+  for(const text of ["Estoy en casa.","Estoy cerrando la jornada.","Hoy es 7 de noviembre a las cinco.","Como ejemplo inventado: me siento motivado.","No sé si mañana pasará algo.","¿Me siento cansado?","Me siento motivado. Lo anterior era inventado.","Él llegó temprano.","Mi hermana dijo que no vendría."]){
+    assert.equal(analizarChecklistCronica(text).tracks[3].resolved,false,text);
+  }
 });
