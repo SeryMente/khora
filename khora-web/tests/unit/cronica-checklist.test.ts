@@ -98,3 +98,156 @@ test("el snapshot serializable conserva el valor del checkmark desactivado", () 
   assert.equal(metadata.autoPublish, false);
   assert.equal(metadata.publicationIntentId, snapshot.publicationIntentId);
 });
+
+
+test("Crónica: temporal spoken composition, spatial role and activity", () => {
+  const text = "Es quince de marzo de dos mil veintiséis, son las ocho y media de la noche. Estoy en zona norte, haciendo una pausa entre tareas.";
+  const result = analizarChecklistCronica(text);
+  assert.deepEqual(result.tracks.slice(0,3).map(t=>t.resolved),[true,true,true]);
+  for(const track of result.tracks.slice(0,3)) {
+    assert.ok(track.evidence);
+    assert.ok(text.includes(track.evidence!),track.id);
+  }
+});
+test("Crónica: context remains conservative for questions, abstractions, speculation and negation", () => {
+  const samples: [string, string][] = [
+    ["¿Estoy en la oficina?", "lugar"],
+    ["Quizá mañana esté en el parque.", "lugar"],
+    ["Estoy en problemas.", "lugar"],
+    ["Me dijeron que Juan estaba en la biblioteca.", "lugar"],
+    ["No estoy en mi casa.", "lugar"],
+    ["Estoy en casa. No estoy en casa.", "lugar"],
+    ["No sé dónde ocurrió.", "lugar"],
+    ["No ocurrió hoy a las nueve.", "fecha_hora"],
+    ["El 31 de febrero a las ocho ocurrió.", "fecha_hora"],
+    ["Hoy a las 25:71.", "fecha_hora"],
+    ["¿Hoy a las ocho?", "fecha_hora"],
+    ["Hoy ocurrió un episodio. Otro episodio ocurrió a las ocho.", "fecha_hora"],
+    ["Quizá estuviera trabajando.", "momento"],
+    ["«Mientras trabajaba» era solo un ejemplo.", "momento"],
+  ];
+  for(const [text,field] of samples) {
+    assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id===field)?.resolved,false,text);
+  }
+});
+test("Crónica: corrections replace evidence, unresolved repair retracts it", () => {
+  const place=(text:string)=>analizarChecklistCronica(text).tracks.find(t=>t.id==="lugar");
+  assert.equal(place("Estoy en casa.")?.resolved,true);
+  assert.equal(place("Estoy en casa. Perdón.")?.resolved,false);
+  assert.equal(place("Estoy en casa. Me corrijo: en la oficina.")?.evidence,"en la oficina");
+  assert.equal(place("Estoy en casa. Retiro ese lugar: no recuerdo dónde.")?.resolved,false);
+  assert.equal(place("Estoy en casa. Estoy en la oficina.")?.resolved,false);
+  assert.equal(place("Estoy en casa. No estoy en casa.")?.resolved,false);
+});
+test("Crónica: repeated analysis is deterministic and does not infer missing facts", () => {
+  const text="Son las seis y cuarto del 12 de mayo. Estoy en el patio. Acabando el turno, escuché un ruido.";
+  const result=analizarChecklistCronica(text);
+  assert.deepEqual(result,analizarChecklistCronica(text));
+  assert.equal(result.eventTime!==null,true);
+  assert.equal(analizarChecklistCronica("Hoy sucedió algo.").eventTime,null);
+  assert.equal(analizarChecklistCronica("A las seis sucedió algo.").eventTime,null);
+  assert.equal(analizarChecklistCronica("x".repeat(80001)).tracks.slice(0,3).some(t=>t.resolved),false);
+});
+
+
+test("Crónica: distingue texto provisional, confirma y revoca sin retener evidencia obsoleta", () => {
+  const place=(text:string,partial="")=>analizarChecklistCronica(text,partial).tracks.find(t=>t.id==="lugar");
+  assert.equal(place("Estoy en casa.","Estoy en casa.")?.resolved,false);
+  assert.equal(place("Estoy en casa.")?.resolved,true);
+  assert.equal(place("Estoy en casa. No estoy en casa.","No estoy en casa.")?.resolved,false);
+  assert.equal(place("Estoy en casa. Me corrijo: en la oficina.","Me corrijo: en la oficina.")?.resolved,false);
+  assert.equal(place("Estoy en casa. Me corrijo: en la oficina.")?.evidence,"en la oficina");
+  assert.equal(place("Estoy en casa. Escuché un ruido.","Escuché un ruido.")?.evidence,"en casa");
+});
+test("Crónica: fechas equivalentes, cantidades, homónimos y topónimos ASR", () => {
+  for(const text of ["Hoy es jueves 3 de diciembre de 2026, son las nueve y cuarto de la noche.","Son las dos de la tarde; hoy es lunes.","Hoy a las ocho. Me corrijo, a las nueve."]) {
+    assert.ok(analizarChecklistCronica(text).eventTime,text);
+  }
+  for(const text of ["Hoy llamé a las tres personas que quedaban.","Hoy es lunes 3 de diciembre de 2026, son las nueve.","Ayer a las ocho y a las nueve, no sé cuál era.","Si hubiera sido hoy a las ocho, habría llegado."]) {
+    assert.equal(analizarChecklistCronica(text).eventTime,null,text);
+  }
+  for(const text of ["Me encuentro en queretaro.","El accidente ocurrió en madrid.","Estoy en la sala de espera.","Estoy cerca del puente."]) {
+    assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id==="lugar")?.resolved,true,text);
+  }
+  for(const text of ["Estoy en paz.","Estoy en la zona de confort.","Estoy en una sala virtual de Zoom.","Estoy en casa. Esa ubicación era inventada."]) {
+    assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id==="lugar")?.resolved,false,text);
+  }
+});
+test("Crónica: todas las pistas nuevas quedan respaldadas por un fragmento exacto", () => {
+  const text="📝 Ayer por la tarde, estaba en la biblioteca, mientras preparaba el trabajo.";
+  const result=analizarChecklistCronica(text);
+  for(const t of result.tracks.slice(0,3))if(t.resolved){assert.ok(t.evidence&&text.includes(t.evidence),t.id);}
+  assert.equal(result.completeCount,result.tracks.filter(t=>t.resolved).length);
+});
+
+
+test("Crónica: compositional regression matrix (synthetic, not population calibration)",()=>{
+const cases: {id:string;field:string;expected:boolean;text:string;kind?:string}[]=[];
+function add(field:string,expected:boolean,text:string,kind?:string){cases.push({id:"PROP-"+(cases.length+1),field,expected,text,kind});}
+const dates=["Hoy","Ayer","Anteayer","El 15 de marzo","El tres de abril","El 7 de noviembre","El primero de enero","03/12/2026","El domingo pasado","Esta mañana"];
+const times=["a las ocho","a las 17:30","a las nueve y media","a las seis y cuarto","a medianoche","al mediodía","por la tarde"];
+const places=["en la biblioteca","en el patio","en la oficina","en el pasillo","en el cuarto","en el parque","en el vestíbulo","en madrid","en monterrey","en queretaro","en el puente","en zona norte"];
+const moments=["mientras preparaba la cena","durante una pausa","al finalizar la jornada","entre llamadas","después de apagar la computadora","a mitad del turno","en el transcurso de la reunión","acabando el trabajo","cuando estaba por salir"];
+for(const date of dates.slice(0,9))for(const time of times){
+ const phrase=date+" "+time;
+ add("fecha_hora",true,phrase+", recibí una noticia.","date-hour-composition");
+ for(const p of ["No ocurrió ","¿Ocurrió ","Si hubiera ocurrido ","En un ejemplo inventado se lee "])add("fecha_hora",false,p+phrase+(p.startsWith("¿")?"?":"."));
+}
+for(const place of places) {
+ const phrase="Me encuentro "+place+".";
+ add("lugar",true,phrase,"physical-predicate");
+ add("lugar",true,phrase.toUpperCase(),"case-metamorphic");
+ add("lugar",false,"No me encuentro "+place+".","negation");
+ add("lugar",false,"¿Me encuentro "+place+"?","question");
+ add("lugar",false,"Quizá me encuentre "+place+".","hypothesis");
+ add("lugar",false,phrase+" Esa ubicación era inventada.","retraction");
+}
+for(const moment of moments){
+ add("momento",true,moment+", recibí un aviso.","activity");
+ add("momento",false,"¿"+moment+"?","question");
+ add("momento",false,"No fue "+moment+".","negation");
+ add("momento",false,moment+". Retiro ese contexto: no sé cuándo fue.","retraction");
+ add("momento",false,"Como ejemplo inventado: "+moment+".","metalinguistic");
+}
+for(const quantity of ["dos","tres","cuatro","cinco","seis","siete","ocho","nueve","diez","once","doce","13"]){
+ for(const object of ["personas","tiendas","empresas","familias","alumnas","vecinas","cajas","puertas","mesas","partes"])add("fecha_hora",false,"Hoy entregué el material a las "+quantity+" "+object+".","quantity-not-time");
+}
+for(const state of ["paz","amor","esperanza","silencio","riesgo","dudas","confianza","proceso","problemas","estado de alerta","la nube","la zona de confort","el centro de atención virtual","el camino de la recuperación","la fase de preparación","una sala virtual","la oficina de mi imaginación"])add("lugar",false,"Estoy en "+state+".","abstract-not-place");
+
+assert.equal(cases.length,569);
+for(const c of cases){
+  const t=analizarChecklistCronica(c.text).tracks.find(t=>t.id===c.field);
+  assert.equal(t?.resolved,c.expected,c.id+" "+c.text);
+  if(t?.resolved)assert.ok(t.evidence&&c.text.includes(t.evidence),c.id+" source span");
+}
+});
+
+test("Crónica: refuses imagined or attributed places, unrelated event times and invalid calendars",()=>{
+  const examples: [string,string][]=[
+    ["lugar","Me imaginé que estaba en casa."],
+    ["lugar","Soñé que estaba en Madrid."],
+    ["lugar","El personaje estaba en casa."],
+    ["fecha_hora","Hoy compré algo. La cita que leí decía a las cuatro."],
+    ["fecha_hora","Hoy cuento lo que pasó en otro lugar. El tren sale a las cinco."],
+    ["fecha_hora","Hoy es jueves 31 de febrero, son las ocho."],
+    ["fecha_hora","Hoy es 29 de febrero de 2025, son las ocho."],
+    ["fecha_hora","Hoy es veintinueve de febrero de dos mil veinticinco, son las ocho."],
+    ["fecha_hora","Hoy es lunes tres de diciembre de dos mil veintiseis, son las nueve."],
+    ["fecha_hora","Hoy son las 29:45, son las nueve."]
+  ];
+  for(const [field,text] of examples)assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id===field)?.resolved,false,text);
+  for(const text of ["Es veintinueve de febrero de dos mil veinticuatro, son las ocho.","Ayer fue el incidente. Hablo de ese mismo incidente: ocurrió a las nueve de la noche.","Son las dos de la tarde; hoy es lunes."])assert.ok(analizarChecklistCronica(text).eventTime,text);
+  assert.equal(analizarChecklistCronica("No solo no estaba trabajando, estaba descansando.").tracks.find(t=>t.id==="momento")?.resolved,true);
+});
+
+test("Cronica: stale editor revisions or nonmatching provisional tails cannot certify marks",()=>{
+  const text = "Hoy a las ocho estaba en la oficina mientras preparaba la cena.";
+  const target = ["fecha_hora","lugar","momento"];
+  const resolved = (partial = "", coherent = true) =>
+    analizarChecklistCronica(text,partial,coherent).tracks.filter(t=>target.includes(t.id)&&t.resolved).map(t=>t.id);
+  assert.deepEqual(resolved(),target);
+  assert.deepEqual(resolved("No estoy ahi."),[]);
+  assert.deepEqual(resolved("",false),[]);
+  assert.deepEqual(resolved("mientras preparaba la cena.",false),[]);
+  assert.deepEqual(resolved("mientras preparaba la cena."),["fecha_hora","lugar"]);
+});

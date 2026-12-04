@@ -34,6 +34,7 @@ export default defineConfig({
 			: `${envVars} npm run build && ${envVars} ./node_modules/.bin/next start`,
 		url: "http://localhost:3000",
 		reuseExistingServer: !process.env.CI,
-		timeout: Number(process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 120_000),
+		// CI builds the full application before Playwright can reach the server.
+		timeout: Number(process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || (process.env.CI ? 300_000 : 120_000)),
 	},
 });

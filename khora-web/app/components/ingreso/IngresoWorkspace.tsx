@@ -7,7 +7,7 @@ import { verificarCierreCaptura } from "@/lib/audio/custodia";
 // @l0 L0-002-R · @req UI-04/INGRESO-INTEGRADO
 
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { guardarSnapshotLocal, guardarAudioLocal, recuperarLocal, confirmarAudioLocal, cerrarSnapshotLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { CHECKPOINT_IDLE_MS, CHECKPOINT_MAX_MS, AUDIO_CHECKPOINT_MS, LOCAL_CHECKPOINT_MS, nuevaRevision, textoRecuperable, type CapturaSnapshot } from "@/lib/custodia/contrato";
@@ -125,14 +125,23 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [preparacionIntento,setPreparacionIntento]=useState(0);
   const [custodiaEstado, setCustodiaEstado] = useState("Preparando salvaguarda…");
   const ownerRef = useRef("");
-  const vistaVivaRef = useRef({ texto, parcial, titulo, archivado });
-  vistaVivaRef.current = { texto, parcial, titulo, archivado };
-  const metadataCronica = (value: string, partial = "") => {
+  const textoDerivado = useMemo(() => {
+    const parts = segmentos.map((s) => s.texto).filter((s) => s.trim().length > 0);
+    let unified = parts.join("\n\n");
+    if (!unified && pendiente) unified = pendiente;
+    if (parcial) unified += (unified ? " " : "") + parcial;
+    return unified;
+  }, [segmentos, pendiente, parcial]);
+  // Effects may lag one render behind ASR. Never certify that stale revision.
+  const cronicaRevisionCoherent = editando || texto === textoDerivado;
+  const vistaVivaRef = useRef({ texto, parcial, titulo, archivado, cronicaRevisionCoherent });
+  vistaVivaRef.current = { texto, parcial, titulo, archivado, cronicaRevisionCoherent };
+  const metadataCronica = (value: string, partial = "", coherent = true) => {
     // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
     if (modoRegistroRef.current !== "cronica") return { mode: "dictado" as const };
     if (!capturedAtRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) capturedAtRef.current = new Date().toISOString();
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
-    const eventTime = analizarChecklistCronica(value + (partial ? "\n\n" + partial : "")).eventTime;
+    const eventTime = analizarChecklistCronica(value, partial, coherent).eventTime;
     return {
       mode: "cronica" as const,
       autoPublish: autoPublishRef.current,
@@ -370,18 +379,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   }, []);
 
   useEffect(() => {
-    if (!editando) {
-      const parts = segmentos.map((s) => s.texto).filter((s) => s.trim().length > 0);
-      let unified = parts.join("\n\n");
-      if (!unified && pendiente) {
-        unified = pendiente;
-      }
-      if (parcial) {
-        unified += (unified ? " " : "") + parcial;
-      }
-      setTexto(unified);
-    }
-  }, [segmentos, pendiente, parcial, editando]);
+    if (!editando) setTexto(textoDerivado);
+  }, [textoDerivado, editando]);
 
   const estabilizarEmision = useCallback(() => {
     if (fragmentosRef.current.length > 0) {
@@ -416,7 +415,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if (!ownerRef.current || vistaVivaRef.current.archivado) return;
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
     const v = vistaVivaRef.current;
-    const current: CapturaSnapshot = { sessionId:sesionIdRef.current, ...nuevaRevision(), texto:v.texto, parcial:v.parcial, titulo:v.titulo, fuenteEntrada:fuenteEntradaSesionRef.current || "texto", duracionSeg:duracionRef.current, audioPartes:[...partesSubidasRef.current], recuperadaDe:recuperadaDeRef.current, ...metadataCronica(v.texto,v.parcial) };
+    const current: CapturaSnapshot = { sessionId:sesionIdRef.current, ...nuevaRevision(), texto:v.texto, parcial:v.parcial, titulo:v.titulo, fuenteEntrada:fuenteEntradaSesionRef.current || "texto", duracionSeg:duracionRef.current, audioPartes:[...partesSubidasRef.current], recuperadaDe:recuperadaDeRef.current, ...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent) };
     if(!current.texto && !current.parcial && !current.audioPartes.length && !activoRef.current) return;
     const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt]);
     if(!forzar && signature===ultimoCheckpointTextoRef.current)return;
@@ -445,7 +444,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       await escrituraLocalRef.current;
       if(selectedLocal)await guardarSnapshotLocal(ownerRef.current,selectedLocal,true);
       if(!vistaVivaRef.current.archivado&&(initialText||partesSubidasRef.current.length)){
-        const v=vistaVivaRef.current;await guardarSnapshotLocal(ownerRef.current,{sessionId:initialSession,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],...metadataCronica(v.texto,v.parcial)});
+        const v=vistaVivaRef.current;await guardarSnapshotLocal(ownerRef.current,{sessionId:initialSession,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent)});
         await guardarCheckpoint(true);
       }
       const dialogCheck=selectedLocal || await fetch("/api/dictado/checkpoint?sessionId="+encodeURIComponent(item.sessionId),{cache:"no-store"}).then(async r=>r.ok?(await r.json()).recovery:null);
@@ -504,7 +503,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     void (async ()=>{
       if(!sesionIdRef.current)sesionIdRef.current=generarSesionId();
       const v=vistaVivaRef.current;if(!v.texto&&!v.parcial&&!partesSubidasRef.current.length)return;
-      const snapshot:CapturaSnapshot={sessionId:sesionIdRef.current,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],recuperadaDe:recuperadaDeRef.current,...metadataCronica(v.texto,v.parcial)};
+      const snapshot:CapturaSnapshot={sessionId:sesionIdRef.current,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],recuperadaDe:recuperadaDeRef.current,...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent)};
       snapshotRef.current=snapshot;
       escrituraLocalRef.current=escrituraLocalRef.current.catch(()=>undefined).then(()=>guardarSnapshotLocal(custodiaOwner,snapshot));
       void escrituraLocalRef.current.then(()=>setCustodiaEstado("Conservado en este dispositivo; confirmación remota pendiente")).catch(()=>setCustodiaEstado("ERROR: custodia local no disponible"));
@@ -622,7 +621,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         observarDictado("PARTE_AUDIO_SUBIDA_CONFIRMADA",{outcome:"SUCCESS",attemptId:"parte-"+parteActual,durationMs:Date.now()-uploadStartedAt,metrics:{part_index:parteActual,upload_verified:true,media_part_bytes:blob.size}});
         await confirmarAudioLocal(ownerRef.current,sesionId,parteActual).catch(()=>setCustodiaDetalle("Audio confirmado en servidor; actualización del recibo local pendiente."));
         if(sesionIdRef.current===sesionId&&evaluarAudioRecuperado(partesSubidasRef.current.filter(p=>p.parte<=parteActual),parteActual).ok){
-          const cut:CapturaSnapshot={sessionId:sesionId,...cutRevision,texto:cutView.texto,parcial:cutView.parcial,titulo:cutView.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"microfono",duracionSeg:endMs/1000,audioPartes:partesSubidasRef.current.filter(p=>p.parte<=parteActual),corteAudio:{hastaParte:parteActual,finMs:endMs},recuperadaDe:recuperadaDeRef.current,...metadataCronica(cutView.texto,cutView.parcial)};
+          const cut:CapturaSnapshot={sessionId:sesionId,...cutRevision,texto:cutView.texto,parcial:cutView.parcial,titulo:cutView.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"microfono",duracionSeg:endMs/1000,audioPartes:partesSubidasRef.current.filter(p=>p.parte<=parteActual),corteAudio:{hastaParte:parteActual,finMs:endMs},recuperadaDe:recuperadaDeRef.current,...metadataCronica(cutView.texto,cutView.parcial,cutView.cronicaRevisionCoherent)};
           // Immutable boundary evidence is additional; a late acknowledgement cannot replace the editor.
           const cutTask=(checkpointEnCursoRef.current||Promise.resolve()).catch(()=>undefined).then(async()=>{
             await guardarSnapshotLocal(ownerRef.current,cut,true);
@@ -815,7 +814,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           const owner=ownerRef.current,localView={...vistaVivaRef.current};
           escrituraLocalRef.current=escrituraLocalRef.current.catch(()=>undefined).then(async()=>{
             await guardarAudioLocal(owner,sid,index,localBlob,{upload});
-            await guardarSnapshotLocal(owner,{sessionId:sid,...nuevaRevision(),texto:localView.texto,parcial:localView.parcial,titulo:localView.titulo,fuenteEntrada:"microfono",duracionSeg:Math.max(0,(now-inicioRef.current)/1000),audioPartes:[...partesSubidasRef.current],...metadataCronica(localView.texto,localView.parcial)});
+            await guardarSnapshotLocal(owner,{sessionId:sid,...nuevaRevision(),texto:localView.texto,parcial:localView.parcial,titulo:localView.titulo,fuenteEntrada:"microfono",duracionSeg:Math.max(0,(now-inicioRef.current)/1000),audioPartes:[...partesSubidasRef.current],...metadataCronica(localView.texto,localView.parcial,localView.cronicaRevisionCoherent)});
           });
           void escrituraLocalRef.current.catch(()=>setCustodiaEstado("ERROR: fragmento de audio sin copia local confirmada"));
           const totalSize = parteTrozosRef.current.reduce((sum, chunk) => sum + chunk.size, 0);
@@ -1300,7 +1299,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
       const payload = {
         texto,
-        ...(modoRegistroRef.current === "cronica" ? metadataCronica(texto) : {}),
+        ...(modoRegistroRef.current === "cronica" ? metadataCronica(texto, vistaVivaRef.current.parcial, vistaVivaRef.current.cronicaRevisionCoherent && vistaVivaRef.current.texto === texto) : {}),
         sessionId: sesionIdRef.current || null,
         titulo: titulo.trim().length > 0 ? titulo.trim() : null,
         audioUrl,
@@ -1680,7 +1679,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setAutoPublishState(enabled);
     void guardarCheckpoint(true);
   };
-  const cronicaChecklist = modoRegistro === "cronica" ? analizarChecklistCronica(texto) : null;
+  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? analizarChecklistCronica(texto, parcial, cronicaRevisionCoherent) : null, [modoRegistro, texto, parcial, cronicaRevisionCoherent]);
 
   return (
     <>
