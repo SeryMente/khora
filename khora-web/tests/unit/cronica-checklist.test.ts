@@ -221,3 +221,21 @@ for(const c of cases){
   if(t?.resolved)assert.ok(t.evidence&&c.text.includes(t.evidence),c.id+" source span");
 }
 });
+
+test("Crónica: refuses imagined or attributed places, unrelated event times and invalid calendars",()=>{
+  const examples: [string,string][]=[
+    ["lugar","Me imaginé que estaba en casa."],
+    ["lugar","Soñé que estaba en Madrid."],
+    ["lugar","El personaje estaba en casa."],
+    ["fecha_hora","Hoy compré algo. La cita que leí decía a las cuatro."],
+    ["fecha_hora","Hoy cuento lo que pasó en otro lugar. El tren sale a las cinco."],
+    ["fecha_hora","Hoy es jueves 31 de febrero, son las ocho."],
+    ["fecha_hora","Hoy es 29 de febrero de 2025, son las ocho."],
+    ["fecha_hora","Hoy es veintinueve de febrero de dos mil veinticinco, son las ocho."],
+    ["fecha_hora","Hoy es lunes tres de diciembre de dos mil veintiseis, son las nueve."],
+    ["fecha_hora","Hoy son las 29:45, son las nueve."]
+  ];
+  for(const [field,text] of examples)assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id===field)?.resolved,false,text);
+  for(const text of ["Es veintinueve de febrero de dos mil veinticuatro, son las ocho.","Ayer fue el incidente. Hablo de ese mismo incidente: ocurrió a las nueve de la noche.","Son las dos de la tarde; hoy es lunes."])assert.ok(analizarChecklistCronica(text).eventTime,text);
+  assert.equal(analizarChecklistCronica("No solo no estaba trabajando, estaba descansando.").tracks.find(t=>t.id==="momento")?.resolved,true);
+});
