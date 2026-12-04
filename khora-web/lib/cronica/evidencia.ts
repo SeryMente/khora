@@ -72,7 +72,7 @@ const FINITE_ACTIVITY=/\b(?:estaba|estaban|acababa|acababan|iba|iban|\p{L}{2,}(?
 const RETRACTION=/\b(?:eso|esa (?:ubicacion|fecha|hora|informacion)|ese (?:lugar|dato|contexto)|lo (?:anterior|que dije))\s+(?:era|fue|es|resulto|no era|no fue)\s+(?:inventad[oa]|fictici[oa]|fals[oa]|un ejemplo|incorrect[oa]|una mentira)\b/;
 const PLACE_METAPHOR=/\b(?:zona de confort|zona de riesgo|zona de peligro|recta final|trabajo de \p{L}+(?:ar|er|ir)|casa de que|sala virtual|atencion virtual|servicio virtual|entorno virtual|espacio virtual|en la nube|de mi imaginacion|en mi imaginacion|espacio virtual)\b/u;
 const AMBIGUOUS_NAME=/^(?:paz|amor|victoria|esperanza|soledad|libertad|union|reforma|progreso|independencia|salud|justicia|igualdad|verdad|duda|confianza|silencio|espera|recreo|descanso|crisis|marcha|avance|alerta|guardia|trinidad|santa|santo|palma|palmas|buenavista|vista|luz|luna|sol|rosa|dolores|mercedes|santiago|san jose|la paz|la victoria|la esperanza|la union|la libertad|el progreso|la reforma)$/;
-const TIME_BOUNDARY=/^(?:\s*$|\s*(?:de la |del |de madrugada|de hoy|de ayer|del dia|hora\b|horas\b|y (?:luego|entonces|despues)|(?:y|o)\s+a\s+las?|en punto|exactamente|aproximadamente|mas o menos|ocurrio|sucedio|paso|llegue|sali|entre|volvi|regrese|recibi|note|observe|vi|senti|me\b|empezo|termino|estaba|estuve|estoy|trabajaba|escuche|hice|fui|tuve|vino|son[o]?|llamo|salio|llego)\b|\s*[:,.])/;
+const TIME_BOUNDARY=/^(?:\s*$|\s*(?:de la |del |de madrugada|de hoy|de ayer|del dia|hora\b|horas\b|y (?:luego|entonces|despues)|(?:y|o)\s+a\s+las?|en punto|exactamente|aproximadamente|mas o menos|ocurrio|sucedio|paso|llegue|sali|entre|volvi|regrese|queda[n]?|falta[n]?|resta[n]?|recibi|note|observe|vi|senti|me\b|empezo|termino|estaba|estuve|estoy|trabajaba|escuche|hice|fui|tuve|vino|son[o]?|llamo|salio|llego)\b|\s*[:,.])/;
 const DATE_EQUIVALENCE=/\b(?:hoy|ayer|anteayer)\s+(?:es|fue|era|estamos a)\b/;
 const REPAIR_TIME=/\b(?:a\s+las?|son\s+las?|eran\s+las?)\b/;
 
@@ -170,8 +170,13 @@ function extractContent(text:string,starts:number[],ends:number[],clauses:Clause
   let best:{priority:number;start:number;end:number}|null=null;
   for(const c of clauses){
     const t=c.text,raw=text.slice(starts[c.start],ends[c.start+t.length-1]).trim();
+    // A factual retraction may itself contain a word like "inventado".
+    // Apply it before discarding speculative/example clauses.
+    const retract=RETRACTION.exec(t);
+    if(!c.question&&retract&&!IRREAL.test(t)&&!ATTRIBUTION.test(t)&&
+      /\b(?:eso|lo anterior|lo que dije|ese dato|ese contexto)\b/.test(retract[0])&&
+      !quotes.some(([a,b])=>c.start+retract.index<b&&c.start+retract.index+retract[0].length>a)){best=null;continue;}
     if(c.question||c.speculative||UNKNOWN.test(t)||EMPTY_CONTENT.test(t.trim()))continue;
-    if(RETRACTION.test(t)&&/\b(?:eso|lo anterior|lo que dije|ese dato|ese contexto)\b/.test(t)){best=null;continue;}
     const explicitOther=THIRD_PERSON.test(raw)||(!/^(?:hoy|ayer|anteayer|manana|anoche|esta|este|el|la|los|las)\b/.test(t.trim())&&
       /^[A-ZÁÉÍÓÚÑ][\p{Ll}]{1,24}\s+(?:llegó|dijo|hizo|fue|vino|salió|entró|comió|trabajó|llamó|cambió|rompió|avisó)\b/u.test(raw));
     if(explicitOther&&!/\b(?:me siento|me senti|observe|note|me di cuenta|yo)\b/.test(t))continue;
