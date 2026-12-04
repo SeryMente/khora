@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analizarChecklistCronica } from "../../lib/cronica/checklist.js";
+import { analizarChecklistCronica, previsualizarChecklistCronica } from "../../lib/cronica/checklist.js";
 import { CronicaSnapshotMetadataSchema } from "../../lib/cronica/contrato.js";
 
 const example = "Hoy a las 09:30, en el parque, al llegar, observé que estaba lloviendo y me sentí tranquila.";
@@ -250,4 +250,57 @@ test("Cronica: stale editor revisions or nonmatching provisional tails cannot ce
   assert.deepEqual(resolved("",false),[]);
   assert.deepEqual(resolved("mientras preparaba la cena.",false),[]);
   assert.deepEqual(resolved("mientras preparaba la cena."),["fecha_hora","lugar"]);
+});
+
+// Structural surrogate of the live incident; no operator-specific details.
+const liveSpeechRegression = "Bueno esta es una prueba en vivo de la función de crónica y lo que voy a probar es que las pistas se resuelvan mientras voy dictando a ver por ejemplo es 12 es 7 de noviembre del 2025 7 de noviembre de 2025 es viernes y me encuentro en el centro vecinal fila 2 en la computadora a la que suelo acercarme a trabajar y utilizar estoy cerrando la jornada son las 4:39 queda poco menos de una hora me siento cansado aunque motivado fin de la prueba";
+
+test("live Crónica: metadiscourse, disfluency, repeated date, nested workstation, ongoing activity and distant hour",()=>{
+  const variants=[
+    liveSpeechRegression,
+    liveSpeechRegression.replace("4:39","cuatro y treinta y nueve"),
+    liveSpeechRegression.replace("4:39","cuatro treinta y nueve"),
+    liveSpeechRegression.replace("y me encuentro","\n\nMe encuentro").replace("estoy cerrando",". Estoy cerrando").replace("son las",". Son las"),
+    "Es 7 de noviembre de 2025. Me encuentro en el centro vecinal, en la computadora. Estoy cerrando la jornada. Son las cuatro y treinta y nueve. Me siento cansado.",
+    "Es 7 de noviembre de 2025. "+("He revisado documentos y organizado las notas del día. ".repeat(5))+"Me encuentro en la biblioteca. Estoy cerrando la jornada. Son las 16:39."
+  ];
+  for(const text of variants){
+    const result=analizarChecklistCronica(text);
+    assert.deepEqual(result.tracks.slice(0,3).map(t=>t.resolved),[true,true,true],text);
+    const event=result.eventTime!;
+    assert.ok(event.length<=180);
+    for(const fragment of event.split(" · "))assert.ok(text.includes(fragment),fragment);
+    assert.match(result.tracks[1].evidence||"",/centro vecinal|biblioteca/);
+    assert.match(result.tracks[2].evidence||"",/cerrando la jornada/);
+  }
+  const original=analizarChecklistCronica(liveSpeechRegression);
+  assert.equal(original.tracks[1].evidence,"en el centro vecinal fila 2");
+  assert.equal(original.tracks[2].evidence,"cerrando la jornada");
+});
+test("live Crónica: abstain on invented, mismatched weekday, attributed or contradictory scene evidence",()=>{
+  const samples:[string,string][]=[
+    ["fecha_hora","Esta es una prueba en vivo a ver por ejemplo inventado es 7 de noviembre de 2025 y son las cuatro."],
+    ["fecha_hora","Es 7 de noviembre de 2025 7 de noviembre de 2025 es lunes y me encuentro en la biblioteca son las cuatro."],
+    ["fecha_hora","Es 7 de noviembre de 2025. Otro episodio ocurrió. Son las cuatro."],
+    ["fecha_hora","Hoy cuento lo que pasó en otro lugar. El tren sale a las cinco."],
+    ["lugar","Estoy en casa estoy en la oficina."],
+    ["lugar","Me dijeron que me encuentro en la oficina."],
+    ["lugar","No me encuentro en la oficina."],
+    ["lugar","Como ejemplo inventado: me encuentro en un centro comunitario."],
+    ["momento","Como ejemplo inventado: estoy cerrando la jornada."],
+    ["momento","No estoy cerrando la jornada."]
+  ];
+  for(const [id,text] of samples)assert.equal(analizarChecklistCronica(text).tracks.find(t=>t.id===id)?.resolved,false,text);
+});
+test("live Crónica: provisional marks never become persisted or stale confirmed evidence",()=>{
+  const live=previsualizarChecklistCronica(liveSpeechRegression,liveSpeechRegression);
+  assert.deepEqual(live.tracks.slice(0,3).map(t=>[t.resolved,t.provisional]),[[false,true],[false,true],[false,true]]);
+  assert.equal(live.eventTime,null);
+  assert.equal(live.completeCount,1);
+  const final=previsualizarChecklistCronica(liveSpeechRegression);
+  assert.equal(final.completeCount,4);
+  assert.ok(final.tracks.every(t=>!t.provisional));
+  assert.equal(previsualizarChecklistCronica(liveSpeechRegression,"otra revisión",false).tracks.slice(0,3).some(t=>t.provisional||t.resolved),false);
+  assert.equal(previsualizarChecklistCronica("Estoy en casa. No estoy en casa.","No estoy en casa.").tracks[1].resolved,false);
+  assert.equal(previsualizarChecklistCronica("Estoy en casa. No estoy en casa.","No estoy en casa.").tracks[1].provisional,undefined);
 });

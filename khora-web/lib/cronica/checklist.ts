@@ -7,6 +7,8 @@ export type CronicaTrack = {
   label: string;
   resolved: boolean;
   evidence: string | null;
+  /** Live-only evidence from a coherent interim recognition result. */
+  provisional?: boolean;
 };
 
 export type CronicaChecklist = {
@@ -57,4 +59,17 @@ export function analizarChecklistCronica(text: string, provisionalTail = "", rev
     { id: "que_pasa", label: "Qué pasa", resolved: what, evidence: what ? "Relato con un hecho, acción, emoción, sensación, observación o idea." : null },
   ];
   return { eventTime, tracks, completeCount: tracks.filter(track => track.resolved).length };
+}
+
+/** Visual feedback from the current coherent interim transcript. A provisional
+ * mark never changes completeCount, eventTime or checkpoint metadata. */
+export function previsualizarChecklistCronica(text: string, provisionalTail = "", revisionCoherent = true): CronicaChecklist {
+  const confirmed=analizarChecklistCronica(text,provisionalTail,revisionCoherent);
+  const tail=provisionalTail.trim(),visible=text.trimEnd(),boundary=visible.length-tail.length;
+  if(!revisionCoherent||!tail||boundary<0||!visible.endsWith(tail)||(boundary>0&&!/\s/u.test(visible[boundary-1])))return confirmed;
+  const preview=analizarChecklistCronica(text);
+  return {...confirmed,tracks:confirmed.tracks.map((track,index)=>
+    !track.resolved&&preview.tracks[index].resolved
+      ? {...track,provisional:true,evidence:preview.tracks[index].evidence}
+      : track)};
 }

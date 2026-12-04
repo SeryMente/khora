@@ -23,7 +23,7 @@ import { importAndTranscribeAudio } from "../../../lib/client/import-audio-file"
 import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
 import { enviarEventosObservabilidadDictado, registrarEventoObservabilidadDictado, type DictadoObservationOptions } from "../../../lib/client/dictado-observability";
 import { registerKhoraLockCheckpoint, reportKhoraActivity } from "../AutoLockProvider";
-import { analizarChecklistCronica } from "@/lib/cronica/checklist";
+import { analizarChecklistCronica, previsualizarChecklistCronica } from "@/lib/cronica/checklist";
 
 
 type Estado = "inactivo" | "dictando";
@@ -1679,7 +1679,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setAutoPublishState(enabled);
     void guardarCheckpoint(true);
   };
-  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? analizarChecklistCronica(texto, parcial, cronicaRevisionCoherent) : null, [modoRegistro, texto, parcial, cronicaRevisionCoherent]);
+  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? previsualizarChecklistCronica(texto, editando ? "" : parcial, cronicaRevisionCoherent) : null, [modoRegistro, texto, parcial, editando, cronicaRevisionCoherent]);
 
   return (
     <>
