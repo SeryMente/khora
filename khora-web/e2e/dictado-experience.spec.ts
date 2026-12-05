@@ -178,3 +178,85 @@ test("reintentos simultáneos no solapan POST ni duplican IDs", async ({ page })
   await expect.poll(() => ids.length).toBe(2);
   expect(new Set(ids).size).toBe(2);
 });
+
+test("retroalimentación contextual: corrección manual, lectura confirmada, edición invalida y comentarios discretos",async({page})=>{
+  const records:any[]=[];
+  await page.route("**/api/dictado-experience",async route=>{
+    if(route.request().method()==="POST"){
+      const row=route.request().postDataJSON();
+      records.unshift({...row,savedAt:new Date().toISOString()});
+      return route.fulfill({json:{ok:true,id:row.id,status:"saved"}});
+    }
+    await route.fulfill({json:{records,profileKey:profile,truncated:false,retentionDays:90}});
+  });
+  await page.reload();
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Comienza la jornada.");
+  for(const name of ["Pantalla de Ingreso","Sección de captura","Controles de dictado","Título","Transcripción","Confirmar edición","Estado de salvaguarda","Archivar","Modo Crónica","Fecha y hora","Lugar","Momento","Contenido del relato"]){
+    await expect(page.getByRole("button",{name:"Retroalimentación: "+name,exact:true})).toBeVisible();
+  }
+  await page.getByRole("button",{name:"Retroalimentación: Momento",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"Momento"})).toBeVisible();
+  await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("2");
+  await page.getByRole("textbox",{name:"Comentario de retroalimentación"}).fill("Debe reconocer el inicio.");
+  await page.getByRole("textbox",{name:"Fragmento de ejemplo"}).fill("Comienza la jornada.");
+  await page.getByRole("button",{name:"Guardar retroalimentación"}).click();
+  await expect(page.getByText("Retroalimentación guardada y verificada.")).toBeVisible();
+  await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","2");
+  await expect(page.getByLabel("Pista marcada manualmente")).toBeVisible();
+  expect(records).toHaveLength(1);
+  const stored=JSON.parse(records[0].data.comment.split("\n")[1]);
+  expect(stored).toMatchObject({target:"momento",auto:0,manual:2,excerpt:"Comienza la jornada.",linked:true});
+  await editor.fill("Nueva revisión.");
+  await expect(page.getByLabel("Pista marcada manualmente")).toHaveCount(0);
+  await page.getByRole("button",{name:"Retroalimentación: Título",exact:true}).click();
+  await expect(page.getByRole("textbox",{name:"Comentario de retroalimentación"})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"Nivel manual"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Cancelar"}).click();
+  expect(records).toHaveLength(1);
+});
+test("retroalimentación contextual: fallo de guardado no marca pista ni pierde borrador",async({page})=>{
+  await page.route("**/api/dictado-experience",async route=>{
+    if(route.request().method()==="POST")return route.fulfill({status:503,json:{error:"fallo sintético"}});
+    return route.fulfill({json:{records:[],profileKey:profile,truncated:false,retentionDays:90}});
+  });
+  await page.reload();
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.getByRole("textbox",{name:"Texto de la captura"}).fill("Comienza la jornada.");
+  await page.getByRole("button",{name:"Retroalimentación: Momento",exact:true}).click();
+  await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("1");
+  await page.getByRole("textbox",{name:"Comentario de retroalimentación"}).fill("Borrador");
+  await page.getByRole("button",{name:"Guardar retroalimentación"}).click();
+  await expect(page.getByText("No se confirmó el guardado.",{exact:false})).toBeVisible();
+  await expect(page.getByRole("textbox",{name:"Comentario de retroalimentación"})).toHaveValue("Borrador");
+  await expect(page.getByLabel("Pista marcada manualmente")).toHaveCount(0);
+});
+
+test("voz de comentarios: solo por acción expresa, aislada de la transcripción y sin envío al cancelar",async({page})=>{
+  await page.addInitScript(()=>{
+    const w=window as any;
+    w.__feedbackSpeechStarts=0;
+    class Recognition {
+      lang="";continuous=false;interimResults=false;
+      onresult?: (event:any)=>void;onend?:()=>void;onerror?:()=>void;
+      start(){w.__feedbackSpeechStarts++;setTimeout(()=>this.onresult?.({resultIndex:0,results:[{isFinal:true,0:{transcript:"Comentario de voz sintético"}}]}),0);}
+      stop(){this.onend?.();}
+      abort(){this.onend?.();}
+    }
+    w.SpeechRecognition=w.webkitSpeechRecognition=Recognition;
+  });
+  let posts=0;
+  page.on("request",r=>{if(r.url().endsWith("/api/dictado-experience")&&r.method()==="POST")posts++;});
+  await page.reload();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Texto original intacto");
+  await page.getByRole("button",{name:"Retroalimentación: Transcripción",exact:true}).click();
+  expect(await page.evaluate(()=>(window as any).__feedbackSpeechStarts)).toBe(0);
+  await page.getByRole("button",{name:"Dictar comentario",exact:true}).click();
+  await expect(page.getByRole("textbox",{name:"Comentario de retroalimentación"})).toHaveValue("Comentario de voz sintético");
+  await page.getByRole("button",{name:"Detener voz",exact:true}).click();
+  await page.getByRole("button",{name:"Cancelar",exact:true}).click();
+  await expect(editor).toHaveValue("Texto original intacto");
+  expect(posts).toBe(0);
+});

@@ -38,3 +38,11 @@
 .cronicaMeter{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
 .cronicaMeter>span{width:12px;height:4px;border-radius:2px;background:var(--studio-line)}
 .cronicaMeter>span[data-filled="true"]{background:var(--khora-ink)}
+/* Contextual feedback is visually quiet, but retains 44px accessible hit areas. */
+.studio .feedbackIcon{width:44px;min-width:44px;min-height:44px;align-self:flex-start;padding:8px;flex-shrink:0;background:transparent;border:1px solid transparent;color:var(--studio-muted)}
+.studio .feedbackIcon:hover{background:color-mix(in srgb,var(--khora-ink) 6%,transparent);border-color:var(--studio-line)}
+.feedbackField{display:flex;align-items:flex-start;gap:8px;min-width:0}.feedbackField>input,.feedbackField>textarea{flex:1;min-width:0}
+.feedbackSection{display:flex;justify-content:flex-end;padding:0 10px}.feedbackSection:empty{display:none}
+.feedbackTrack{flex:1;min-width:0}.cronicaPanel li>.feedbackIcon{margin:-8px -8px -8px 0}
+.feedbackDialog{background:var(--khora-surface);color:var(--khora-ink);border:1px solid var(--studio-line);border-radius:12px;padding:20px;width:min(92vw,540px);max-height:90dvh;overflow:auto;box-shadow:0 16px 40px #0003}
+.feedbackDialog::backdrop{background:#0006}.feedbackHeader,.feedbackActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.feedbackHeader{justify-content:space-between}.feedbackHeader h2{font-size:18px;font-weight:600;margin:0}.feedbackDialog p{font-size:13px;margin:8px 0;color:var(--studio-muted)}.feedbackDialog label{display:block;margin:12px 0;font-size:14px}.feedbackDialog textarea,.feedbackDialog select{display:block;width:100%;padding:8px;border:1px solid var(--studio-line);border-radius:6px;background:var(--khora-bg);color:var(--khora-ink);font:inherit;margin-top:4px}.feedbackAck{font-size:13px;color:var(--studio-muted)}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { POLICY, sampleSession, normalizedPrefix, preservesPrefix, type Usage, type ExperienceRecord, type Settings, readSettings, summarize } from "../../../lib/contracts/dictado-experience";
 import { ExperienceDelivery } from "../../../lib/client/dictado-experience-delivery";
 import benchmark from "../../../lib/generated/dictado-benchmark.json";
+import { ingresoCorpus, decodeIngresoFeedback, FEEDBACK_LABELS } from "../../../lib/contracts/ingreso-feedback";
 
 const button = "px-3 py-2 border text-sm focus-visible:outline focus-visible:outline-2 disabled:opacity-40";
 const initialUsage = (): Usage => ({ duration_ms: 0, first_result_ms: null, resume_ready_ms: null, result_to_paint_ms: [], final_results: 0, reconnects: 0, protected_checks: 0, protected_changes: 0, visual_jumps: null, fidelity_error_rate: null, ended: false });
@@ -174,6 +175,21 @@ export function DictadoExperiencePanel({ busy, texto }: { busy: boolean; texto: 
     if (!report) return; const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
     const a = document.createElement("a"); a.href = url; a.download = "khora-mis-mediciones-y-opiniones.json"; a.click(); URL.revokeObjectURL(url);
   };
+  const exportCorpus = async () => {
+    if(busy||sending)return;
+    setSending(true);
+    const owner=refs.current.profile;
+    try{
+      const r=await fetch("/api/dictado-experience",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+      const d=await r.json();
+      if(!r.ok||!owner||d.profileKey!==owner||refs.current.profile!==owner||!Array.isArray(d.records))throw new Error();
+      const data={schema:"khora-ingreso-feedback/v1",retentionDays:d.retentionDays,truncated:!!d.truncated,records:ingresoCorpus(d.records)};
+      const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}));
+      const a=document.createElement("a");a.href=url;a.download="khora-corpus-retroalimentacion.json";a.click();URL.revokeObjectURL(url);
+      setStatus(data.truncated?"Corpus exportado (lectura parcial).":"Corpus de retroalimentación exportado.");
+    }catch{setStatus("No se pudo verificar y exportar el corpus.");}
+    finally{setSending(false);}
+  };
   const remove = async () => {
     if (busy || sending) return; setSending(true);
     const owner = refs.current.profile;
@@ -226,9 +242,9 @@ export function DictadoExperiencePanel({ busy, texto }: { busy: boolean; texto: 
           <div><dt className="inline font-semibold">Experiencia: </dt><dd className="inline">encuesta: {summary?.sampled.pleasant} agradables, {summary?.sampled.neutral} neutras, {summary?.sampled.aversive} molestas; {summary?.shown} invitaciones mostradas. Voluntarias: {summary?.voluntary.total}; no se mezclan con la muestra.</dd></div>
         </dl>
         <p className="text-xs">{summary?.ended} sesiones terminadas registradas. {report.truncated ? "Lectura parcial: se alcanzó el límite de 5000 registros." : "Ventana: últimos 90 días."} Los comentarios no se envían automáticamente a modelos ni se usan para cambiar el producto sin revisión.</p>
-        <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || sending} onClick={() => { void flush().then(load); }}>Actualizar / reintentar pendientes</button><button type="button" className={button} disabled={busy} onClick={exportData}>Exportar mis datos</button><button type="button" className={button} disabled={busy || sending} onClick={() => setConfirmDelete(true)}>Borrar mis datos</button></div>
+        <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={busy || sending} onClick={() => { void flush().then(load); }}>Actualizar / reintentar pendientes</button><button type="button" className={button} disabled={busy} onClick={exportData}>Exportar mis datos</button><button type="button" className={button} disabled={busy||sending} onClick={()=>void exportCorpus()}>Exportar corpus de retroalimentación</button><button type="button" className={button} disabled={busy || sending} onClick={() => setConfirmDelete(true)}>Borrar mis datos</button></div>
         {confirmDelete && <div><p>¿Borrar tus mediciones y opiniones del dictado? No borra tus capturas ni el registro de auditoría.</p><button type="button" className={button} disabled={busy || sending} onClick={() => void remove()}>Confirmar borrado</button><button type="button" className={button} onClick={() => setConfirmDelete(false)}>Conservar</button></div>}
-        <details><summary>Mis comentarios enviados</summary>{filtered.filter(r => r.data.kind === "feedback" && r.data.comment).map(r => <p className="whitespace-pre-wrap text-sm" key={r.id}>{r.data.kind === "feedback" ? r.data.comment : ""}</p>)}</details>
+        <details><summary>Mis comentarios enviados</summary>{filtered.filter(r => r.data.kind === "feedback" && r.data.comment).map(r => <p className="whitespace-pre-wrap text-sm" key={r.id}>{r.data.kind === "feedback" ? (()=>{const f=decodeIngresoFeedback(r.data.comment);return f?FEEDBACK_LABELS[f.target]+": "+(f.manual!==null?"Nivel manual "+f.manual+"/3. ":"")+f.comment+(f.excerpt?" · Ejemplo: "+f.excerpt:""):r.data.comment;})() : ""}</p>)}</details>
       </>}
     </div>}
     {status && <p role="status" className="text-sm">{status}</p>}

@@ -1,0 +1,100 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { MessageSquarePlus, Mic, Square, X } from "lucide-react";
+import { FEEDBACK_LABELS, isTrackTarget, makeIngresoRecord, ingresoCorpus, feedbackSnapshot, type FeedbackTarget, type IngresoCorpusRow } from "@/lib/contracts/ingreso-feedback";
+import s from "./ingreso-studio.module.css";
+
+export type FeedbackSnapshot={sessionId:string;owner:string;profile:string;text:string;title:string;mode:"dictado"|"cronica";target:FeedbackTarget;auto:number|null;provisional:boolean};
+type SpeechResult={resultIndex:number;results:ArrayLike<{isFinal:boolean;0:{transcript:string}}>};
+type Recognition={lang:string;continuous:boolean;interimResults:boolean;onresult:((e:SpeechResult)=>void)|null;onerror:(()=>void)|null;onend:(()=>void)|null;start:()=>void;stop:()=>void;abort:()=>void};
+const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const levels=["Pendiente","Básica","Contextualizada","Detallada"];
+const read=async(signal?:AbortSignal)=>{
+  const r=await fetch("/api/dictado-experience",{cache:"no-store",signal});
+  const d=await r.json();
+  if(!r.ok||typeof d.profileKey!=="string"||!d.profileKey||!Array.isArray(d.records))throw new Error("No se pudo verificar el acceso a tus opiniones.");
+  return d as {profileKey:string;records:unknown[];truncated:boolean};
+};
+export function FeedbackIcon({target,onOpen,disabled=false}:{target:FeedbackTarget;onOpen:(t:FeedbackTarget)=>void;disabled?:boolean}){
+  const label="Retroalimentación: "+FEEDBACK_LABELS[target];
+  return <button type="button" className={s.feedbackIcon} aria-label={label} title={disabled?"Preparando acceso privado":label} disabled={disabled} onClick={()=>onOpen(target)}><MessageSquarePlus size={16} aria-hidden="true"/></button>;
+}
+export function IngresoFeedbackDialog({snapshot,recording,onClose,onSaved}:{snapshot:FeedbackSnapshot;recording:boolean;onClose:()=>void;onSaved:(rows:IngresoCorpusRow[],owner:string)=>void}){
+  const ref=useRef<HTMLDialogElement>(null), speech=useRef<Recognition|null>(null);
+  const request=useRef<AbortController|null>(null),profile=useRef(""),release=useRef<string|null>(null),active=useRef(true);
+  const pending=useRef<{fingerprint:string;id:string;session:string;release:string|null}|null>(null);
+  const [ready,setReady]=useState(false),[comment,setComment]=useState(""),[excerpt,setExcerpt]=useState("");
+  const [level,setLevel]=useState<number|null>(null),[sending,setSending]=useState(false),[voice,setVoice]=useState(false),[status,setStatus]=useState("");
+  const [digest,setDigest]=useState<string|null>(null);
+  const [speechAvailable,setSpeechAvailable]=useState(false);
+  const linked=uuid.test(snapshot.sessionId);
+  const track=isTrackTarget(snapshot.target);
+  const close=()=>{try{speech.current?.abort();}catch{}onClose();};
+  useEffect(()=>{
+    active.current=true;const c=new AbortController();request.current=c;ref.current?.showModal();
+    const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};
+    setSpeechAvailable(Boolean(browser.SpeechRecognition||browser.webkitSpeechRecognition));
+    void Promise.all([read(c.signal),feedbackSnapshot(snapshot.text,snapshot.title,snapshot.mode)]).then(([d,sha])=>{
+      if(c.signal.aborted)return;if(!snapshot.profile||d.profileKey!==snapshot.profile)throw new Error("La sesión cambió.");profile.current=d.profileKey;setDigest(sha);setReady(true);
+    }).catch(()=>{if(!c.signal.aborted)setStatus("No se pudo abrir el corpus privado. Cierra y vuelve a intentar.");});
+    void fetch("/ep-main-live.json",{cache:"no-store",signal:c.signal}).then(r=>r.json()).then(d=>{
+      if(!c.signal.aborted&&/^[a-f0-9]{40}$/.test(d.commitSha||""))release.current=d.commitSha;
+    }).catch(()=>{});
+    return()=>{active.current=false;c.abort();request.current?.abort();const rec=speech.current;speech.current=null;if(rec){rec.onresult=null;rec.onend=null;rec.onerror=null;try{rec.abort();}catch{}}};
+  },[snapshot]);
+  useEffect(()=>{if(recording&&speech.current){try{speech.current.abort();}catch{}speech.current=null;setVoice(false);}},[recording]);
+  const startVoice=()=>{
+    if(recording||sending||voice)return;
+    const browser=window as unknown as {SpeechRecognition?:new()=>Recognition;webkitSpeechRecognition?:new()=>Recognition};
+    const C=browser.SpeechRecognition||browser.webkitSpeechRecognition;if(!C)return;
+    try{
+      const rec=new C();speech.current=rec;rec.lang="es-MX";rec.continuous=true;rec.interimResults=false;
+      rec.onresult=e=>{if(speech.current!==rec||!active.current)return;let tail="";for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal)tail+=" "+e.results[i][0].transcript; if(tail.trim())setComment(v=>(v+(v?" ":"")+tail.trim()).slice(0,500));};
+      rec.onerror=()=>{if(speech.current===rec){speech.current=null;setVoice(false);setStatus("No se pudo dictar el comentario. Puedes escribirlo.");}};
+      rec.onend=()=>{if(speech.current===rec){speech.current=null;setVoice(false);}};
+      rec.start();setVoice(true);setStatus("");
+    }catch{speech.current=null;setVoice(false);setStatus("Dictado de comentario no disponible. Escribe tu opinión.");}
+  };
+  const submit=async()=>{
+    if(!ready||sending||voice||(!comment.trim()&&level===null))return;
+    setSending(true);setStatus("");
+    const controller=new AbortController();request.current=controller;
+    const timer=window.setTimeout(()=>controller.abort(),20000);
+    try{
+      const feedback={v:1 as const,target:snapshot.target,mode:snapshot.mode,snapshot:digest,linked,auto:snapshot.auto,provisional:snapshot.provisional,manual:level,excerpt:excerpt.trim(),comment:comment.trim()};
+      const fingerprint=JSON.stringify(feedback);
+      if(pending.current?.fingerprint!==fingerprint)pending.current={fingerprint,id:crypto.randomUUID(),session:linked?snapshot.sessionId:crypto.randomUUID(),release:release.current};
+      const p=pending.current;
+      const item=makeIngresoRecord(p.id,p.session,p.release,feedback);
+      const response=await fetch("/api/dictado-experience",{method:"POST",signal:controller.signal,headers:{"Content-Type":"application/json","X-Khora-Experience-Profile":profile.current},body:JSON.stringify(item)});
+      const ack=await response.json();
+      if(!response.ok||!ack.ok||ack.id!==item.id)throw new Error("No se confirmó el guardado. Tu corrección sigue aquí; reintenta.");
+      const reread=await read(controller.signal);
+      if(reread.profileKey!==profile.current)throw new Error("Cambió la sesión. No se aplicará esta marca.");
+      const rows=ingresoCorpus(reread.records);
+      if(!rows.some(row=>row.id===item.id&&row.sessionId===item.sessionId&&JSON.stringify(row.feedback)===JSON.stringify(feedback)))throw new Error("Guardado recibido, pero falta confirmar la lectura. Reintenta.");
+      if(active.current){onSaved(rows,snapshot.owner);onClose();}
+    }catch(e){if(active.current)setStatus(e instanceof Error?e.message:"No se confirmó el guardado.");}
+    finally{window.clearTimeout(timer);if(active.current)setSending(false);}
+  };
+  return <dialog ref={ref} className={s.feedbackDialog} aria-labelledby="ingreso-feedback-title" onCancel={e=>{e.preventDefault();if(!sending)close();}}>
+    <div className={s.feedbackHeader}><h2 id="ingreso-feedback-title">{FEEDBACK_LABELS[snapshot.target]}</h2><button type="button" className={s.feedbackIcon} aria-label="Cerrar retroalimentación" disabled={sending} onClick={close}><X size={18}/></button></div>
+    <p>Retroalimentación privada para mejorar Dictado. No cambia ni publica el texto original.</p>
+    {track&&<><p>Detección automática: {levels[snapshot.auto??0]}{snapshot.provisional?" (provisional)":""}.</p>
+      <label>Corrección manual del nivel<select aria-label="Nivel manual" value={level===null?"":String(level)} disabled={sending||!linked||!digest} onChange={e=>setLevel(e.target.value===""?null:Number(e.target.value))}><option value="">Solo comentario</option>{levels.map((l,i)=><option key={l} value={i}>{l}</option>)}</select></label>
+      {!linked&&<p>No hay sesión de captura identificada; puedes dejar un comentario, no una marca.</p>}
+    </>}
+    <label>Comentario<textarea aria-label="Comentario de retroalimentación" value={comment} maxLength={500} disabled={sending} rows={4} onChange={e=>setComment(e.target.value)} placeholder="¿Qué falló o qué debería hacer?"/></label>
+    <div className={s.feedbackActions}>{speechAvailable&&<button type="button" className={s.secondary} disabled={recording||sending} onClick={voice?()=>{speech.current?.stop();}:startVoice}>{voice?<Square size={14}/>:<Mic size={14}/>} {voice?"Detener voz":"Dictar comentario"}</button>}{recording&&<small>Detén el dictado principal y espera a que termine para usar voz aquí.</small>}</div>
+    <label>Fragmento de ejemplo (opcional, solo lo que escribas o pegues)<textarea aria-label="Fragmento de ejemplo" value={excerpt} maxLength={240} disabled={sending} rows={2} onChange={e=>setExcerpt(e.target.value)}/></label>
+    <p>La voz usa el reconocimiento del navegador cuando está disponible. Se guarda el comentario, nivel y referencia de sesión/revisión mediante huella; no se adjunta la transcripción automáticamente. Retención actual: 90 días. Puedes exportar desde Calidad del dictado.</p>
+    <div className={s.feedbackActions}><button type="button" className={s.primary} disabled={!ready||sending||voice||(!comment.trim()&&level===null)} onClick={()=>void submit()}>{sending?"Verificando guardado…":"Guardar retroalimentación"}</button><button type="button" className={s.quiet} disabled={sending} onClick={close}>Cancelar</button></div>
+    {status&&<p role="status">{status}</p>}
+  </dialog>;
+}
+export function useIngresoFeedbackRows(owner:string,text:string,title:string,mode:string){
+  const [rows,setRows]=useState<IngresoCorpusRow[]>([]),[boundOwner,setBoundOwner]=useState(""),[profile,setProfile]=useState(""),[accessError,setAccessError]=useState(false),[retryCount,setRetryCount]=useState(0),[hashed,setHashed]=useState<{text:string;title:string;mode:string;digest:string}|null>(null);
+  useEffect(()=>{let valid=true;const controller=new AbortController();setRows([]);setBoundOwner("");setProfile("");setAccessError(false);if(owner)void read(controller.signal).then(d=>{if(valid){setRows(ingresoCorpus(d.records));setBoundOwner(owner);setProfile(d.profileKey);}}).catch(()=>{if(valid)setAccessError(true);});return()=>{valid=false;controller.abort();};},[owner,retryCount]);
+  useEffect(()=>{let valid=true;if(!owner||mode!=="cronica")return;void feedbackSnapshot(text,title,mode).then(d=>{if(valid)setHashed({text,title,mode,digest:d});}).catch(()=>{});return()=>{valid=false;};},[owner,text,title,mode]);
+  return {rows:boundOwner===owner&&owner?rows:[],profile:boundOwner===owner?profile:"",accessError,retry:()=>setRetryCount(n=>n+1),digest:hashed?.text===text&&hashed.title===title&&hashed.mode===mode?hashed.digest:"",setRows:(next:IngresoCorpusRow[],sourceOwner:string)=>{if(sourceOwner===owner&&owner){setRows(next);setBoundOwner(owner);}}};
+}

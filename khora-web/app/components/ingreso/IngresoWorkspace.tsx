@@ -1702,7 +1702,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       />
       <IngresoView
       state={{
-        archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
+        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
         custodiaEstado,custodiaReady:!!custodiaOwner,custodiaPreparando,recuperando,recuperaciones:recoveryItems.length,stream:streamAudio,
         titulo,
         texto,
