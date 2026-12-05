@@ -59,7 +59,7 @@ const UNKNOWN=/\b(?:no (?:se|recuerdo|puedo precisar|tengo claro)|desconozco|sin
 const IRREAL=/\b(?:quiza[s]?|tal vez|a lo mejor|supongamos|imaginemos|(?:me )?imagine que|(?:me )?imaginaba que|sone que|sonaba que|en (?:un|mi) sueno|fantasee|me gustaria|quisiera|desearia|deseo|hipotetic[oa]|si (?:fuera|estuviera|ocurriera|pasara|hubiera|hubiese|habria)|podria(?:s|n|mos)?|planeo|pienso en ir|voy a estar|iba a estar)\b/;
 const EXAMPLE=/\b(?:ejemplo|inventad[oa]|inventando|fictici[oa]|simulacion|la palabra|una palabra|el campo|una frase|me refiero a|(?:el|un|la) personaje|(?:en|de) la pelicula|(?:en|de) la novela|la cita que lei)\b/;
 const BREAK=/\b(?:otro episodio|otro incidente|otra ocasion|otro acontecimiento|en otro momento|cambiando de tema)\b/;
-const PLACE_HEAD=/^(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estacion|cafeteria|centro|biblioteca|cuarto|habitacion|sala|zona|barrio|colonia|municipio|ciudad|pueblo|edificio|cubiculo|pasillo|patio|mostrador|puente|anden|plaza|jardin|comedor|cocina|recamara|vestibulo|recepcion|taller|almacen|bodega|consultorio|laboratorio|estacionamiento|carretera|banqueta|acera|esquina|escritorio|habitaculo|autobus|coche|auto|tren|metro|vehiculo|montana|playa|rio|bosque|campo|estadio|mercado|iglesia|hotel|piso|entrada|salida|escalera|ascensor|ventana|puerta)\b/;
+const PLACE_HEAD=/^(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estacion|cafeteria|cibercafe|ciber cafe|locutorio|centro|biblioteca|cuarto|habitacion|sala|zona|barrio|colonia|municipio|ciudad|pueblo|edificio|cubiculo|pasillo|patio|mostrador|puente|anden|plaza|jardin|comedor|cocina|recamara|vestibulo|recepcion|taller|almacen|bodega|consultorio|laboratorio|estacionamiento|carretera|banqueta|acera|esquina|escritorio|habitaculo|autobus|coche|auto|tren|metro|vehiculo|montana|playa|rio|bosque|campo|estadio|mercado|iglesia|hotel|piso|entrada|salida|escalera|ascensor|ventana|puerta)\b/;
 const NONPLACE=/\b(?:problemas?|desacuerdo|dudas?|riesgo|peligro|proceso|contra|favor|contacto|mente|shock|crisis|espera|pausa|descanso|silencio|llamadas?|reunion virtual|chrome|zoom|internet|linea|teams|whatsapp|chatgpt|facebook|ejemplo|teoria|practica|abstracto|cuenta|consideracion|condiciones|estado|forma|modo|medio de|plena|proyectos?|funciones?|momentos?|situaciones?|conceptos?|ideas?|opiniones?|propuestas?|avances?|acuerdos?|objetivos?|planes?|sistemas?|programas?|asuntos?|conflictos?)\b/;
 const PLACE_ANCHOR=/\b(?:estoy|estaba|estuve|estamos|estabamos|estuvimos|se encuentra|me encuentro|nos encontramos|me encontraba|nos encontrabamos|me hallo|me hallaba|nos hallamos|me ubico|ocurrio|sucedio|paso|tuvo lugar|me sente|vivo|vivia|trabajo|trabajaba|ocurre)\b/;
 const EVENT_ANCHOR=/\b(?:ocurrio|sucedio|paso|tuvo lugar|recibi|me avisaron|note|observe|vi|escuche|me paso|me llego|acontecio|senti|me senti|pense|crei|oigo|siento|observo|recuerdo|recorde)\b/;
@@ -292,8 +292,33 @@ export function extractEvidence(text:string):Result{
     // Enumerate independent spatial phrases with bounded noun heads and
     // a nearby semantic role. An embedded physical keyword is not a head.
     const prep=/\b(?:en|desde|dentro del?|junto al?|debajo del?|encima del?|cerca del?|frente al?|al lado del?)\s+/gu;
+    let appositionEnd=-1;
     for(const m of t.matchAll(prep)){
+      if(m.index!<appositionEnd)continue;
       const from=m.index!+m[0].length,tail=t.slice(from);
+      // ASR can omit punctuation between a business name and its physical
+      // classification. A direct present-location assertion plus an explicit
+      // physical apposition is sufficient to retain the literal name, even
+      // when the name is not in the toponym lexicon. It does not verify GPS.
+      const apposition=/^((?:[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*\s+){1,7}?)(?:es|se trata de)\s+(?:un|una|el|la)\s+(cibercafe|ciber cafe|locutorio|cafeteria|biblioteca|restaurante|hotel|tienda|hospital|clinica|centro comunitario|centro vecinal|escuela|universidad|parque)\b/u.exec(tail);
+      const before=t.slice(0,m.index!);
+      if(apposition&&new RegExp(PLACE_ANCHOR.source+"\\s*$").test(before)&&
+        !NONPLACE.test(apposition[1])&&!PLACE_METAPHOR.test(apposition[0])&&
+        !/^\s+(?:virtual(?:es)?|imaginari[oa]s?|fictici[oa]s?|metaforic[oa]s?)\b/.test(tail.slice(apposition[0].length))){
+        let end=from+apposition[0].length;
+        const local=/^\s+(?:aqui|ahi|alla)\s+en\s+((?:[\p{L}\p{N}]+(?:\s+|$)){1,4})/u.exec(t.slice(end));
+        if(local){
+          const words=local[1].trim().split(/\s+/u);
+          for(let n=words.length;n>0;n--){
+            const city=words.slice(0,n).join(" ");
+            if(isKnownToponym(city)&&!AMBIGUOUS_NAME.test(city)){
+              end+=local[0].indexOf(local[1])+city.length;break;
+            }
+          }
+        }
+        offer("place",c,m.index!,end);
+        appositionEnd=end;continue;
+      }
       const words=tail.match(/^[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*(?:\s+[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*){0,17}/u)?.[0];
       if(!words)continue;
       const stop=STOP_PLACE.exec(words);

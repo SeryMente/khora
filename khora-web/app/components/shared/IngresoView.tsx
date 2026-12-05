@@ -98,11 +98,17 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   </div>
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
    <div className={s.cronicaHeading}><h2>Crónica</h2><span>{(v.cronicaChecklist||[]).filter(track=>track.resolved).length}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional).length} provisionales</>}</span></div>
-   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. Ninguna bloquea el archivo.</p>
+   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. El nivel indica detalle de la evidencia, no certeza ni obligatoriedad. Ninguna bloquea el archivo.</p>
    <ul>
     {(v.cronicaChecklist||[]).map(track=><li key={track.id} className={track.resolved?s.cronicaResolved:s.cronicaPending}>
      <span aria-label={track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"}>{track.resolved||track.provisional?"✓":"○"}</span>
-     <span><strong>{track.label}</strong>
+           <span><strong>{track.label}</strong>
+       <small className={s.cronicaSufficiency}>
+        <span role="meter" aria-label={track.label+": suficiencia"} aria-valuemin={0} aria-valuemax={3} aria-valuenow={track.sufficiency??(track.resolved||track.provisional?1:0)} aria-valuetext={["Pendiente","Básica","Contextualizada","Detallada"][track.sufficiency??(track.resolved||track.provisional?1:0)]} className={s.cronicaMeter}>
+         {[1,2,3].map(level=><span key={level} data-filled={level<=(track.sufficiency??(track.resolved||track.provisional?1:0))?"true":"false"}/>)}
+        </span>
+        {["Pendiente","Básica","Contextualizada","Detallada"][track.sufficiency??(track.resolved||track.provisional?1:0)]}
+       </small>
       {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:track.evidence}{track.provisional?" · provisional":""}</small>}
       {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
       {track.id==="que_pasa"&&!track.evidence&&<small>Hechos, acciones, emociones, sensaciones, observaciones o ideas.</small>}

@@ -13,3 +13,7 @@ Run `node lib/cronica/generate-toponyms.mjs <pinned-zip> <output.ts>` with Node.
 ## Regression checks
 
 The unit suite includes a synthetic compositional matrix and exact-source-span checks. E2E covers manual text, provisional/final ASR with a synthetic recognizer, revocation and archive handoff. Synthetic cases used during development are not independent held-out observations; passing them does not establish a statistical false-positive bound. Real-speech validation, independent annotation and representative holdout validation remain separate gates.
+
+## Suficiencia progresiva (Crónica 004)
+
+Cada pista mantiene su aceptación mínima reversible y añade un nivel ordinal 0–3: pendiente, básica, contextualizada, detallada. La rúbrica se aplica exclusivamente a evidencia aceptada (captura o relato); no representa probabilidad, verificación física ni requisito de archivado. El texto ASR provisional puede mostrar nivel provisional sin certificar ni persistir evidencia. Fecha y hora de captura válida obtiene nivel 3; relato usa detalle temporal. Lugar distingue mención, clase/localización más precisa y detalle de dirección o aposición con localidad. Momento distingue actividad, fase y circunstancias adicionales; contenido distingue expresión mínima, complemento y contexto. Las aposiciones físicas expresas permiten reconocer establecimientos nuevos no incluidos en la lista de topónimos, sin resolver contradicciones ni aceptar lugares virtuales. No se añade recopilación de ubicación del dispositivo ni se cambia el contrato de Custodia.

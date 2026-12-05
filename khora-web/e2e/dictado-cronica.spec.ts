@@ -141,6 +141,26 @@ test("UI Crónica natural: actualización y revocación inmediata durante edici�
   await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeEnabled();
 });
 
+test("UI Crónica: cada pista muestra suficiencia progresiva reversible", async ({page})=>{
+  await openIngreso(page,[],[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  const moment=page.getByRole("meter",{name:"Momento: suficiencia"});
+  const place=page.getByRole("meter",{name:"Lugar: suficiencia"});
+  await expect(page.getByRole("meter",{name:"Fecha y hora: suficiencia"})).toHaveAttribute("aria-valuenow","3");
+  await expect(moment).toHaveAttribute("aria-valuenow","0");
+  await editor.fill("Al llegar, observé la puerta.");
+  await expect(moment).toHaveAttribute("aria-valuenow","1");
+  await editor.fill("Estoy cerrando la jornada.");
+  await expect(moment).toHaveAttribute("aria-valuenow","2");
+  await editor.fill("Estoy cerrando la jornada preparando el informe.");
+  await expect(moment).toHaveAttribute("aria-valuenow","3");
+  await editor.fill("Estoy en punto digital norte es un cibercafé aquí en Puebla.");
+  await expect(place).toHaveAttribute("aria-valuenow","3");
+  await expect(moment).toHaveAttribute("aria-valuenow","0");
+  await fillAndConfirm(page,"No estoy en la oficina.");
+  await expect(place).toHaveAttribute("aria-valuenow","0");
+});
 test.use({permissions:["microphone"],launchOptions:{args:["--use-fake-device-for-media-stream","--use-fake-ui-for-media-stream"]}});
 
 test.describe("Crónica ASR sintético",()=>{

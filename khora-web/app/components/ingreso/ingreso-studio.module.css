@@ -32,3 +32,9 @@
   .capturebar,.sheetfooter{padding-top:12px;padding-bottom:12px}
   .bottombar{padding-top:12px}
 }
+
+/* Ordinal detail meter: distinguish missing, basic, contextual and detailed. */
+.cronicaPanel li .cronicaSufficiency{display:flex;align-items:center;gap:7px}
+.cronicaMeter{display:inline-flex;align-items:center;gap:3px;flex-shrink:0}
+.cronicaMeter>span{width:12px;height:4px;border-radius:2px;background:var(--studio-line)}
+.cronicaMeter>span[data-filled="true"]{background:var(--khora-ink)}

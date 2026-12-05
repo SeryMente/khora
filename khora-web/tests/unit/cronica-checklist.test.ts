@@ -384,3 +384,32 @@ test("Crónica v3: content frames need real evidence rather than time, place or 
     assert.equal(analizarChecklistCronica(text).tracks[3].resolved,false,text);
   }
 });
+
+test("Crónica: named physical premises with unpunctuated apposition and city",()=>{
+  const text="Bien me encuentro en punto digital norte es un cibercafé aquí en Puebla es estoy cerrando la jornada";
+  const track=analizarChecklistCronica(text).tracks[1];
+  assert.equal(track.resolved,true);
+  assert.equal(track.evidence,"en punto digital norte es un cibercafé aquí en Puebla");
+  assert.equal(track.sufficiency,3);
+  for(const bad of ["No me encuentro en punto digital norte es un cibercafé aquí en Puebla.", "Estoy en varios proyectos es un cibercafé.", "Estoy en punto digital norte es un cibercafé virtual."]){
+    assert.equal(analizarChecklistCronica(bad).tracks[1].resolved,false,bad);
+  }
+  assert.equal(analizarChecklistCronica("Estoy en punto digital norte es un cibercafé aquí en Puebla. Estoy en la oficina.").tracks[1].resolved,false);
+});
+test("Crónica: ordinal evidence levels remain reversible and nonblocking",()=>{
+  const get=(text:string,id:string)=>analizarChecklistCronica(text).tracks.find(t=>t.id===id)!;
+  assert.equal(get("","momento").sufficiency,0);
+  assert.equal(get("Al llegar, observé la puerta.","momento").sufficiency,1);
+  assert.equal(get("Estoy cerrando la jornada.","momento").sufficiency,2);
+  assert.equal(get("Estoy cerrando la jornada preparando el informe.","momento").sufficiency,3);
+  assert.equal(get("Estoy en la biblioteca.","lugar").sufficiency,1);
+  assert.equal(get("Me siento bien.","que_pasa").sufficiency,1);
+  assert.equal(get("Me siento motivado por los avances.","que_pasa").sufficiency,3);
+  assert.equal(analizarChecklistCronica("","",true,"2026-01-01T12:00:00Z").tracks[0].sufficiency,3);
+  const interim="Estoy cerrando la jornada preparando el informe.";
+  const provisional=previsualizarChecklistCronica(interim,interim).tracks[2];
+  assert.equal(provisional.sufficiency,3);
+  assert.equal(provisional.resolved,false);
+  assert.equal(provisional.provisional,true);
+  assert.equal(analizarChecklistCronica(interim,interim,false).tracks[2].sufficiency,0);
+});

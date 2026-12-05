@@ -2,7 +2,10 @@ import { extractEvidence } from "./evidencia";
 
 export type CronicaTrackId = "fecha_hora" | "lugar" | "momento" | "que_pasa";
 
+/** Ordinal evidence sufficiency, not probability or forensic verification. */
+export type CronicaSufficiency = 0 | 1 | 2 | 3;
 export type CronicaTrack = {
+  sufficiency?: CronicaSufficiency;
   id: CronicaTrackId;
   label: string;
   resolved: boolean;
@@ -13,6 +16,34 @@ export type CronicaTrack = {
   reportedEvidence?: string;
   reportedProvisional?: boolean;
 };
+
+/** Grade only already accepted evidence. Extra words, repeated assertions and
+ * unconfirmed ASR cannot by themselves increase the degree. */
+export function nivelSuficienciaCronica(track: CronicaTrack): CronicaSufficiency {
+  if ((!track.resolved && !track.provisional) || !track.evidence) return 0;
+  const v=track.evidence.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+  if(track.id==="fecha_hora"){
+    if(track.source==="captura")return 3;
+    const year=/\b(?:19|20)\d{2}\b/.test(v);
+    const minute=/\b\d{1,2}(?::|\s)\d{2}\b|\by (?:media|cuarto)\b/.test(v);
+    return year&&minute?3:year||minute?2:1;
+  }
+  if(track.id==="lugar"){
+    const address=/\b(?:calle|avenida|carretera|numero|fila|piso|local|kilometro)\s+[\p{L}\p{N}]+/u.test(v);
+    const apposition=/\b(?:es|se trata de)\s+(?:un|una|el|la)\s+[\p{L}]+/u.test(v);
+    const locality=/\b(?:aqui|ahi|alla)\s+en\s+[\p{L}]+/u.test(v);
+    return apposition&&locality||address?3:apposition||/\b(?:centro comunitario|centro vecinal|sala de espera|cuarto de descanso)\b/.test(v)?2:1;
+  }
+  const complement=/\b(?:porque|debido a|para|por|con|despues de|antes de|mientras|durante)\s+(?:[\p{L}\p{N}]+\s+){0,3}[\p{L}\p{N}]+/u.test(v);
+  const duration=/\b(?:\d+|uno|una|dos|tres|cuatro|cinco|diez|veinte|treinta|media)\s+(?:minutos?|horas?|dias?|semanas?)\b/.test(v);
+  if(track.id==="momento"){
+    const phase=/\b(?:cerrando|terminando|finalizando|iniciando|comenzando|preparando|retomando|durante|antes de|despues de|a mitad de)\s+(?:[\p{L}]+\s+)?[\p{L}]+/u.test(v);
+    const secondAction=(v.match(/\b\p{L}{2,}(?:ando|iendo|yendo)\b/gu)||[]).filter((x,i,a)=>a.indexOf(x)===i).length>1;
+    return (phase&&(complement||duration||secondAction))||(duration&&complement)?3:phase||complement||duration?2:1;
+  }
+  const object=/\b(?:observe|note|vi|escuche|pense|pienso|trabaje|hice|termine|resolvi|verificando|comprobando|probando|me duele|me quedan?)\s+[\p{L}\p{N}]+/u.test(v);
+  return (complement&&(duration||object||/\b(?:motivad[oa]|cansad[oa]|aliviad[oa]|preocupad[oa])\b/.test(v)))?3:complement||duration||object?2:1;
+}
 
 export type CronicaChecklist = {
   eventTime: string | null;
@@ -53,7 +84,7 @@ export function analizarChecklistCronica(text: string, provisionalTail = "", rev
     {id:"momento",label:"Momento",resolved:Boolean(moment),evidence:moment,...(moment?{source:"relato" as const}:{})},
     {id:"que_pasa",label:"Contenido del relato",resolved:Boolean(what),evidence:what,...(what?{source:"relato" as const}:{})},
   ];
-  return {eventTime,tracks,completeCount:tracks.filter(t=>t.resolved).length};
+  return {eventTime,tracks:tracks.map(t=>({...t,sufficiency:nivelSuficienciaCronica(t)})),completeCount:tracks.filter(t=>t.resolved).length};
 }
 
 export function previsualizarChecklistCronica(text:string,provisionalTail="",revisionCoherent=true,capturedAt:string|null=null):CronicaChecklist {
@@ -66,7 +97,7 @@ export function previsualizarChecklistCronica(text:string,provisionalTail="",rev
     if(track.id==="fecha_hora"&&track.source==="captura"&&preview.eventTime&&!confirmed.eventTime)
       return {...track,reportedEvidence:preview.eventTime,reportedProvisional:true};
     if(!track.resolved&&candidate.resolved)
-      return {...track,provisional:true,evidence:candidate.evidence,source:candidate.source};
+      return {...track,provisional:true,evidence:candidate.evidence,source:candidate.source,sufficiency:candidate.sufficiency};
     return track;
   })};
 }
