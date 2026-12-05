@@ -37,7 +37,7 @@ jobs:
             "khora-web/playwright.config.ts"
             "khora-web/scripts/check_navigation_contract.ts"
             "khora-web/scripts/check_ui_review.ts"
-            "khora-web/tests/unit/system_navigation.test.ts"
+            "khora-web/tests/unit/system_navigation_hardened.test.ts"
             "khora-web/tests/unit/ui_review.test.ts"
             "khora-web/tests/unit/ui_review_drift.test.ts"
             "khora-web/docs/system-navigation.md"
