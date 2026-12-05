@@ -275,3 +275,18 @@ test.describe("Crónica ASR sintético",()=>{
   });
 
 });
+
+test("UI Crónica: test real sin puntuación, estado de interfaz no invalida el relato",async({page})=>{
+  await openIngreso(page,[],[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Esta es una grabación de prueba auténtica para el modo dictado me encuentro en cv Centro Vecinal fila 2 y no no se marcó el lugar son las 8:24 de la mañana empieza el turno aunque un poco tarde me siento animado me siento bien aunque fastidiado al mismo tiempo y no se marcó el campo momento");
+  const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
+  await expect(panel.getByText("4/4 pistas")).toBeVisible();
+  await expect(page.getByRole("meter",{name:"Lugar: suficiencia"})).toHaveAttribute("aria-valuenow","3");
+  await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","2");
+  await expect(page.getByRole("meter",{name:"Contenido del relato: suficiencia"})).toHaveAttribute("aria-valuenow","3");
+  await editor.fill("No me encuentro en cv centro vecinal y no se marcó el campo lugar.");
+  await expect(page.getByRole("meter",{name:"Lugar: suficiencia"})).toHaveAttribute("aria-valuenow","0");
+  await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","0");
+});
