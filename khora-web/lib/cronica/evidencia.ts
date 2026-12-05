@@ -57,7 +57,7 @@ function normalize(text:string){
 const REPAIR=/\b(?:me corrijo|perdon|rectifico|quise decir|me equivoque|mejor dicho|digo|retiro (?:ese|esa|el|la)|en realidad)\b/;
 const UNKNOWN=/\b(?:no (?:se|recuerdo|puedo precisar|tengo claro)|desconozco|sin saber|no he identificado|no (?:lo|la) indique)\b/;
 const IRREAL=/\b(?:quiza[s]?|tal vez|a lo mejor|supongamos|imaginemos|(?:me )?imagine que|(?:me )?imaginaba que|sone que|sonaba que|en (?:un|mi) sueno|fantasee|me gustaria|quisiera|desearia|deseo|hipotetic[oa]|si (?:fuera|estuviera|ocurriera|pasara|hubiera|hubiese|habria)|podria(?:s|n|mos)?|planeo|pienso en ir|voy a estar|iba a estar)\b/;
-const EXAMPLE=/\b(?:ejemplo|inventad[oa]|inventando|fictici[oa]|simulacion|la palabra|una palabra|el campo|una frase|me refiero a|(?:el|un|la) personaje|(?:en|de) la pelicula|(?:en|de) la novela|la cita que lei)\b/;
+const EXAMPLE=/\b(?:ejemplo|inventad[oa]|inventando|fictici[oa]|simulacion|la palabra|una palabra|el campo\s+(?:(?:de\s+)?(?:fecha|hora|lugar|ubicacion|momento|contenido|texto|titulo|formulario|entrada))|una frase|me refiero a|(?:el|un|la) personaje|(?:en|de) la pelicula|(?:en|de) la novela|la cita que lei)\b/;
 const BREAK=/\b(?:otro episodio|otro incidente|otra ocasion|otro acontecimiento|en otro momento|cambiando de tema)\b/;
 const PLACE_HEAD=/^(?:casa|oficina|trabajo|escuela|colegio|universidad|parque|hospital|clinica|tienda|restaurante|calle|avenida|terminal|aeropuerto|estacion|cafeteria|cibercafe|ciber cafe|locutorio|centro|biblioteca|cuarto|habitacion|sala|zona|barrio|colonia|municipio|ciudad|pueblo|edificio|cubiculo|pasillo|patio|mostrador|puente|anden|plaza|jardin|comedor|cocina|recamara|vestibulo|recepcion|taller|almacen|bodega|consultorio|laboratorio|estacionamiento|carretera|banqueta|acera|esquina|escritorio|habitaculo|autobus|coche|auto|tren|metro|vehiculo|montana|playa|rio|bosque|campo|estadio|mercado|iglesia|hotel|piso|entrada|salida|escalera|ascensor|ventana|puerta)\b/;
 const NONPLACE=/\b(?:problemas?|desacuerdo|dudas?|riesgo|peligro|proceso|contra|favor|contacto|mente|shock|crisis|espera|pausa|descanso|silencio|llamadas?|reunion virtual|chrome|zoom|internet|linea|teams|whatsapp|chatgpt|facebook|ejemplo|teoria|practica|abstracto|cuenta|consideracion|condiciones|estado|forma|modo|medio de|plena|proyectos?|funciones?|momentos?|situaciones?|conceptos?|ideas?|opiniones?|propuestas?|avances?|acuerdos?|objetivos?|planes?|sistemas?|programas?|asuntos?|conflictos?)\b/;
@@ -93,6 +93,30 @@ function reportStart(value:string):number {
 // Never split a speculative sentence or escape an attribution/negation scope.
 const ASSERTION_HEAD=/\b(?:y\s+)?(?:me encuentro|me hallo|me ubico|nos encontramos|estoy\s+(?:en\b|cerca de\b|\p{L}{2,}(?:ando|iendo|yendo)\b)|son\s+las?\b|me siento\b)/gu;
 const ATTRIBUTION=/\b(?:dije|dijo|dijeron|escribi|se lee|dice que|me dijeron|me conto|me contaron)\b/;
+// A finite declaration can describe the same activity phase as a gerund.
+// Keep the subject concrete; a bare phase verb is not a temporal context.
+const PHASE_SUBJECT="(?:el|la|mi|mis|nuestro|nuestra|este|esta|un|una)\\s+(?:jornada|turno|sesion|reunion|clase|guardia|trabajo|viaje|trayecto|actividad|tarea|ejercicio|descanso|pausa|consulta|entrevista|proyecto|entrenamiento)";
+const PHASE_VERB="(?:comienza|empieza|inicia|arranca|termina|acaba|finaliza|concluye|se reanuda|se inicia|se termina|comenzo|empezo|inicio|termino|finalizo|concluyo)";
+const PHASE_FIRST="(?:comienzo|empiezo|inicio|arranco|termino|acabo|finalizo|concluyo|retomo|reanudo|cierro)";
+const PHASE_SOURCE="\\b(?:"+PHASE_VERB+"\\s+"+PHASE_SUBJECT+"|"+PHASE_SUBJECT+"\\s+"+PHASE_VERB+"|"+PHASE_FIRST+"\\s+"+PHASE_SUBJECT+")\\b";
+export function hasPhaseDeclaration(text:string):boolean{return new RegExp(PHASE_SOURCE,"u").test(text);}
+const PHASE_SUBORDINATE=/\b(?:cuando|mientras|si|que|porque|antes de|despues de|en cuanto|hasta que|como)\s*$/;
+// Only explicit checklist-status commentary in a recognizable UI context
+// is a boundary. Do not erase a hypothesis, quotation, or attribution.
+const UI_CONTEXT=/\b(?:checklist|check\s+mar(?:ks|s)|modo (?:de )?(?:dictado|cronica)|funcion cronica|(?:campo|pista)\s+(?:de\s+)?(?:momento|lugar|fecha|hora|ubicacion|contenido|cronica))\b/;
+const UI_STATUS=/\b(?:y\s+)?(?:no\s+){0,3}(?:se\s+(?:marco|marcaron|marca|marcan|activo|activa|resolvio|resuelve|completo|completa|detecto|detecta)|(?:me\s+)?(?:marco|marca|detecta|detecto|reconoce|reconocio))\s+(?:(?:el|la)\s+)?(?:(?:campo|pista|checklist)\s+(?:de\s+)?)?(?:fecha\s+y\s+hora|fecha|hora|lugar|ubicacion|momento|contenido del relato|que pasa)\b/gu;
+const UI_FIELD_FIRST=/\b(?:y\s+)?(?:el|la)\s+(?:campo|pista|checklist)\s+(?:(?:de|del)\s+)?(?:fecha\s+y\s+hora|fecha|hora|lugar|ubicacion|momento|contenido del relato|que pasa)\s+(?:no\s+){0,3}(?:se\s+(?:marco|marca|activo|activa|resolvio|resuelve|completo|completa|detecto|detecta)|funciono|funciona|fallo|falla)\b/gu;
+function interfaceBoundaries(sentence:string,question:boolean){
+  if(question||IRREAL.test(sentence)||ATTRIBUTION.test(sentence)||!UI_CONTEXT.test(sentence)||/["\u00ab\u00bb\u201c\u201d]/u.test(sentence))return [];
+  const matches=[...sentence.matchAll(UI_STATUS),...sentence.matchAll(UI_FIELD_FIRST)].map(m=>({index:m.index!,length:m[0].length})).sort((a,b)=>a.index-b.index||b.length-a.length);
+  const disjoint:{index:number;length:number}[]=[];
+  for(const match of matches){
+    const last=disjoint[disjoint.length-1];
+    if(last&&match.index<last.index+last.length)last.length=Math.max(last.index+last.length,match.index+match.length)-last.index;
+    else disjoint.push(match);
+  }
+  return disjoint;
+}
 const SUBORDINATE_END=/\b(?:no|nunca|jamas|ni|si|que|como|dije|dijo|dijeron|creo|pienso|supongo|imagino|recuerdo)\s*$/;
 function split(value:string):Clause[]{
   const clauses:Clause[]=[];const first=reportStart(value);let start=first,episode=0,sentence=0;
@@ -101,18 +125,26 @@ function split(value:string):Clause[]{
     if(end>start){
       const entire=value.slice(start,end);
       const question=m[0].includes("?")||entire.includes("¿");
-      const speculative=IRREAL.test(entire)||EXAMPLE.test(entire);
+      const feedback=interfaceBoundaries(entire,question);
+      let narrative=entire;
+      for(const part of feedback.slice().reverse())narrative=narrative.slice(0,part.index)+" ".repeat(part.length)+narrative.slice(part.index+part.length);
+      const speculative=IRREAL.test(entire)||EXAMPLE.test(narrative);
       let cursor=0;
-      for(const part of entire.matchAll(/,+|$/g)){
-        const stop=part.index!;
+      const delimiters=[...entire.matchAll(/,+/g)].map(m=>({index:m.index!,length:m[0].length})).concat(feedback,{index:entire.length,length:0}).sort((a,b)=>a.index-b.index);
+      for(const part of delimiters){
+        if(part.index<cursor)continue;
+        const stop=part.index;
         if(stop>cursor){
           const raw=entire.slice(cursor,stop),boundaries=[0];
           if(!question&&!speculative&&!/["«»“”]/u.test(raw)){
-            for(const head of raw.matchAll(ASSERTION_HEAD)){
-              const pos=head.index!;
+            const heads=[...raw.matchAll(ASSERTION_HEAD)].map(m=>({pos:m.index!,phase:false}))
+              .concat([...raw.matchAll(new RegExp(PHASE_SOURCE,"gu"))].map(m=>({pos:m.index!,phase:true}))).sort((a,b)=>a.pos-b.pos);
+            for(const head of heads){
+              const pos=head.pos;
+              if(pos===boundaries[boundaries.length-1])continue;
               if(!raw.slice(0,pos).trim())continue;
               const prefix=raw.slice(boundaries[boundaries.length-1],pos);
-              if(SUBORDINATE_END.test(prefix)||ATTRIBUTION.test(prefix)||/\b(?:no|nunca|jamas|ni|sin)\s+(?:\p{L}+\s+){0,3}$/u.test(prefix))continue;
+              if((head.phase&&PHASE_SUBORDINATE.test(prefix))||SUBORDINATE_END.test(prefix)||ATTRIBUTION.test(prefix)||/\b(?:no|nunca|jamas|ni|sin)\s+(?:\p{L}+\s+){0,3}$/u.test(prefix))continue;
               boundaries.push(pos);
             }
           }
@@ -124,7 +156,7 @@ function split(value:string):Clause[]{
             clauses.push({text,start:start+cursor+offset,index:clauses.length,episode,sentence,question,speculative});
           }
         }
-        cursor=stop+part[0].length;
+        cursor=stop+part.length;
       }
     }
     start=end+m[0].length;sentence++;
@@ -149,12 +181,30 @@ function boundedEnd(t:string,from:number,limit:number):number {
   while(end>from&&/[\s,:-]/.test(t[end-1]))end--;
   return end;
 }
+const AFFECT_WORD="(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|content[oa]s?|feliz|felices|triste[s]?|tranquil[oa]s?|aliviad[oa]s?|preocupad[oa]s?|nervios[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|confundid[oa]s?|abrumad[oa]s?|fastidiad[oa]s?|molest[oa]s?|irritad[oa]s?|inquiet[oa]s?|bien|mal)";
+const AFFECT_SELF="(?:me siento|me senti|estoy|estaba|ando|me encuentro)";
+const AFFECT_DEGREE="(?:(?:muy|bastante|algo|realmente|un poco)\\s+)?";
+const AFFECT_FIRST=new RegExp("^(?:no\\s+)?"+AFFECT_SELF+"\\s+"+AFFECT_DEGREE+"("+AFFECT_WORD+")\\b","u");
+const AFFECT_NEXT=new RegExp("^\\s*(?:,\\s*)?(?:(?:y|pero|aunque|tambien|a la vez|al mismo tiempo|sin embargo)\\s+(?:(?:"+AFFECT_SELF+"|sigo)\\s+)?|"+AFFECT_SELF+"\\s+)"+AFFECT_DEGREE+"("+AFFECT_WORD+")\\b","u");
+const AFFECT_TRAILER=/^\s+(?:al mismo tiempo|a la vez|simultaneamente)\b/u;
+function affectSequence(t:string):{end:number;distinct:number}{
+  const first=AFFECT_FIRST.exec(t);if(!first)return{end:0,distinct:0};
+  const key=(word:string)=>word==="felices"?"feliz":word.replace(/(?:[oa]s?|s)$/,"");
+  const states=new Set([key(first[1])]);let end=first[0].length;
+  for(let n=0;n<8;n++){
+    const next=AFFECT_NEXT.exec(t.slice(end));if(!next)break;
+    states.add(key(next[1]));end+=next[0].length;
+  }
+  const trailer=AFFECT_TRAILER.exec(t.slice(end));if(trailer&&states.size>1)end+=trailer[0].length;
+  return {end,distinct:states.size};
+}
+export function countCoordinatedAffects(t:string):number{return affectSequence(t.trim()).distinct;}
 type ContentFrame = { kind: "emotion"|"sensation"|"observation"|"reflection"|"action"|"fact"|"circumstance"; pattern: RegExp; priority:number; needsComplement:boolean };
 // Proposals are semantic frames, not sufficient standalone keywords:
 // predicate, speaker/scope, complements, evidence boundary and retraction
 // must agree. The original text is never rewritten.
 const CONTENT_FRAMES:ContentFrame[]=[
-  {kind:"emotion",pattern:/\b(?:(?:no\s+)?(?:me siento|me senti|estoy|estaba|ando|me encuentro)\s+(?:muy\s+|un poco\s+|bastante\s+|algo\s+|realmente\s+)?(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|content[oa]s?|feliz|felices|triste[s]?|tranquil[oa]s?|aliviad[oa]s?|preocupad[oa]s?|nervios[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|confundid[oa]s?|abrumad[oa]s?|bien|mal)|(?:me siento|me senti)\s+(?!en\b|como\b|aqui\b|ahi\b)\p{L}+)\b/gu,priority:100,needsComplement:false},
+  {kind:"emotion",pattern:/\b(?:(?:no\s+)?(?:me siento|me senti|estoy|estaba|ando|me encuentro)\s+(?:muy\s+|un poco\s+|bastante\s+|algo\s+|realmente\s+)?(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|content[oa]s?|feliz|felices|triste[s]?|tranquil[oa]s?|aliviad[oa]s?|preocupad[oa]s?|nervios[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|confundid[oa]s?|abrumad[oa]s?|fastidiad[oa]s?|molest[oa]s?|irritad[oa]s?|inquiet[oa]s?|bien|mal)|(?:me siento|me senti)\s+(?!en\b|como\b|aqui\b|ahi\b)\p{L}+)\b/gu,priority:100,needsComplement:false},
   {kind:"emotion",pattern:/\b(?:motivad[oa]s?|cansad[oa]s?|agotad[oa]s?|aliviad[oa]s?|preocupad[oa]s?|frustrad[oa]s?|emocionad[oa]s?|satisfech[oa]s?|orgullos[oa]s?|decepcionad[oa]s?|ansios[oa]s?|animad[oa]s?|desanimad[oa]s?|abrumad[oa]s?|feliz|triste|tranquil[oa])(?=\s+(?:por|con|de|aunque|porque|y)\b)/gu,priority:95,needsComplement:true},
   {kind:"sensation",pattern:/\b(?:me duele[n]?|me arde|me molesta|siento|senti|tengo (?:dolor|hambre|sed|sueno|frio|calor|mareo|nausea[s]?|cansancio|miedo|alegria|tristeza|ansiedad|energia))\b/gu,priority:90,needsComplement:false},
   {kind:"observation",pattern:/\b(?:observe|observo|note|noto|vi|veo|escuche|escucho|me di cuenta|me percate|he notado|me sorprende|me preocupa|me alegra|me cuesta|descubri|comprobe|constate|me llamo la atencion)\b/gu,priority:85,needsComplement:true},
@@ -167,7 +217,9 @@ const THIRD_PERSON=/^\s*(?:él|ella|ellos|ellas|ese hombre|esa mujer|esa persona
 const PURE_META=/\b(?:voy a (?:empezar|comenzar) diciendo|voy a dictar|lo que voy a probar|la prueba consiste en|fin de la prueba|la palabra|el campo|el checklist)\b/;
 const EMPTY_CONTENT=/^(?:no\s+(?:paso|ocurrio|sucedio|hay|hice|vi|senti|siento|sucedia)\s+(?:nada|ningun\s+\w+|ninguna\s+\w+)?|nada\s+(?:paso|ocurrio|sucedio))[\s.!?]*$/;
 function extractContent(text:string,starts:number[],ends:number[],clauses:Clause[],quotes:[number,number][]):string|null{
-  let best:{priority:number;start:number;end:number}|null=null;
+  type ContentSpan={priority:number;start:number;end:number;kind:ContentFrame["kind"];sentence:number;episode:number};
+  let best:ContentSpan|null=null;
+  const emotions:ContentSpan[]=[];
   for(const c of clauses){
     const t=c.text,raw=text.slice(starts[c.start],ends[c.start+t.length-1]).trim();
     // A factual retraction may itself contain a word like "inventado".
@@ -175,7 +227,7 @@ function extractContent(text:string,starts:number[],ends:number[],clauses:Clause
     const retract=RETRACTION.exec(t);
     if(!c.question&&retract&&!IRREAL.test(t)&&!ATTRIBUTION.test(t)&&
       /\b(?:eso|lo anterior|lo que dije|ese dato|ese contexto)\b/.test(retract[0])&&
-      !quotes.some(([a,b])=>c.start+retract.index<b&&c.start+retract.index+retract[0].length>a)){best=null;continue;}
+      !quotes.some(([a,b])=>c.start+retract.index<b&&c.start+retract.index+retract[0].length>a)){best=null;emotions.length=0;continue;}
     if(c.question||c.speculative||UNKNOWN.test(t)||EMPTY_CONTENT.test(t.trim()))continue;
     const explicitOther=THIRD_PERSON.test(raw)||(!/^(?:hoy|ayer|anteayer|manana|anoche|esta|este|el|la|los|las)\b/.test(t.trim())&&
       /^[A-ZÁÉÍÓÚÑ][\p{Ll}]{1,24}\s+(?:llegó|dijo|hizo|fue|vino|salió|entró|comió|trabajó|llamó|cambió|rompió|avisó)\b/u.test(raw));
@@ -196,6 +248,8 @@ function extractContent(text:string,starts:number[],ends:number[],clauses:Clause
         if(/\bno\s*$/.test(prefix)&&["emotion","sensation","reflection","action"].includes(frame.kind))start=prefix.lastIndexOf("no");
         let end=Math.max(endHead,boundedEnd(t,endHead,145));
         if(frame.kind==="emotion"){
+          const group=affectSequence(t.slice(start));
+          if(group.distinct>1&&group.end<=145)end=Math.max(end,start+group.end);
           const nextAction=/\b(?:verificando|comprobando|revisando|evaluando|probando|trabajando)\b/.exec(t.slice(endHead,end));
           if(nextAction)end=endHead+nextAction.index;
         }
@@ -204,11 +258,28 @@ function extractContent(text:string,starts:number[],ends:number[],clauses:Clause
         if(quotes.some(([q0,q1])=>a<q1&&b>q0)||starts[a]===undefined||ends[b-1]===undefined)continue;
         const original=text.slice(starts[a],ends[b-1]).trim();
         if(!original||original.length>180)continue;
-        if(!best||frame.priority>best.priority||(frame.priority===best.priority&&a>best.start))best={priority:frame.priority,start:a,end:b};
+        const candidate:ContentSpan={priority:frame.priority,start:a,end:b,kind:frame.kind,sentence:c.sentence,episode:c.episode};
+        if(frame.kind==="emotion"&&frame.priority===100&&emotions.length<128)emotions.push(candidate);
+        if(!best||frame.priority>best.priority||(frame.priority===best.priority&&a>best.start))best=candidate;
       }
     }
   }
-  return best?text.slice(starts[best.start],ends[best.end-1]).trim():null;
+  if(!best)return null;
+  if(best.kind==="emotion"){
+    // Join adjacent accepted self-reports in the same scene, never leap
+    // over a separate fact, UI comment, negation, or retraction.
+    const chosen=best;
+    let a=chosen.start,b=chosen.end;
+    const normalized=normalize(text).value;
+    for(const previous of emotions.filter(e=>e.sentence===chosen.sentence&&e.episode===chosen.episode&&e.start<a).sort((x,y)=>y.start-x.start)){
+      if(previous.end>a||!/^\s*(?:,\s*)?(?:(?:y|pero|aunque|tambien|sin embargo|a la vez|al mismo tiempo)\s*)?$/.test(normalized.slice(previous.end,a)))continue;
+      const candidate=normalized.slice(previous.start,b);
+      if(ends[b-1]-starts[previous.start]>180||countCoordinatedAffects(candidate)<2)continue;
+      a=previous.start;
+    }
+    return text.slice(starts[a],ends[b-1]).trim();
+  }
+  return text.slice(starts[best.start],ends[best.end-1]).trim();
 }
 export function extractEvidence(text:string):Result{
   const empty={eventTime:null,place:null,moment:null,what:null};
@@ -326,11 +397,13 @@ export function extractEvidence(text:string):Result{
       if(!noun)continue;
       let object=noun.replace(/^(?:el|la|los|las|mi|mis|tu|tus|su|sus|un|una)\s+/,"").trim();
       const objectAt=from+noun.indexOf(object),first=object.match(/^[a-z]{2,5}\s+/)?.[0];
-      // A preserved uppercase institution acronym can precede the actual head.
+      // ASR can lowercase a spelled-out acronym. Require exact initials
+      // of a following recognized physical head; never strip arbitrary tokens.
       if(first){
         const literalHead=text.slice(starts[c.start+objectAt],ends[c.start+objectAt+first.trim().length-1]);
         const remainder=object.slice(first.length);
-        if(/^[A-ZÁÉÍÓÚÑ]{2,5}$/.test(literalHead)&&PLACE_HEAD.test(remainder))object=remainder;
+        const initials=remainder.split(/\s+/).filter(word=>!["de","del","la","el","las","los","y"].includes(word)).slice(0,first.trim().length).map(word=>word[0]).join("");
+        if(PLACE_HEAD.test(remainder)&&(/^[A-Z\u00c1\u00c9\u00cd\u00d3\u00da\u00d1]{2,5}$/.test(literalHead)||initials===first.trim()))object=remainder;
       }
       const phrase=m[0]+noun;
       if(PLACE_METAPHOR.test(phrase)||/\b(?:virtual(?:es)?|imaginari[oa]s?|fictici[oa]s?|metaforic[oa]s?)\b/.test(object))continue;
@@ -370,6 +443,13 @@ export function extractEvidence(text:string):Result{
         activity||/^(?:la manana|la tarde|la noche|el dia)\b/.test(tail);
       if(sufficient){
         offer("moment",c,m.index!,boundedEnd(t,m.index!+m[0].length,120));momentOffered=true;break;
+      }
+    }
+    if(!momentOffered){
+      const phase=new RegExp(PHASE_SOURCE,"u").exec(t);
+      if(phase&&/^\s*(?:(?:y|ahora|hoy|ya|justo|apenas|bueno|bien|entonces)\s+)*$/.test(t.slice(0,phase.index))){
+        offer("moment",c,phase.index,boundedEnd(t,phase.index+phase[0].length,120));
+        momentOffered=true;
       }
     }
     const gerund=GERUND.exec(t);

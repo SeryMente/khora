@@ -192,7 +192,7 @@ test("retroalimentación contextual: corrección manual, lectura confirmada, edi
   await page.reload();
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
-  await editor.fill("Comienza la jornada.");
+  await editor.fill("Es el tramo de arranque del día.");
   for(const name of ["Pantalla de Ingreso","Sección de captura","Controles de dictado","Título","Transcripción","Confirmar edición","Estado de salvaguarda","Archivar","Modo Crónica","Fecha y hora","Lugar","Momento","Contenido del relato"]){
     await expect(page.getByRole("button",{name:"Retroalimentación: "+name,exact:true})).toBeVisible();
   }
@@ -200,14 +200,14 @@ test("retroalimentación contextual: corrección manual, lectura confirmada, edi
   await expect(page.getByRole("dialog",{name:"Momento"})).toBeVisible();
   await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("2");
   await page.getByRole("textbox",{name:"Comentario de retroalimentación"}).fill("Debe reconocer el inicio.");
-  await page.getByRole("textbox",{name:"Fragmento de ejemplo"}).fill("Comienza la jornada.");
+  await page.getByRole("textbox",{name:"Fragmento de ejemplo"}).fill("Es el tramo de arranque del día.");
   await page.getByRole("button",{name:"Guardar retroalimentación"}).click();
   await expect(page.getByText("Retroalimentación guardada y verificada.")).toBeVisible();
   await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","2");
   await expect(page.getByLabel("Pista marcada manualmente")).toBeVisible();
   expect(records).toHaveLength(1);
   const stored=JSON.parse(records[0].data.comment.split("\n")[1]);
-  expect(stored).toMatchObject({target:"momento",auto:0,manual:2,excerpt:"Comienza la jornada.",linked:true});
+  expect(stored).toMatchObject({target:"momento",auto:0,manual:2,excerpt:"Es el tramo de arranque del día.",linked:true});
   await editor.fill("Nueva revisión.");
   await expect(page.getByLabel("Pista marcada manualmente")).toHaveCount(0);
   await page.getByRole("button",{name:"Retroalimentación: Título",exact:true}).click();
@@ -223,7 +223,7 @@ test("retroalimentación contextual: fallo de guardado no marca pista ni pierde 
   });
   await page.reload();
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
-  await page.getByRole("textbox",{name:"Texto de la captura"}).fill("Comienza la jornada.");
+  await page.getByRole("textbox",{name:"Texto de la captura"}).fill("Es el tramo de arranque del día.");
   await page.getByRole("button",{name:"Retroalimentación: Momento",exact:true}).click();
   await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("1");
   await page.getByRole("textbox",{name:"Comentario de retroalimentación"}).fill("Borrador");

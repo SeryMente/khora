@@ -1,4 +1,4 @@
-import { extractEvidence } from "./evidencia";
+import { extractEvidence, hasPhaseDeclaration, countCoordinatedAffects } from "./evidencia";
 
 export type CronicaTrackId = "fecha_hora" | "lugar" | "momento" | "que_pasa";
 
@@ -38,11 +38,15 @@ export function nivelSuficienciaCronica(track: CronicaTrack): CronicaSufficiency
   const duration=/\b(?:\d+|uno|una|dos|tres|cuatro|cinco|diez|veinte|treinta|media)\s+(?:minutos?|horas?|dias?|semanas?)\b/.test(v);
   if(track.id==="momento"){
     const phase=/\b(?:cerrando|terminando|finalizando|iniciando|comenzando|preparando|retomando|durante|antes de|despues de|a mitad de)\s+(?:[\p{L}]+\s+)?[\p{L}]+/u.test(v);
+    const finitePhase=hasPhaseDeclaration(v);
     const secondAction=(v.match(/\b\p{L}{2,}(?:ando|iendo|yendo)\b/gu)||[]).filter((x,i,a)=>a.indexOf(x)===i).length>1;
-    return (phase&&(complement||duration||secondAction))||(duration&&complement)?3:phase||complement||duration?2:1;
+    return ((phase||finitePhase)&&(complement||duration||secondAction||(finitePhase&&/\b\p{L}{2,}(?:ando|iendo|yendo)\b/u.test(v))))||(duration&&complement)?3:phase||finitePhase||complement||duration?2:1;
   }
+  const affects=countCoordinatedAffects(v);
+  if(affects>=3||(affects>=2&&/\b(?:al mismo tiempo|a la vez|simultaneamente)\b/.test(v)))return 3;
+  if(affects>=2&&complement)return 3;
   const object=/\b(?:observe|note|vi|escuche|pense|pienso|trabaje|hice|termine|resolvi|verificando|comprobando|probando|me duele|me quedan?)\s+[\p{L}\p{N}]+/u.test(v);
-  return (complement&&(duration||object||/\b(?:motivad[oa]|cansad[oa]|aliviad[oa]|preocupad[oa])\b/.test(v)))?3:complement||duration||object?2:1;
+  return (complement&&(duration||object||/\b(?:motivad[oa]|cansad[oa]|aliviad[oa]|preocupad[oa])\b/.test(v)))?3:affects>=2||complement||duration||object?2:1;
 }
 
 export type CronicaChecklist = {

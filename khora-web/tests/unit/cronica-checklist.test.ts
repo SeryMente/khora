@@ -413,3 +413,50 @@ test("Crónica: ordinal evidence levels remain reversible and nonblocking",()=>{
   assert.equal(provisional.provisional,true);
   assert.equal(analizarChecklistCronica(interim,interim,false).tracks[2].sufficiency,0);
 });
+
+test("Crónica 005: real-test framing, lowercase institutional initials, finite phase, coordinated affect and UI commentary",()=>{
+  const sample="Esta es una grabación de prueba auténtica para el modo dictado me encuentro en cv Centro Vecinal fila 2 y no no se marcó el lugar son las 8:24 de la mañana empieza el turno aunque un poco tarde me siento animado me siento bien aunque fastidiado al mismo tiempo y no se marcó el campo momento";
+  const r=analizarChecklistCronica(sample,"",true,"2026-01-01T14:24:00Z");
+  assert.deepEqual(r.tracks.map(t=>t.sufficiency),[3,3,2,3]);
+  assert.equal(r.tracks[1].evidence,"en cv Centro Vecinal fila 2");
+  assert.equal(r.tracks[2].evidence,"empieza el turno");
+  assert.equal(r.tracks[3].evidence,"me siento animado me siento bien aunque fastidiado al mismo tiempo");
+  for(const t of r.tracks.slice(1))assert.ok(sample.includes(t.evidence!));
+  const preview=previsualizarChecklistCronica(sample,sample,true,"2026-01-01T14:24:00Z");
+  assert.deepEqual(preview.tracks.map(t=>t.resolved),[true,false,false,false]);
+  assert.deepEqual(preview.tracks.slice(1).map(t=>t.provisional),[true,true,true]);
+});
+test("Crónica 005: compositional variants and abstention preserve evidence",()=>{
+  const get=(text:string,slot:number)=>analizarChecklistCronica(text).tracks[slot];
+  const sites=["cv centro vecinal fila 2","hg hospital general piso 3","cs centro de salud local 5","cd centro deportivo fila 1"];
+  for(const site of sites){
+    assert.equal(get("Me encuentro en "+site+".",1).sufficiency,3,site);
+    assert.equal(get("No me encuentro en "+site+".",1).resolved,false,site);
+    assert.equal(get("Quizá me encuentre en "+site+".",1).resolved,false,site);
+  }
+  assert.equal(get("Me encuentro en zz centro vecinal.",1).resolved,false);
+  assert.equal(get("Estoy en el campo.",1).resolved,true);
+  for(const phrase of ["Comienza la jornada","La jornada comienza","Empieza el turno","Inicio mi turno","Termina la sesión","Retomo mi trabajo"]){
+    assert.equal(get(phrase+".",2).sufficiency,2,phrase);
+    assert.equal(get("No "+phrase.toLowerCase()+".",2).resolved,false,phrase);
+    assert.equal(get("Como ejemplo inventado: "+phrase+".",2).resolved,false,phrase);
+  }
+  assert.equal(get("Inicio mi turno preparando el informe.",2).sufficiency,3);
+  assert.equal(get("Me encuentro en cv centro vecinal fila 2 y no se marcó el campo lugar.",1).sufficiency,3);
+  assert.equal(get("El campo lugar no se marcó me encuentro en la biblioteca.",1).resolved,true);
+  assert.equal(get("El checklist del lugar no funcionó me encuentro en la biblioteca.",1).resolved,true);
+  for(const phrase of ["Como ejemplo inventado del checklist me encuentro en cv centro vecinal y no se marcó el campo lugar.","No me encuentro en cv centro vecinal y no se marcó el campo lugar.","Me dijeron que estaba en cv centro vecinal y no se marcó el campo lugar.","¿Me encuentro en cv centro vecinal y no se marcó el campo lugar?"]){
+    assert.equal(get(phrase,1).resolved,false,phrase);
+  }
+  assert.equal(get("Estoy en la biblioteca. No estoy en la biblioteca.",1).resolved,false);
+});
+test("Crónica 005: multiple compatible feelings, not repetition or third-party inference",()=>{
+  const get=(text:string)=>analizarChecklistCronica(text).tracks[3];
+  assert.equal(get("Me siento bien.").sufficiency,1);
+  assert.equal(get("Me siento bien me siento bien.").sufficiency,1);
+  assert.equal(get("Me siento bien aunque fastidiado.").sufficiency,2);
+  assert.equal(get("Me siento animado me siento bien aunque fastidiado al mismo tiempo.").sufficiency,3);
+  assert.equal(get("Me siento bien aunque mi hermano está fastidiado.").sufficiency,1);
+  assert.equal(get("Me siento motivada. Lo anterior era inventado.").resolved,false);
+  assert.equal(get("Como ejemplo inventado: me siento bien aunque fastidiado.").resolved,false);
+});
