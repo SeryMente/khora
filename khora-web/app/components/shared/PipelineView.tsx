@@ -3,7 +3,7 @@
 
 import { useState, useRef } from "react";
 import * as Icons from "lucide-react";
-import { ORIGEN_VERBATIM_OCP, ETIQUETA_VERBATIM_OCP } from "@/lib/custodia/contrato";
+import { MODOS_INGRESO, leerModalidadIngreso, etiquetaModalidadIngreso, type ModoIngreso } from "@/lib/custodia/contrato";
 
 export function renderAudioStatusBadge(status: string, explanation?: string | null) {
   switch (status) {
@@ -227,6 +227,9 @@ export function PipelineView({
     ingestaResult,
   } = state;
 
+  const [modalidadFiltro, setModalidadFiltro] = useState<"todas" | ModoIngreso | "sin_clasificar">("todas");
+  const modalidadCounts = {dictado:0,cronica:0,verbatim_ocp:0,sin_clasificar:0};
+  for (const item of pipelineItems) modalidadCounts[leerModalidadIngreso(item.modalidad) ?? "sin_clasificar"]++;
   const activeHallazgo = hallazgos[activeHallazgoIndex];
   const selectedVersionIsApproved = Boolean(
     selectedItem &&
@@ -247,11 +250,14 @@ export function PipelineView({
   };
 
   const filteredItems = pipelineItems.filter((item) => {
+    const modalidad = leerModalidadIngreso(item.modalidad);
+    if (modalidadFiltro !== "todas" && modalidadFiltro !== (modalidad ?? "sin_clasificar")) return false;
     const matchesSearch =
       searchQuery === "" ||
       item.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       (item.titulo || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (item.origen === ORIGEN_VERBATIM_OCP && ETIQUETA_VERBATIM_OCP.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      etiquetaModalidadIngreso(modalidad).toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (modalidad !== null && modalidad.includes(searchQuery.toLowerCase())) ||
       (item.folio ? String(item.folio).includes(searchQuery) : false);
 
     if (!matchesSearch) return false;
@@ -402,6 +408,17 @@ export function PipelineView({
             )}
           </div>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="text-xs">
+              <span className="sr-only">Filtrar por modalidad</span>
+              <select aria-label="Filtrar por modalidad" data-ui-id="pipeline.modalidad-filter" value={modalidadFiltro}
+                onChange={e=>setModalidadFiltro(e.target.value as typeof modalidadFiltro)}
+                className="px-2 py-1.5 text-xs border" style={{background:"var(--khora-surface)",color:"var(--khora-ink)",borderColor:"var(--khora-border)"}}>
+                <option value="todas">Todas las modalidades ({pipelineItems.length})</option>
+                {MODOS_INGRESO.map(mode=><option key={mode} value={mode}>{etiquetaModalidadIngreso(mode)} ({modalidadCounts[mode]})</option>)}
+                <option value="sin_clasificar">Sin clasificar ({modalidadCounts.sin_clasificar})</option>
+              </select>
+            </label>
           <div className="relative">
             <input
               type="text"
@@ -416,6 +433,7 @@ export function PipelineView({
               }}
             />
             <Icons.Search className="absolute left-2.5 top-2.5 text-xs opacity-60 w-3.5 h-3.5" />
+          </div>
           </div>
         </div>
 
@@ -478,7 +496,7 @@ export function PipelineView({
                         {item.estado}
                       </span>
                     </div>
-                    {item.origen === ORIGEN_VERBATIM_OCP && <span className="text-[10px] opacity-75">{ETIQUETA_VERBATIM_OCP}</span>}
+                    <span data-ui-id="pipeline.item-modalidad" className="text-[10px] opacity-75">{etiquetaModalidadIngreso(item.modalidad)}</span>
                     <div className="flex justify-between items-center text-[10px] font-mono">
                       {renderAudioStatusBadge(item.audio_status, item.audio_explanation)}
                       <span className="opacity-60">
@@ -510,7 +528,7 @@ export function PipelineView({
                   <div className="flex flex-wrap justify-between items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-mono uppercase tracking-widest opacity-60">
-                        Mesa de Revisión Sincrónica{selectedItem.origen === ORIGEN_VERBATIM_OCP ? ` · ${ETIQUETA_VERBATIM_OCP}` : ""}
+                        Mesa de Revisión Sincrónica · {etiquetaModalidadIngreso(selectedItem.modalidad)}
                       </span>
                       <EditorTituloCustodia key={selectedId} id={selectedId}
                         titulo={String(selectedItem.titulo ?? "")} folio={selectedItem.folio}

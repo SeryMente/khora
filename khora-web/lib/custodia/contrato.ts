@@ -8,6 +8,17 @@ export const MODOS_INGRESO = ["dictado", "cronica", "verbatim_ocp"] as const;
 export type ModoIngreso = typeof MODOS_INGRESO[number];
 export const ORIGEN_VERBATIM_OCP = "web:ingreso:verbatim-ocp";
 export const ETIQUETA_VERBATIM_OCP = "Verbatim OCP";
+export const ETIQUETAS_MODALIDAD: Record<ModoIngreso, string> = {
+  dictado: "Dictado", cronica: "Crónica", verbatim_ocp: ETIQUETA_VERBATIM_OCP,
+};
+/** Never infer an archived record's modality from its physical source. */
+export function leerModalidadIngreso(value: unknown): ModoIngreso | null {
+  return value === "dictado" || value === "cronica" || value === "verbatim_ocp" ? value : null;
+}
+export function etiquetaModalidadIngreso(value: unknown): string {
+  const mode = leerModalidadIngreso(value);
+  return mode === null ? "Sin clasificar" : ETIQUETAS_MODALIDAD[mode];
+}
 export function normalizarModoIngreso(value: unknown): ModoIngreso {
   return value === "cronica" || value === "verbatim_ocp" ? value : "dictado";
 }

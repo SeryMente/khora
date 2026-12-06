@@ -5,6 +5,7 @@ import { driver as neo4jDriver, auth as neo4jAuth } from "neo4j-driver";
 import { esAudioEsperado } from "./domainAudio";
 import { describeStoredObject } from "./object-storage";
 import { registrarEvento } from "./eventos";
+import { leerModalidadIngreso, type ModoIngreso } from "../custodia/contrato";
 
 export interface PipelineVolcado {
   id: string;
@@ -22,6 +23,7 @@ export interface PipelineVolcado {
   recibido_en: string;
   estado: string;
   origen: string;
+  modalidad: ModoIngreso | null;
   driver: string | null;
   usuario: string | null;
   audio_expected: boolean;
@@ -159,7 +161,7 @@ export async function obtenerPipelineAggregated(usuario?: string): Promise<Pipel
 
   const vRes = await db.query(`
     SELECT
-      id, folio, session_id, texto, texto_original, sha256, chars, titulo, origen, driver, usuario,
+      id, folio, session_id, texto, texto_original, sha256, chars, titulo, origen, driver, usuario, modalidad,
       recibido_en, estado, io_id, intentos, ultimo_error, ultimo_intento,
       audio_url, audio_bytes, duracion_seg, fuente, pulido_aplicado, audio_partes, version_aprobada, estado_transcripcion
     FROM volcado
@@ -379,6 +381,7 @@ export async function obtenerPipelineAggregated(usuario?: string): Promise<Pipel
       recibido_en: v.recibido_en ? new Date(v.recibido_en).toISOString() : new Date().toISOString(),
       estado: v.estado,
       origen: v.origen || "manual",
+      modalidad: leerModalidadIngreso(v.modalidad),
       driver: v.driver ?? null,
       usuario: v.usuario ?? null,
       audio_expected: audioEsperado,
@@ -429,7 +432,7 @@ export async function obtenerPipelineDetalle(id: string): Promise<any> {
 
   const vRes = await db.query(
     `SELECT
-      id, folio, session_id, texto, texto_original, sha256, chars, titulo, origen, driver, usuario,
+      id, folio, session_id, texto, texto_original, sha256, chars, titulo, origen, driver, usuario, modalidad,
       recibido_en, estado, io_id, intentos, ultimo_error, ultimo_intento,
       audio_url, audio_bytes, duracion_seg, fuente, pulido_aplicado, audio_partes, version_aprobada
      FROM volcado WHERE id::text = $1 OR folio::text = $1`,
@@ -441,6 +444,7 @@ export async function obtenerPipelineDetalle(id: string): Promise<any> {
   }
 
   const v = vRes.rows[0];
+  v.modalidad = leerModalidadIngreso(v.modalidad);
 
   v.texto = descifrarTexto(v.texto || "");
   if (v.texto_original) {
@@ -484,6 +488,7 @@ export async function obtenerPipelineDetalle(id: string): Promise<any> {
       volcado_id: v.id,
       folio: v.folio,
       session_id: v.session_id,
+      modalidad: v.modalidad,
       version_original: vEnriched?.version_original ?? 1,
       version_actual: vEnriched?.version_actual ?? 1,
       version_aprobada: vEnriched?.version_aprobada ?? null,
