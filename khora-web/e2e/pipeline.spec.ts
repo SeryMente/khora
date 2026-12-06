@@ -51,6 +51,7 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
           volcados: [
             {
               id: "v-001",
+              modalidad: "dictado",
               titulo: "Volcado de Ingesta Exitoso",
               recibido_en: "2026-07-28T12:00:00Z",
               estado: "ingerido",
@@ -73,6 +74,7 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
             },
             {
               id: "v-002",
+              modalidad: "cronica",
               titulo: "Volcado en Revisión Modificado",
               recibido_en: "2026-07-28T11:00:00Z",
               estado: v002Ingested ? "ingerido" : (v002Approved ? "listo_ingesta" : "en_revision"),
@@ -95,6 +97,7 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
             },
             {
               id: "v-003",
+              modalidad: "verbatim_ocp",
               titulo: v003TituloGenerado ? "Título Garantizado Generado" : "",
               recibido_en: "2026-07-28T10:00:00Z",
               estado: "archivado",
@@ -289,6 +292,28 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
     await expect(page.locator("text=Listos / Ingesta").first()).toBeVisible();
     await expect(page.locator("text=Grafo / Ingeridos").first()).toBeVisible();
     await expect(page.locator("text=Incidentes Abiertos").first()).toBeVisible();
+  });
+
+  test("Custodia: modalidades canónicas, contadores, filtro y búsqueda", async ({page})=>{
+    const select=page.getByRole("combobox",{name:"Filtrar por modalidad"});
+    const items=page.locator('[data-ui-id="pipeline.item-card"]');
+    await expect(items).toHaveCount(3);
+    await expect(select.locator('option[value="dictado"]')).toHaveText("Dictado (1)");
+    await expect(select.locator('option[value="cronica"]')).toHaveText("Crónica (1)");
+    await expect(select.locator('option[value="verbatim_ocp"]')).toHaveText("Verbatim OCP (1)");
+    await select.selectOption("cronica");
+    await expect(items).toHaveCount(1);
+    await expect(items.locator('[data-ui-id="pipeline.item-modalidad"]')).toHaveText("Crónica");
+    await select.selectOption("verbatim_ocp");
+    await expect(items).toHaveCount(1);
+    await expect(items.locator('[data-ui-id="pipeline.item-modalidad"]')).toHaveText("Verbatim OCP");
+    await select.selectOption("todas");
+    await page.getByPlaceholder("Buscar por Folio, UUID, Titulo...").fill("dictado");
+    await expect(items).toHaveCount(1);
+    await expect(items.locator('[data-ui-id="pipeline.item-modalidad"]')).toHaveText("Dictado");
+    await page.getByPlaceholder("Buscar por Folio, UUID, Titulo...").fill("");
+    await select.selectOption("sin_clasificar");
+    await expect(items).toHaveCount(0);
   });
 
   test("3. seleccionar un volcado & 4. abrir Trace View", async ({ page }) => {
