@@ -200,6 +200,7 @@ test("retroalimentación contextual: corrección manual, lectura confirmada, edi
   await expect(page.getByRole("dialog",{name:"Momento"})).toBeVisible();
   await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("2");
   await page.getByRole("textbox",{name:"Comentario de retroalimentación"}).fill("Debe reconocer el inicio.");
+  await page.getByText("Adjuntar ejemplo (opcional)",{exact:true}).click();
   await page.getByRole("textbox",{name:"Fragmento de ejemplo"}).fill("Es el tramo de arranque del día.");
   await page.getByRole("button",{name:"Guardar retroalimentación"}).click();
   await expect(page.getByText("Retroalimentación guardada y verificada.")).toBeVisible();
@@ -259,4 +260,65 @@ test("voz de comentarios: solo por acción expresa, aislada de la transcripción
   await page.getByRole("button",{name:"Cancelar",exact:true}).click();
   await expect(editor).toHaveValue("Texto original intacto");
   expect(posts).toBe(0);
+});
+test("Crónica: checkbox directo sin comentario, desmarcado y reintento idempotente",async({page})=>{
+  const records:any[]=[];const attempted:string[]=[];let fail=false;
+  await page.route("**/api/dictado-experience",async route=>{
+    if(route.request().method()==="POST"){
+      const row=route.request().postDataJSON();attempted.push(row.id);
+      if(fail)return route.fulfill({status:503,json:{error:"fallo sintético"}});
+      if(!records.some(r=>r.id===row.id))records.unshift({...row,savedAt:new Date().toISOString()});
+      return route.fulfill({json:{ok:true,id:row.id,status:"saved"}});
+    }
+    return route.fulfill({json:{records,profileKey:profile,truncated:false,retentionDays:90}});
+  });
+  await page.reload();
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Es el tramo de arranque del día.");
+  const checkbox=page.getByRole("checkbox",{name:"Marca manual: Momento",exact:true});
+  await expect(checkbox).not.toBeChecked();
+  await expect(page.getByRole("button",{name:"Retroalimentación: Momento",exact:true})).toBeEnabled();
+  await checkbox.check();
+  await expect(page.getByText("Marca manual guardada y verificada.")).toBeVisible();
+  await expect(checkbox).toBeChecked();
+  await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","1");
+  expect(records).toHaveLength(1);
+  expect(JSON.parse(records[0].data.comment.split("\n")[1])).toMatchObject({target:"momento",auto:0,manual:1,comment:"",linked:true});
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  fail=true;
+  await checkbox.uncheck();
+  await expect(page.getByText("No se confirmó el guardado.",{exact:false})).toBeVisible();
+  await expect(page.getByText("Marca pendiente de confirmación",{exact:true})).toBeVisible();
+  expect(records).toHaveLength(1);
+  fail=false;
+  await page.getByRole("button",{name:"Reintentar marca",exact:true}).click();
+  await expect(page.getByText("Marca manual guardada y verificada.")).toBeVisible();
+  await expect(checkbox).not.toBeChecked();
+  expect(attempted[1]).toBe(attempted[2]);
+  expect(records).toHaveLength(2);
+  expect(JSON.parse(records[0].data.comment.split("\n")[1]).manual).toBe(0);
+  await editor.fill("Otra revisión.");
+  await expect(page.getByLabel("Pista desmarcada manualmente")).toHaveCount(0);
+});
+
+test("Retroalimentación anclada y compacta en móvil y escritorio",async({page})=>{
+  for(const width of [375,1280]){
+    await page.setViewportSize({width,height:812});
+    const trigger=page.getByRole("button",{name:"Retroalimentación: Transcripción",exact:true});
+    await trigger.scrollIntoViewIfNeeded();
+    await trigger.click();
+    const panel=page.getByRole("dialog",{name:"Transcripción",exact:true});
+    await expect(panel).toBeVisible();
+    await expect(panel).toHaveAttribute("aria-modal","false");
+    const a=await trigger.boundingBox(),b=await panel.boundingBox();
+    expect(a).not.toBeNull();expect(b).not.toBeNull();
+    expect(a!.width).toBeLessThan(40);
+    expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);
+    expect(b!.y).toBeGreaterThanOrEqual(0);expect(b!.y+b!.height).toBeLessThanOrEqual(813);
+    expect(Math.min(Math.abs(b!.y-a!.y-a!.height),Math.abs(a!.y-b!.y-b!.height))).toBeLessThanOrEqual(12);
+    await page.getByRole("button",{name:"Cancelar",exact:true}).click();
+    await expect(panel).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+  }
 });
