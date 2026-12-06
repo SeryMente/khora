@@ -1,0 +1,7 @@
+# DICTADO-SENAL-008
+
+Base: e9437c48aa5fe23759cb8c1be613a7dd9ab7a5d4. OCP local:khora/dictado, retoma condicionada R4. No se cambia titularidad ni se sustituye el OCP/CDD/SAM local. Instrucción del operador: «Okay. Siguiente, cubre el maximo terreno, con la mas alta calidad, sin detenerte o parar de trabajar hasta gastar el time out del turno.»
+
+Objetivo: distinguir conexión de grabación, mute explícito, flujo terminado, medida indisponible y señal muy baja durante captura. Reutilizar el analizador del flujo ya abierto; sin nueva solicitud de micrófono, salida audible, telemetría o persistencia de amplitudes. No alterar audio, ASR, Custodia, permisos, publicación externa ni modos de ingreso. El umbral RMS 0.005, seis segundos de observación continua visible y recuperación sostenida 250 ms son decisiones técnicas iniciales revisables, no prueba de habla ni de mute físico. No avisar durante pausa o cierre; en captura Chrome por subtítulos no atribuir el audio de la pestaña al micrófono. El aviso no bloquea ni reinicia la grabación.
+
+Pruebas añadidas: estado puro y E2E con oscilador sintético, cambio de track.enabled y ganancia, restauración sin solicitar otro flujo. Validación GitHub Actions y aceptación física pendientes hasta evidencia efectiva. PR #395 de evidencias visuales comprobado fusionado y publicado; artifact 16014356593 disponible. La revisión estética humana y lectura del corpus privado permanecen pendientes. Sincronización documental local pendiente por indisponibilidad de fila4. No se recopila corpus real.
