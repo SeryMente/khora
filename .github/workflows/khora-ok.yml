@@ -45,3 +45,12 @@ jobs:
           OIDC_ISSUER_URL: http://localhost:8080/realms/mock
           AUTH_SECRET: mock-secret
           PLAYWRIGHT_TEST_RUN: 1
+
+      - name: Conservar evidencia visual sintética de anotaciones
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ingreso-feedback-visual-${{ github.run_id }}
+          path: khora-web/test-results/**/feedback-visual/*.png
+          if-no-files-found: ignore
+          retention-days: 3

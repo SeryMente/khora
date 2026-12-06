@@ -322,3 +322,108 @@ test("Retroalimentación anclada y compacta en móvil y escritorio",async({page}
     await expect(trigger).toBeFocused();
   }
 });
+
+test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatro vistas reales",async({page},testInfo)=>{
+  await page.setViewportSize({width:1280,height:960});
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Comienza mi turno en el centro vecinal. Me siento tranquilo y motivado.");
+  const hooks=page.locator("[data-feedback-hook]");
+  const trigger=page.getByRole("button",{name:"Retroalimentación: Transcripción",exact:true});
+  await expect(hooks).toHaveCount(13);
+  await expect(trigger).toBeEnabled();
+  let posts=0;page.on("request",r=>{if(r.url().endsWith("/api/dictado-experience")&&r.method()==="POST")posts++;});
+  const panel=page.getByRole("dialog",{name:"Transcripción",exact:true});
+  const comment=page.getByRole("textbox",{name:"Comentario de retroalimentación"});
+  for(const width of [1280,375]){
+    await page.setViewportSize({width,height:960});
+    for(const theme of ["dark","light"]){
+      await page.evaluate(value=>{document.documentElement.dataset.theme=value;(document.activeElement as HTMLElement|null)?.blur();},theme);
+      await page.mouse.move(0,0);
+      await trigger.scrollIntoViewIfNeeded();
+      const dot=trigger.locator("[data-feedback-dot]"),glyph=trigger.locator("[data-feedback-glyph]");
+      await expect(dot).toHaveCSS("opacity",width===1280?"1":"0");
+      await expect(glyph).toHaveCSS("opacity",width===1280?"0":"1");
+      // All hooks must have a fully transparent resting background. A prior
+      // hover/focus can still be fading during a theme or viewport transition.
+      await expect.poll(async()=>hooks.evaluateAll(elements=>elements
+        .filter(el=>getComputedStyle(el).backgroundColor!=="rgba(0, 0, 0, 0)")
+        .map(el=>({hook:el.getAttribute("data-feedback-hook"),background:getComputedStyle(el).backgroundColor}))),{timeout:2000}).toEqual([]);
+      const metrics=await hooks.evaluateAll(elements=>elements.map(el=>{
+        const r=el.getBoundingClientRect(),style=getComputedStyle(el),g=el.querySelector("[data-feedback-glyph]")!.getBoundingClientRect(),dot=el.querySelector("[data-feedback-dot]")!.getBoundingClientRect();
+        return {w:r.width,h:r.height,glyph:g.width,dot:dot.width,border:style.borderTopWidth,bg:style.backgroundColor};
+      }));
+      for(const m of metrics){expect(m.w).toBeGreaterThanOrEqual(24);expect(m.h).toBeGreaterThanOrEqual(24);expect(m.w).toBeLessThanOrEqual(34);expect(m.glyph).toBeLessThanOrEqual(12);expect(m.dot).toBeLessThanOrEqual(5);expect(m.border).toBe("0px");expect(m.bg).toBe("rgba(0, 0, 0, 0)");}
+      const contrasts=await hooks.evaluateAll(elements=>{
+        const canvas=document.createElement("canvas");canvas.width=canvas.height=1;const ctx=canvas.getContext("2d")!;
+        const pixel=(color:string)=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+        const lum=(rgb:number[])=>rgb.slice(0,3).map(v=>{const c=v/255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
+        return elements.map(el=>{let bg:number[]=[255,255,255,255];for(let p:Element|null=el;p;p=p.parentElement){const sample=pixel(getComputedStyle(p).backgroundColor);if(sample[3]===255){bg=sample;break;}}
+          const fg=pixel(getComputedStyle(el).color),a=lum(bg),b=lum(fg);return {hook:el.getAttribute("data-feedback-hook"),ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};});
+      });
+      for(const c of contrasts)expect(c.ratio,c.hook||"hook").toBeGreaterThanOrEqual(3);
+      const field=await editor.evaluate(el=>({field:el.getBoundingClientRect().width,wrapper:el.parentElement!.getBoundingClientRect().width}));
+      expect(Math.abs(field.field-field.wrapper)).toBeLessThan(1.5);
+      const collisions=await hooks.evaluateAll(elements=>{
+        const controls=Array.from(document.querySelectorAll('[data-ui-id="ingreso.container"] input,[data-ui-id="ingreso.container"] textarea,[data-ui-id="ingreso.container"] button:not([data-feedback-hook])'));
+        const visible=(r:DOMRect)=>r.width>0&&r.height>0;
+        return elements.flatMap(el=>{const a=el.getBoundingClientRect();return controls.flatMap(control=>{const b=control.getBoundingClientRect();const overlap=Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;return visible(a)&&visible(b)&&overlap?[{hook:el.getAttribute("data-feedback-hook"),control:control.getAttribute("data-ui-id")||control.getAttribute("aria-label")||control.tagName}]:[];});});
+      });
+      expect(collisions).toEqual([]);
+      await page.locator('[data-ui-id="ingreso.container"]').screenshot({path:testInfo.outputPath("feedback-visual",theme+"-"+width+"-reposo.png"),animations:"disabled"});
+      await trigger.scrollIntoViewIfNeeded();
+      if(width===1280){
+        await trigger.hover();
+        await expect(glyph).toHaveCSS("opacity","1");
+        await expect(dot).toHaveCSS("opacity","0");
+      }
+      await trigger.focus();
+      await trigger.press("Enter");
+      await expect(panel).toBeVisible();
+      await expect(trigger).toHaveAttribute("aria-expanded","true");
+      await expect(panel).toHaveAttribute("aria-modal","false");
+      await expect(panel).toHaveAttribute("popover","manual");
+      await expect(panel).toHaveAttribute("data-detached","false");
+      await expect(glyph).toHaveCSS("opacity","1");
+      await comment.fill("Comentario sintético para revisar el diseño.");
+      // The viewport can scroll on focus/fill. Observe the strict 12px edge
+      // contract after its next layout frame, not a transient pre-frame box.
+      const assertAnchor=async()=>{
+        await expect.poll(async()=>{
+          const [a,b]=await Promise.all([trigger.boundingBox(),panel.boundingBox()]);
+          if(!a||!b)return Infinity;
+          if(b.x<0||b.y<0||b.x+b.width>width+1||b.y+b.height>961)return Infinity;
+          return Math.min(Math.abs(b.y-a.y-a.height),Math.abs(a.y-b.y-b.height));
+        },{timeout:2000}).toBeLessThanOrEqual(12);
+      };
+      await assertAnchor();
+      await panel.getByText("Privacidad y conservación",{exact:true}).click();
+      await assertAnchor();
+      await panel.getByText("Privacidad y conservación",{exact:true}).click();
+      await assertAnchor();
+      await page.screenshot({path:testInfo.outputPath("feedback-visual",theme+"-"+width+"-comentario.png"),animations:"disabled"});
+      await comment.press("Escape");
+      await expect(panel).toHaveCount(0);await expect(trigger).toBeFocused();
+      await expect(editor).toHaveValue("Comienza mi turno en el centro vecinal. Me siento tranquilo y motivado.");
+    }
+  }
+  expect(posts).toBe(0);
+});
+
+test.describe("Ganchos en pantalla táctil",()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:812}});
+  test("tap directo abre el comentario sin gesto hover ni enviar datos",async({page})=>{
+    const trigger=page.getByRole("button",{name:"Retroalimentación: Título",exact:true});
+    await expect(trigger).toBeEnabled();
+    await expect(trigger.locator("[data-feedback-glyph]")).toHaveCSS("opacity","1");
+    const box=await trigger.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(32);expect(box!.height).toBeGreaterThanOrEqual(32);
+    let posts=0;page.on("request",r=>{if(r.url().endsWith("/api/dictado-experience")&&r.method()==="POST")posts++;});
+    await trigger.tap();
+    const panel=page.getByRole("dialog",{name:"Título",exact:true});
+    await expect(panel).toBeVisible();
+    const input=panel.getByRole("textbox",{name:"Comentario de retroalimentación"});
+    await input.fill("Borrador táctil sintético.");
+    await panel.getByRole("button",{name:"Cancelar",exact:true}).tap();
+    await expect(panel).toHaveCount(0);expect(posts).toBe(0);
+  });
+});

@@ -1,6 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-import { MessageSquarePlus, Mic, Square, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MessageCircle, Mic, Square, X } from "lucide-react";
 import { FEEDBACK_LABELS, isTrackTarget, makeIngresoRecord, ingresoCorpus, feedbackSnapshot, type FeedbackTarget, type IngresoCorpusRow } from "@/lib/contracts/ingreso-feedback";
 import s from "./ingreso-studio.module.css";
 import type { ModoIngreso } from "@/lib/custodia/contrato";
@@ -20,7 +20,13 @@ const read=async(signal?:AbortSignal)=>{
 };
 export function FeedbackIcon({target,onOpen,disabled=false,expanded=false}:{target:FeedbackTarget;onOpen:(t:FeedbackTarget,anchor:HTMLButtonElement)=>void;disabled?:boolean;expanded?:boolean}){
   const label="Retroalimentación: "+FEEDBACK_LABELS[target];
-  return <button type="button" className={s.feedbackIcon} aria-label={label} title={disabled?"Preparando acceso privado":label} disabled={disabled} aria-haspopup="dialog" aria-expanded={expanded} onClick={e=>onOpen(target,e.currentTarget)}><MessageSquarePlus size={14} aria-hidden="true"/></button>;
+  return <button type="button" className={s.feedbackHook} data-feedback-hook={target}
+    aria-label={label} title={label} disabled={disabled} aria-haspopup="dialog"
+    aria-expanded={expanded} aria-controls={expanded?"ingreso-feedback-panel":undefined}
+    onClick={e=>onOpen(target,e.currentTarget)}>
+    <span className={s.feedbackDot} data-feedback-dot aria-hidden="true"/>
+    <MessageCircle className={s.feedbackGlyph} data-feedback-glyph size={12} strokeWidth={1.6} aria-hidden="true"/>
+  </button>;
 }
 async function persistFeedback(snapshot:FeedbackSnapshot,profile:string,feedback:Parameters<typeof makeIngresoRecord>[3],id:string,sessionId:string,release:string|null,signal:AbortSignal){
   if(!profile||(snapshot.profile&&snapshot.profile!==profile))throw new Error("Cambió el acceso privado. No se guardó la corrección en otra sesión.");
@@ -65,7 +71,7 @@ export function useManualIngresoMarks(owner:string,profile:string,onSaved:(rows:
   return {job:job?.snapshot.owner===owner?job:null,sending,error,mark,retry:()=>{if(intent.current)void send(intent.current);},discard:()=>{if(!request.current){intent.current=null;setJob(null);setError("");}}};
 }
 export function IngresoFeedbackDialog({snapshot,anchor,recording,onClose,onSaved}:{snapshot:FeedbackSnapshot;anchor:HTMLElement;recording:boolean;onClose:()=>void;onSaved:(rows:IngresoCorpusRow[],owner:string)=>void}){
-  const ref=useRef<HTMLDialogElement>(null), speech=useRef<Recognition|null>(null);
+  const ref=useRef<HTMLDialogElement>(null), bodyRef=useRef<HTMLDivElement>(null), commentRef=useRef<HTMLTextAreaElement>(null), speech=useRef<Recognition|null>(null);
   const request=useRef<AbortController|null>(null),profile=useRef(""),release=useRef<string|null>(null),active=useRef(true);
   const pending=useRef<{fingerprint:string;id:string;session:string;release:string|null}|null>(null);
   const [ready,setReady]=useState(false),[comment,setComment]=useState(""),[excerpt,setExcerpt]=useState("");
@@ -75,30 +81,53 @@ export function IngresoFeedbackDialog({snapshot,anchor,recording,onClose,onSaved
   const linked=uuid.test(snapshot.sessionId);
   const track=isTrackTarget(snapshot.target);
   const close=()=>{try{speech.current?.abort();}catch{}onClose();window.requestAnimationFrame(()=>{if(anchor.isConnected)anchor.focus({preventScroll:true});});};
-  // Non-modal, viewport-constrained and anchored to the actual initiating button.
-  useEffect(()=>{
-    const panel=ref.current;if(!panel)return;
+  // Use the non-modal top layer where available: neither sticky shell chrome
+  // nor clipping ancestors should obscure a local annotation. The older-dialog
+  // fallback has the same positioning and does not acquire a modal backdrop.
+  useLayoutEffect(()=>{
+    const panel=ref.current,body=bodyRef.current;if(!panel||!body)return;
+    let frame=0;
+    const clamp=(value:number,min:number,max:number)=>Math.max(min,Math.min(value,Math.max(min,max)));
     const position=()=>{
-      if(!anchor.isConnected)return;
-      const a=anchor.getBoundingClientRect(),viewport=window.visualViewport;
+      const viewport=window.visualViewport;
       const vx=viewport?.offsetLeft??0,vy=viewport?.offsetTop??0,vw=viewport?.width??window.innerWidth,vh=viewport?.height??window.innerHeight;
-      const edge=10,gap=6;
-      panel.style.width=Math.min(340,Math.max(120,vw-edge*2))+"px";
+      const edge=10,gap=8;
+      const width=Math.max(0,Math.min(320,vw-edge*2));
+      panel.style.width=width+"px";
+      const a=anchor.getBoundingClientRect();
+      const visible=anchor.isConnected&&a.width>0&&a.height>0&&a.right>vx&&a.left<vx+vw&&a.bottom>vy&&a.top<vy+vh;
       const above=Math.max(0,a.top-vy-edge-gap),below=Math.max(0,vy+vh-a.bottom-edge-gap);
-      const natural=panel.scrollHeight;
-      const opensBelow=below>=Math.min(natural,300)||below>=above;
-      const room=opensBelow?below:above;
-      panel.style.maxHeight=Math.max(48,Math.min(room,vh-edge*2))+"px";
-      const width=panel.offsetWidth,height=panel.offsetHeight;
-      const left=Math.max(vx+edge,Math.min(a.right-width,vx+vw-width-edge));
-      const top=Math.max(vy+edge,Math.min(opensBelow?a.bottom+gap:a.top-height-gap,vy+vh-height-edge));
-      panel.style.left=left+"px";panel.style.top=top+"px";panel.dataset.side=opensBelow?"below":"above";
+      const natural=body.scrollHeight+2;
+      const opensBelow=below>=Math.min(natural,270)||below>=above;
+      // With a soft keyboard or an offscreen anchor, keep the draft visible
+      // rather than trap it in an unusably short panel.
+      const attached=visible&&Math.max(above,below)>=Math.min(140,Math.max(0,vh-edge*2));
+      const room=Math.max(0,Math.min(vh-edge*2,attached?(opensBelow?below:above):vh-edge*2));
+      panel.dataset.detached=String(!attached);
+      panel.dataset.side=opensBelow?"below":"above";
+      panel.style.maxHeight=room+"px";
+      body.style.maxHeight=Math.max(0,room-2)+"px";
+      const center=a.left+a.width/2;
+      const left=attached?clamp(center-width+25,vx+edge,vx+vw-width-edge):vx+Math.max(edge,vw-width-edge);
+      // Anchor the facing edge, not a measured panel height. When the body
+      // gains a status, voice control, or an expanded detail, the upper card
+      // grows away from its trigger without waiting for a ResizeObserver.
+      const top=attached?(opensBelow?a.bottom+gap:a.top-gap):vy+edge;
+      panel.style.left=left+"px";panel.style.top=top+"px";
+      panel.style.transform=attached&&!opensBelow?"translateY(-100%)":"none";
+      panel.style.setProperty("--feedback-notch-x",clamp(center-left,12,width-12)+"px");
     };
-    panel.show();position();
-    const observer=typeof ResizeObserver==="undefined"?null:new ResizeObserver(position);observer?.observe(panel);observer?.observe(anchor);
-    window.addEventListener("resize",position);window.addEventListener("scroll",position,true);
-    window.visualViewport?.addEventListener("resize",position);window.visualViewport?.addEventListener("scroll",position);
-    return()=>{observer?.disconnect();window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true);window.visualViewport?.removeEventListener("resize",position);window.visualViewport?.removeEventListener("scroll",position);if(panel.open)panel.close();};
+    const schedule=()=>{if(frame)return;frame=window.requestAnimationFrame(()=>{frame=0;position();});};
+    const topLayer=typeof panel.showPopover==="function";
+    if(topLayer)panel.showPopover();else panel.show();
+    position();
+    if(window.matchMedia("(min-width:681px) and (hover:hover) and (pointer:fine)").matches)commentRef.current?.focus({preventScroll:true});
+    else panel.focus({preventScroll:true});
+    const observer=typeof ResizeObserver==="undefined"?null:new ResizeObserver(schedule);
+    observer?.observe(panel);observer?.observe(body);observer?.observe(anchor);
+    window.addEventListener("resize",schedule);window.addEventListener("scroll",schedule,true);
+    window.visualViewport?.addEventListener("resize",schedule);window.visualViewport?.addEventListener("scroll",schedule);
+    return()=>{if(frame)window.cancelAnimationFrame(frame);observer?.disconnect();window.removeEventListener("resize",schedule);window.removeEventListener("scroll",schedule,true);window.visualViewport?.removeEventListener("resize",schedule);window.visualViewport?.removeEventListener("scroll",schedule);if(topLayer){if(panel.matches(":popover-open"))panel.hidePopover();}else if(panel.open)panel.close();};
   },[anchor]);
   useEffect(()=>{
     active.current=true;const c=new AbortController();request.current=c;
@@ -140,19 +169,21 @@ export function IngresoFeedbackDialog({snapshot,anchor,recording,onClose,onSaved
     }catch(e){if(active.current)setStatus(e instanceof Error?e.message:"No se confirmó el guardado.");}
     finally{window.clearTimeout(timer);if(active.current)setSending(false);}
   };
-  return <dialog ref={ref} className={s.feedbackDialog} aria-labelledby="ingreso-feedback-title" aria-modal="false" onKeyDown={e=>{if(e.key==="Escape"&&!sending){e.preventDefault();e.stopPropagation();close();}}} onCancel={e=>{e.preventDefault();if(!sending)close();}}>
-    <div className={s.feedbackHeader}><h2 id="ingreso-feedback-title">{FEEDBACK_LABELS[snapshot.target]}</h2><button type="button" className={s.feedbackIcon} aria-label="Cerrar retroalimentación" disabled={sending} onClick={close}><X size={18}/></button></div>
-    <p>Comentario privado. No altera tu captura.</p>
+  return <dialog ref={ref} id="ingreso-feedback-panel" popover="manual" tabIndex={-1} className={s.feedbackDialog} aria-labelledby="ingreso-feedback-title" aria-modal="false" onKeyDown={e=>{if(e.key==="Escape"&&!sending){e.preventDefault();e.stopPropagation();close();}}} onCancel={e=>{e.preventDefault();if(!sending)close();}}>
+    <div ref={bodyRef} className={s.feedbackBody}>
+    <div className={s.feedbackHeader}><div><p className={s.feedbackKicker}>Comentario privado</p><h2 id="ingreso-feedback-title">{FEEDBACK_LABELS[snapshot.target]}</h2></div><button type="button" className={s.feedbackClose} aria-label="Cerrar retroalimentación" disabled={sending} onClick={close}><X size={14} strokeWidth={1.7}/></button></div>
+    <p className={s.feedbackDetached}>Conserva el punto y la revisión de origen.</p>
     {track&&<><p>Detección automática: {levels[snapshot.auto??0]}{snapshot.provisional?" (provisional)":""}.</p>
       <label>Corrección manual del nivel<select aria-label="Nivel manual" value={level===null?"":String(level)} disabled={sending||!linked||!digest} onChange={e=>setLevel(e.target.value===""?null:Number(e.target.value))}><option value="">Solo comentario</option>{levels.map((l,i)=><option key={l} value={i}>{l}</option>)}</select></label>
       {!linked&&<p>No hay sesión de captura identificada; puedes dejar un comentario, no una marca.</p>}
     </>}
-    <label>Comentario<textarea aria-label="Comentario de retroalimentación" value={comment} maxLength={500} disabled={sending} rows={4} onChange={e=>setComment(e.target.value)} placeholder="¿Qué falló o qué debería hacer?"/></label>
-    <div className={s.feedbackActions}>{speechAvailable&&<button type="button" className={s.secondary} disabled={recording||sending} onClick={voice?()=>{speech.current?.stop();}:startVoice}>{voice?<Square size={14}/>:<Mic size={14}/>} {voice?"Detener voz":"Dictar comentario"}</button>}{recording&&<small>Detén el dictado principal y espera a que termine para usar voz aquí.</small>}</div>
+    <label>Comentario<textarea ref={commentRef} aria-label="Comentario de retroalimentación" value={comment} maxLength={500} disabled={sending} rows={3} onChange={e=>setComment(e.target.value)} placeholder="¿Qué falló o qué debería hacer?"/></label>
+    <div className={s.feedbackActions}>{speechAvailable&&<button type="button" className={s.feedbackVoice} disabled={recording||sending} onClick={voice?()=>{speech.current?.stop();}:startVoice}>{voice?<Square size={14}/>:<Mic size={14}/>} {voice?"Detener voz":"Dictar comentario"}</button>}{recording&&<small>Detén el dictado principal y espera a que termine para usar voz aquí.</small>}</div>
     <details className={s.feedbackDetails}><summary>Adjuntar ejemplo (opcional)</summary><label>Fragmento de ejemplo<textarea aria-label="Fragmento de ejemplo" value={excerpt} maxLength={240} disabled={sending} rows={2} onChange={e=>setExcerpt(e.target.value)}/></label></details>
     <details className={s.feedbackDetails}><summary>Privacidad y conservación</summary><p>La voz usa el reconocimiento del navegador. Se guarda tu comentario, nivel y huella de la revisión; no se adjunta la transcripción automáticamente. Retención: 90 días. Exportación en Calidad del dictado.</p></details>
-    <div className={s.feedbackActions}><button type="button" className={s.primary} disabled={!ready||sending||voice||(!comment.trim()&&level===null)} onClick={()=>void submit()}>{sending?"Verificando guardado…":"Guardar retroalimentación"}</button><button type="button" className={s.quiet} disabled={sending} onClick={close}>Cancelar</button></div>
+    <div className={s.feedbackFooter}><button type="button" className={s.primary} disabled={!ready||sending||voice||(!comment.trim()&&level===null)} onClick={()=>void submit()}>{sending?"Verificando guardado…":"Guardar retroalimentación"}</button><button type="button" className={s.quiet} disabled={sending} onClick={close}>Cancelar</button></div>
     {status&&<p role="status">{status}</p>}
+    </div>
   </dialog>;
 }
 export function useIngresoFeedbackRows(owner:string,text:string,title:string,mode:string){
