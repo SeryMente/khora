@@ -166,7 +166,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     <div className={s.micgroup}>
      {!recording?<button data-ui-id="ingreso.btn-iniciar" className={s.primary} disabled={locked||v.editando||v.custodiaReady===false||v.conAudio||!!v.dialogoSesion} onClick={a.onIniciar}><I.Mic size={19}/>Iniciar dictado</button>:
       <button data-ui-id="ingreso.btn-detener" className={s.primary} disabled={busy} onClick={a.onDetener}><I.Square size={15}/>{v.finalizando?"Terminando captura…":"Detener dictado"}</button>}
-     <div className={s.signal}>{!v.dialogoChrome&&<AudioActivity stream={v.stream||null} active={recording&&!v.editando}/>}<span role="status" aria-live="polite" data-ui-id="ingreso.status-listening">{v.finalizando?"Terminando y conservando audio…":v.custodiaReady===false?(v.custodiaPreparando?"Preparando salvaguarda…":"Captura no preparada"):v.editando?"Dictado en pausa":recording?(v.dialogoChrome?"Chrome + micrófono":v.modoEntrada==="chrome_live_caption"?"Captura de pestaña":v.stream?"Micrófono activo":"Preparando audio"):v.conAudio?"Audio conservado por partes":"Micrófono en espera"}</span></div>
+     <div className={s.signal}>{!v.dialogoChrome&&<AudioActivity stream={v.stream||null} active={recording&&!v.editando&&!v.finalizando} diagnostics={v.modoEntrada!=="chrome_live_caption"}/>}<span role="status" aria-live="polite" data-ui-id="ingreso.status-listening">{v.finalizando?"Terminando y conservando audio…":v.custodiaReady===false?(v.custodiaPreparando?"Preparando salvaguarda…":"Captura no preparada"):v.editando?"Dictado en pausa":recording?(v.dialogoChrome?"Chrome + micrófono":v.modoEntrada==="chrome_live_caption"?"Captura de pestaña":v.stream?"Micrófono activo":"Preparando audio"):v.conAudio?"Audio conservado por partes":"Micrófono en espera"}</span></div>
      {fb("captura")}
     </div>
     <div className={s.toolgroup}>
@@ -189,7 +189,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    </div>}
    {v.dialogoChrome&&recording&&<div className={s.options} role="group" aria-label="Audio de ambas fuentes">
     <div>Chrome<AudioActivity stream={v.chromeStream||null} active={recording} label="Chrome"/></div>
-    <div>Micrófono<AudioActivity stream={v.stream||null} active={recording} label="Micrófono"/></div>
+    <div>Micrófono<AudioActivity stream={v.stream||null} active={recording&&!v.editando&&!v.finalizando} label="Micrófono"/></div>
    </div>}
    {v.modoEntrada==="chrome_live_caption"&&!v.dialogoChrome&&<p data-ui-id="ingreso.banner-chrome" className={s.notice}>Captura Chrome · {v.chromeCapturaEstado}. Activa Aisthesis en la pestaña que reproduce el audio. La onda de esta pantalla representa solo el micrófono conectado, no el audio de otra pestaña.</p>}
    {!v.soportado&&<p className={s.notice}>Este navegador no ofrece reconocimiento en vivo. Puedes conservar audio, escribir o pegar texto.</p>}

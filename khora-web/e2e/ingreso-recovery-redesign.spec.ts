@@ -138,3 +138,32 @@ test('un nuevo checkpoint manual declara Dictado sin metadata inventada de Crón
  expect(payload.eventTime).toBeUndefined();
  await expect(field(page)).toHaveValue(content);
 });
+
+test('diagnóstico de señal local: silencio, mute explícito y recuperación sin reiniciar el grabador',async({page})=>{
+ await page.evaluate(()=>{
+  navigator.mediaDevices.getUserMedia=async()=>{
+   const ctx=new AudioContext(),tone=ctx.createOscillator(),gain=ctx.createGain(),destination=ctx.createMediaStreamDestination();
+   tone.frequency.value=440;gain.gain.value=.3;tone.connect(gain);gain.connect(destination);tone.start();
+   const w=window as any;w.__signalMic={ctx,gain,track:destination.stream.getAudioTracks()[0],calls:(w.__signalMic?.calls||0)+1};
+   await ctx.resume();return destination.stream;
+  };
+ });
+ const start=page.locator('[data-ui-id="ingreso.btn-iniciar"]'),stop=page.locator('[data-ui-id="ingreso.btn-detener"]');
+ const wave=page.locator('canvas[data-audio-signal]');
+ try{
+  await start.click();await expect(wave).toHaveAttribute('data-audio-signal','signal');
+  await page.evaluate(()=>{(window as any).__signalMic.track.enabled=false;});
+  await expect(wave).toHaveAttribute('data-audio-signal','muted');
+  await expect(page.getByText('Micrófono silenciado o deshabilitado.',{exact:true})).toBeVisible();
+  await page.evaluate(()=>{const m=(window as any).__signalMic;m.gain.gain.value=0;m.track.enabled=true;});
+  await expect(wave).toHaveAttribute('data-audio-signal','quiet',{timeout:15000});
+  await expect(page.getByText('Señal muy baja. Revisa el micrófono.',{exact:true})).toBeVisible();
+  await expect(stop).toBeEnabled();
+  await page.evaluate(()=>{(window as any).__signalMic.gain.gain.value=.3;});
+  await expect(wave).toHaveAttribute('data-audio-signal','signal');
+  await expect(page.getByText('Señal muy baja. Revisa el micrófono.',{exact:true})).toHaveCount(0);
+  expect(await page.evaluate(()=>(window as any).__signalMic.calls)).toBe(1);
+  await stop.click();await expect(start).toBeVisible();
+  await expect(page.getByText('Micrófono silenciado o deshabilitado.',{exact:true})).toHaveCount(0);
+ }finally{await page.evaluate(async()=>{const m=(window as any).__signalMic;if(m){m.track.stop();await m.ctx.close().catch(()=>undefined);}});}
+});
