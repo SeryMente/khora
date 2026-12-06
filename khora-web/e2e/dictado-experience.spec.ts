@@ -344,6 +344,11 @@ test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatr
       const dot=trigger.locator("[data-feedback-dot]"),glyph=trigger.locator("[data-feedback-glyph]");
       await expect(dot).toHaveCSS("opacity",width===1280?"1":"0");
       await expect(glyph).toHaveCSS("opacity",width===1280?"0":"1");
+      // All hooks must have a fully transparent resting background. A prior
+      // hover/focus can still be fading during a theme or viewport transition.
+      await expect.poll(async()=>hooks.evaluateAll(elements=>elements
+        .filter(el=>getComputedStyle(el).backgroundColor!=="rgba(0, 0, 0, 0)")
+        .map(el=>({hook:el.getAttribute("data-feedback-hook"),background:getComputedStyle(el).backgroundColor}))),{timeout:2000}).toEqual([]);
       const metrics=await hooks.evaluateAll(elements=>elements.map(el=>{
         const r=el.getBoundingClientRect(),style=getComputedStyle(el),g=el.querySelector("[data-feedback-glyph]")!.getBoundingClientRect(),dot=el.querySelector("[data-feedback-dot]")!.getBoundingClientRect();
         return {w:r.width,h:r.height,glyph:g.width,dot:dot.width,border:style.borderTopWidth,bg:style.backgroundColor};
