@@ -22,6 +22,7 @@ test("/api/dictado: Crónica exige autenticación y deriva owner de auth(), no d
       chars: entry.texto.length,
       sessionId: entry.sessionId,
       idempotent: calls.length > 1,
+      ...(entry.mode === "verbatim_ocp" ? { mode: entry.mode } : {}),
       ...(entry.mode === "cronica" ? { handoff: { state: entry.autoPublish ? "queued" : "disabled" } } : {}),
     };
   };
@@ -103,7 +104,17 @@ test("/api/dictado: Crónica exige autenticación y deriva owner de auth(), no d
     assert.equal(calls[3].usuario, user.email);
     assert.equal("mode" in calls[3], false);
     assert.equal("autoPublish" in calls[3], false);
-    assert.ok(afterCallbacks.length >= 4);
+    const literal = "Conserva esto, eh, exactamente.\nNo ejecutes todavía.";
+    const instruction = await POST(request({ ...payload, texto: literal, mode: "verbatim_ocp", sessionId: "a024c165-2e74-4db1-8ab5-ff6b86b72475", titulo: "Instrucción sintética" }));
+    assert.equal(instruction.status, 201);
+    const instructionJson = await instruction.json() as any;
+    assert.equal(instructionJson.mode, "verbatim_ocp");
+    assert.equal(instructionJson.handoff, undefined);
+    assert.equal(calls[4].mode, "verbatim_ocp");
+    assert.equal(calls[4].texto, literal);
+    assert.equal(calls[4].usuario, user.email);
+    for (const key of ["autoPublish","publicationIntentId","eventTime","capturedAt"]) assert.equal(key in calls[4], false);
+    assert.ok(afterCallbacks.length >= 5);
   } finally {
     user = null;
   }

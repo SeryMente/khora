@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MODOS_INGRESO } from "../custodia/contrato";
 import { POLICY, type ExperienceRecord } from "./dictado-experience";
 
 export const FEEDBACK_LABELS = {
@@ -12,7 +13,7 @@ export const isTrackTarget = (v: FeedbackTarget): boolean => ["fecha_hora","luga
 const level = z.number().int().min(0).max(3);
 const payloadSchema = z.object({
   v:z.literal(1), target:z.enum(["pantalla","captura","controles","titulo","texto","edicion","checkpoint","archivo","cronica","fecha_hora","lugar","momento","que_pasa"]),
-  mode:z.enum(["dictado","cronica"]), snapshot:z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+  mode:z.enum(MODOS_INGRESO), snapshot:z.string().regex(/^[a-f0-9]{64}$/).nullable(),
   linked:z.boolean(), auto:level.nullable(), provisional:z.boolean(), manual:level.nullable(),
   excerpt:z.string().trim().max(240), comment:z.string().trim().max(500),
 }).strict().refine(p => isTrackTarget(p.target) ? p.auto !== null && (p.manual === null || (p.linked && p.snapshot !== null)) : p.auto === null && p.manual === null && !p.provisional)

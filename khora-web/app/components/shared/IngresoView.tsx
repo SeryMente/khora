@@ -4,13 +4,14 @@ import * as I from "lucide-react";
 import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
+import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
 import { manualLevel, isTrackTarget, type FeedbackTarget } from "@/lib/contracts/ingreso-feedback";
 export type IngresoViewState = {
   feedbackOwner?: string;
   feedbackSession?: string;
   archivado?: boolean;
-  mode?: "dictado" | "cronica";
+  mode?: ModoIngreso;
   autoPublish?: boolean;
   capturedAt?: string | null;
   cronicaChecklist?: CronicaTrack[];
@@ -80,7 +81,7 @@ export type IngresoViewActions = {
   onExportarMp3?: () => void;
   onLimpiar?: () => void;
   onConfirmarEdicion?: () => void;
-  onModeChange?: (mode: "dictado" | "cronica") => void;
+  onModeChange?: (mode: ModoIngreso) => void;
   onAutoPublishChange?: (enabled: boolean) => void;
 };
 
@@ -93,7 +94,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const recording=v.estado==="dictando";
  const owner=isReviewMode?"":v.feedbackOwner||"";
  const session=v.feedbackSession||"";
- const mode=v.mode==="cronica"?"cronica":"dictado";
+ const mode=normalizarModoIngreso(v.mode);
  const feedback=useIngresoFeedbackRows(owner,v.texto,v.titulo,mode);
  const [feedbackDialog,setFeedbackDialog]=useState<{snapshot:FeedbackSnapshot;anchor:HTMLButtonElement}|null>(null);
  const [feedbackAck,setFeedbackAck]=useState("");
@@ -119,9 +120,11 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   </header>
   {owner&&feedback.accessError&&<p className={s.notice} role="status">No se pudo abrir la retroalimentación privada. <button type="button" className={s.quiet} onClick={feedback.retry}>Reintentar acceso</button></p>}
   <div className={s.modeSelector} role="group" aria-label="Modalidad de Dictado">
-   <button type="button" data-ui-id="ingreso.modalidad-dictado" className={v.mode!=="cronica"?s.modeActive:s.secondary} aria-pressed={v.mode!=="cronica"} disabled={locked} onClick={()=>a.onModeChange?.("dictado")}>Dictado</button>
+   <button type="button" data-ui-id="ingreso.modalidad-dictado" className={mode==="dictado"?s.modeActive:s.secondary} aria-pressed={mode==="dictado"} disabled={locked} onClick={()=>a.onModeChange?.("dictado")}>Dictado</button>
    <button type="button" data-ui-id="ingreso.modalidad-cronica" className={v.mode==="cronica"?s.modeActive:s.secondary} aria-pressed={v.mode==="cronica"} disabled={locked} onClick={()=>a.onModeChange?.("cronica")}>Crónica</button>
+   <button type="button" data-ui-id="ingreso.modalidad-verbatim-ocp" className={mode==="verbatim_ocp"?s.modeActive:s.secondary} aria-pressed={mode==="verbatim_ocp"} disabled={locked} onClick={()=>a.onModeChange?.("verbatim_ocp")}>{ETIQUETA_VERBATIM_OCP}</button>
   </div>
+  {mode==="verbatim_ocp"&&<p className={s.verbatimHint}>Instrucciones literales para los frentes de trabajo de OCP. Se archivan como Verbatim OCP, sin activar la publicación de Crónica ni enviar instrucciones a OCP.</p>}
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
    <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div><span>{resolvedCount}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional&&getManual(track.id)===null)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional&&getManual(track.id)===null).length} provisionales</>}{manualCount>0&&<> · {manualCount} manuales</>}</span></div>
    <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. Marca o desmarca directamente cada pista; usa el icono de comentario para explicar un fallo o precisar el nivel. Las marcas manuales se vinculan a esta revisión. Ninguna bloquea el archivo.</p>

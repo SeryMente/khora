@@ -2,7 +2,7 @@
 @media(max-width:680px){.studio{padding:28px 18px 20px}.heading{gap:16px;align-items:flex-start;margin-bottom:24px}.heading h1{font-size:30px}.heading>.secondary{font-size:14px;padding:10px;max-width:156px}.subtitle{font-size:14px;max-width:180px}.capturebar{padding:12px;gap:8px;flex-wrap:wrap}.micgroup{gap:12px;flex:1;justify-content:space-between}.toolgroup{width:100%;justify-content:space-between;border-top:1px solid var(--studio-line);padding-top:8px}.signal{min-width:112px}.editor{padding:24px 20px 8px}.textarea{min-height:clamp(180px,calc(100dvh - 620px),280px);font-size:16px}.title{font-size:20px}.sheetfooter{padding:12px;gap:12px;align-items:flex-start;flex-wrap:wrap}.storage{max-width:100%;font-size:14px}.characters{margin-left:24px}.bottombar{align-items:flex-end;gap:8px}.bottomleft{flex-direction:column;align-items:flex-start}.bottomleft button{padding-left:4px;font-size:14px}.archive{padding:10px!important;font-size:14px!important}.editing{padding:12px;flex-wrap:wrap}.drawer{padding:24px 18px}.experience{padding:0 18px calc(120px + env(safe-area-inset-bottom,0px))}}
 @media(prefers-reduced-motion:reduce){.studio *,.drawer *{transition:none!important;animation:none!important}}
 
-.modeSelector{display:flex;gap:8px;margin:0 0 14px;padding:3px;width:max-content;max-width:100%;border:1px solid var(--studio-line);border-radius:9px;background:var(--khora-surface)}
+.modeSelector{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px;padding:3px;width:max-content;max-width:100%;border:1px solid var(--studio-line);border-radius:9px;background:var(--khora-surface)}
 .modeSelector button{min-height:38px;padding:7px 14px}
 .modeActive{background:var(--khora-ink);color:var(--khora-bg)!important;border:1px solid var(--khora-ink);font-weight:600}
 .cronicaPanel{margin:0 0 10px;padding:16px 20px;border:1px solid var(--studio-line);border-radius:12px;background:var(--khora-surface);color:var(--khora-ink)}
@@ -61,3 +61,5 @@
 .feedbackDetails{margin:8px 0;color:var(--studio-muted);font-size:12px}.feedbackDetails summary{cursor:pointer;padding:4px 0}
 .feedbackAck{font-size:12px;color:var(--studio-muted)}
 @media(max-width:680px){.studio .feedbackIcon{width:34px;min-width:34px;height:34px;min-height:34px}.toolgroup{flex-wrap:wrap;justify-content:flex-start;gap:4px}.feedbackInline{gap:2px}.feedbackDialog{padding:12px}.feedbackDialog textarea,.feedbackDialog select{font-size:16px}.cronicaCheck{width:20px;height:20px}.micgroup{gap:8px}}
+
+.verbatimHint{font-size:12px;color:var(--studio-muted);margin:0 0 14px;line-height:1.5}

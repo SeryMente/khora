@@ -36,3 +36,9 @@ test("all thirteen contextual scopes, explicit excerpt and stable revision diges
   assert.notEqual(await feedbackSnapshot("A","B","cronica"),await feedbackSnapshot("A!","B","cronica"));
   assert.equal(await feedbackSnapshot("A","B","cronica"),await feedbackSnapshot("A","B","cronica"));
 });
+
+test("Verbatim OCP feedback retains its own mode without changing the 13 anchors",()=>{
+  const value:IngresoFeedback={...base,target:"texto",mode:"verbatim_ocp",auto:null,manual:null,provisional:false,comment:"Conserva las palabras literales",excerpt:""};
+  const record=makeIngresoRecord(id,session,null,value);
+  assert.deepEqual(ingresoCorpus([record])[0].feedback,value);
+});

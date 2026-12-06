@@ -460,3 +460,8 @@ test("Crónica 005: multiple compatible feelings, not repetition or third-party 
   assert.equal(get("Me siento motivada. Lo anterior era inventado.").resolved,false);
   assert.equal(get("Como ejemplo inventado: me siento bien aunque fastidiado.").resolved,false);
 });
+
+test("Verbatim OCP metadata survives checkpoint validation independently of Crónica",()=>{
+  assert.deepEqual(CronicaSnapshotMetadataSchema.parse({mode:"verbatim_ocp"}),{mode:"verbatim_ocp"});
+  assert.equal(CronicaSnapshotMetadataSchema.safeParse({mode:"other"}).success,false);
+});

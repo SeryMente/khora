@@ -1,8 +1,9 @@
 import { z } from "zod";
+import { MODOS_INGRESO } from "../custodia/contrato";
 
 /** Metadata encrypted inside the existing CapturaSnapshot/checkpoint contract. */
 export const CronicaSnapshotMetadataSchema = z.object({
-  mode: z.enum(["dictado", "cronica"]).optional(),
+  mode: z.enum(MODOS_INGRESO).optional(),
   autoPublish: z.boolean().optional(),
   publicationIntentId: z.string().uuid().optional(),
   eventTime: z.string().max(180).nullable().optional(),

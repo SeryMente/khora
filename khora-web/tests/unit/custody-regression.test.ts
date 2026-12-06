@@ -40,7 +40,7 @@ function makeDb(state: FakeState) {
 
     if (normalized.includes("select * from volcado where id = $1 for update")) {
       const row = state.volume ? {
-        ...state.volume, folio: 1, titulo: "Custody regression", origen: "web",
+        ...state.volume, folio: 1, titulo: "Custody regression", origen: state.volume.origen ?? "web",
         driver: "dictado", usuario: "custody-test", recibido_en: new Date(),
         io_id: null, intentos: 0, ultimo_error: null, ultimo_intento: null,
         version_aprobada: null,
@@ -57,7 +57,7 @@ function makeDb(state: FakeState) {
       return { rows: state.parts.map((p) => ({ ...p })), rowCount: state.parts.length };
     }
 
-    if (normalized.includes("select id, texto, texto_original, sha256, chars, audio_partes, estado, session_id from volcado")) {
+    if (normalized.includes("select id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen from volcado")) {
       return { rows: state.volume ? [{ ...state.volume }] : [], rowCount: state.volume ? 1 : 0 };
     }
 
@@ -556,4 +556,25 @@ test("CUSTODY-17: Ingesta UI consumes the canonical pipeline digest key", () => 
   assert.ok(view.includes("selectedItem.sha256_aprobada"));
   assert.ok(!page.includes("selectedItem?.sha256_aprobado"));
   assert.ok(!view.includes("selectedItem.sha256_aprobado"));
+});
+
+test("Verbatim OCP: exact original, distinct provenance, unchanged input source and idempotent seal", async () => {
+  const sessionId = "4a9730b1-a099-40d7-80bc-7ab1b2f11f01";
+  const texto = "Conserva, eh, cada palabra.\nNo ejecutes nada.";
+  const state: FakeState = { session: null, parts: [], volume: null, versions: [], log: [], volumeInsertCount: 0 };
+  setDbForTesting(makeDb(state) as any);
+  try {
+    const entry = { texto, sessionId, fuenteEntrada: "texto" as const, mode: "verbatim_ocp" as const, usuario: "custody-test@example.invalid" };
+    const saved = await guardarDictado(entry);
+    assert.equal("mode" in saved ? saved.mode : undefined, "verbatim_ocp");
+    assert.equal(saved.sha256, hash(texto));
+    assert.equal(state.volume.origen, "web:ingreso:verbatim-ocp");
+    assert.equal(state.volume.driver, "texto");
+    assert.equal("handoff" in saved ? saved.handoff : undefined, undefined);
+    assert.equal(state.log.some(q=>q.sql.includes("insert into integration_handoff")), false);
+    assert.equal((await guardarDictado(entry)).id, saved.id);
+    await assert.rejects(()=>guardarDictado({...entry,mode:undefined}), /Conflicto de idempotencia/);
+    assert.equal(state.volumeInsertCount,1);
+    assert.equal(state.volume.origen, "web:ingreso:verbatim-ocp");
+  } finally { resetDbForTesting(); }
 });

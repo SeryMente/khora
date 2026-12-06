@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from "react";
 import { MessageSquarePlus, Mic, Square, X } from "lucide-react";
 import { FEEDBACK_LABELS, isTrackTarget, makeIngresoRecord, ingresoCorpus, feedbackSnapshot, type FeedbackTarget, type IngresoCorpusRow } from "@/lib/contracts/ingreso-feedback";
 import s from "./ingreso-studio.module.css";
+import type { ModoIngreso } from "@/lib/custodia/contrato";
 
-export type FeedbackSnapshot={sessionId:string;owner:string;profile:string;text:string;title:string;mode:"dictado"|"cronica";target:FeedbackTarget;auto:number|null;provisional:boolean};
+export type FeedbackSnapshot={sessionId:string;owner:string;profile:string;text:string;title:string;mode:ModoIngreso;target:FeedbackTarget;auto:number|null;provisional:boolean};
 type ManualJob={snapshot:FeedbackSnapshot;level:number;id:string};
 export const hasFeedbackSession=(session:string)=>uuid.test(session);
 type SpeechResult={resultIndex:number;results:ArrayLike<{isFinal:boolean;0:{transcript:string}}>};

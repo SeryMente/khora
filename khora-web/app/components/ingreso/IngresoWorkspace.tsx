@@ -10,7 +10,7 @@ import { verificarCierreCaptura } from "@/lib/audio/custodia";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { guardarSnapshotLocal, guardarAudioLocal, recuperarLocal, confirmarAudioLocal, cerrarSnapshotLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
-import { CHECKPOINT_IDLE_MS, CHECKPOINT_MAX_MS, AUDIO_CHECKPOINT_MS, LOCAL_CHECKPOINT_MS, nuevaRevision, textoRecuperable, type CapturaSnapshot } from "@/lib/custodia/contrato";
+import { CHECKPOINT_IDLE_MS, CHECKPOINT_MAX_MS, AUDIO_CHECKPOINT_MS, LOCAL_CHECKPOINT_MS, nuevaRevision, textoRecuperable, normalizarModoIngreso, type CapturaSnapshot, type ModoIngreso } from "@/lib/custodia/contrato";
 
 import { useSearchParams } from "next/navigation";
 import { DictadoExperiencePanel } from "./DictadoExperiencePanel";
@@ -86,9 +86,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [exportandoAudio, setExportandoAudio] = useState(false);
   const [resultado, setResultado] = useState("");
   const [archivado, setArchivado] = useState(false);
-  const [modoRegistro, setModoRegistro] = useState<"dictado" | "cronica">("dictado");
+  const [modoRegistro, setModoRegistro] = useState<ModoIngreso>("dictado");
   const [autoPublish, setAutoPublishState] = useState(true);
-  const modoRegistroRef = useRef<"dictado" | "cronica">("dictado");
+  const modoRegistroRef = useRef<ModoIngreso>("dictado");
   const autoPublishRef = useRef(true);
   const publicationIntentIdRef = useRef("");
   const capturedAtRef = useRef("");
@@ -141,7 +141,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   vistaVivaRef.current = { texto, parcial, titulo, archivado, cronicaRevisionCoherent };
   const metadataCronica = (value: string, partial = "", coherent = true) => {
     // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
-    if (modoRegistroRef.current !== "cronica") return { mode: "dictado" as const };
+    if (modoRegistroRef.current !== "cronica") return { mode: modoRegistroRef.current };
     if (!capturedAtRef.current && !historicalTimeMissingRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) sincronizarCapturedAt(new Date().toISOString());
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
     const eventTime = analizarChecklistCronica(value, partial, coherent, capturedAtRef.current||null).eventTime;
@@ -215,7 +215,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if (!w.SpeechRecognition && !w.webkitSpeechRecognition) setSoportado(false);
   }, []);
 
-  const snapshotItem=(x:CapturaSnapshot):RecoveryItem=>({sessionId:x.sessionId,revisionId:x.revisionId,savedAt:x.clientAt,title:x.titulo,preview:textoRecuperable(x).slice(0,160),chars:textoRecuperable(x).length,duration:x.duracionSeg,audioParts:x.audioPartes?.length||0,paired:!!x.corteAudio,throughPart:x.corteAudio?.hastaParte,local:true});
+  const snapshotItem=(x:CapturaSnapshot):RecoveryItem=>({sessionId:x.sessionId,revisionId:x.revisionId,savedAt:x.clientAt,mode:x.mode,title:x.titulo,preview:textoRecuperable(x).slice(0,160),chars:textoRecuperable(x).length,duration:x.duracionSeg,audioParts:x.audioPartes?.length||0,paired:!!x.corteAudio,throughPart:x.corteAudio?.hastaParte,local:true});
   const localCatalog=(snapshots:CapturaSnapshot[])=>{
     const groups=new Map<string,CapturaSnapshot[]>();for(const snap of snapshots){const a=groups.get(snap.sessionId)||[];a.push(snap);groups.set(snap.sessionId,a);}
     return [...groups.values()].map(rows=>{rows.sort((a,b)=>b.clientAt-a.clientAt);return {...snapshotItem(rows[0]),localVersions:rows.map(snapshotItem)};});
@@ -486,7 +486,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       if(recovery.fuenteEntrada==="dialogo"){window.location.assign("/sistema/ingreso?modo=dialogo&sessionId="+encodeURIComponent(recovery.sessionId));return;}
       await guardarSnapshotLocal(ownerRef.current,recovery);
       sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;
-      modoRegistroRef.current=recovery.mode==="cronica"?"cronica":"dictado";setModoRegistro(modoRegistroRef.current);
+      modoRegistroRef.current=normalizarModoIngreso(recovery.mode);setModoRegistro(modoRegistroRef.current);
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
       historicalTimeMissingRef.current=!recovery.capturedAt;sincronizarCapturedAt(recovery.capturedAt||null);
@@ -1303,7 +1303,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
       const payload = {
         texto,
-        ...(modoRegistroRef.current === "cronica" ? metadataCronica(texto, vistaVivaRef.current.parcial, vistaVivaRef.current.cronicaRevisionCoherent && vistaVivaRef.current.texto === texto) : {}),
+        ...(modoRegistroRef.current !== "dictado" ? metadataCronica(texto, vistaVivaRef.current.parcial, vistaVivaRef.current.cronicaRevisionCoherent && vistaVivaRef.current.texto === texto) : {}),
         sessionId: sesionIdRef.current || null,
         titulo: titulo.trim().length > 0 ? titulo.trim() : null,
         audioUrl,
@@ -1336,7 +1336,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           setError(String(dv?.detail || "Error desconocido") + " " + String(dv?.causa ?? ""));
         } else {
           observarDictado("GUARDADO_DICTADO_COMPLETADO", { outcome: "SUCCESS", durationMs: Date.now() - saveStartedAt, metrics: { response_ok: true, chars_current: texto.length, part_count: partesSubidasRef.current.length } });
-          if(!dv?.id||dv?.sessionId!==payload.sessionId||!/^[a-f0-9]{64}$/i.test(String(dv?.sha256||"")))throw new Error("Recibo de archivo inválido");
+          if(!dv?.id||dv?.sessionId!==payload.sessionId||!/^[a-f0-9]{64}$/i.test(String(dv?.sha256||""))||(payload.mode==="verbatim_ocp"&&dv.mode!=="verbatim_ocp"))throw new Error("Recibo de archivo inválido o modalidad no confirmada");
           await cerrarSnapshotLocal(ownerRef.current,payload.sessionId!);
           setArchivado(true);
           setCustodiaEstado("Captura cerrada en servidor · "+dv.id+" · "+String(dv.estado||"estado no informado"));
@@ -1670,7 +1670,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     }
   };
 
-  const cambiarModalidad = (next: "dictado" | "cronica") => {
+  const cambiarModalidad = (next: ModoIngreso) => {
     if (guardando || archivado) return;
     modoRegistroRef.current = next;
     setModoRegistro(next);
