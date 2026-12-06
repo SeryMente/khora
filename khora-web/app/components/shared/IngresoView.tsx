@@ -131,15 +131,16 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
       const auto=track.sufficiency??(track.resolved||track.provisional?1:0);
       const displayed=human??auto;
       const pending=currentManual?.snapshot.target===track.id?currentManual:null;
-      const checked=pending?pending.level>0:displayed>0;
+      const provisional=human===null&&!pending&&track.provisional&&!track.resolved;
+      const checked=pending?pending.level>0:human===null?track.resolved:human>0;
       return <li key={track.id} className={(human===null?track.resolved:human>0)?s.cronicaResolved:s.cronicaPending}>
-      <input type="checkbox" className={s.cronicaCheck} aria-label={"Marca manual: "+track.label} title={checked?"Desmarcar manualmente":"Marcar manualmente"} checked={checked} disabled={!owner||!hasFeedbackSession(session)||!!manual.job||!!feedbackDialog} onChange={e=>{setFeedbackAck("");manual.mark(snapshotFor(track.id),e.currentTarget.checked?1:0);}}/>
+      <input type="checkbox" className={s.cronicaCheck} aria-label={"Marca manual: "+track.label} title={checked?"Desmarcar manualmente":"Marcar manualmente"} checked={checked} aria-checked={provisional?"mixed":checked} ref={el=>{if(el)el.indeterminate=!!provisional;}} disabled={!owner||!hasFeedbackSession(session)||!!manual.job||!!feedbackDialog} onChange={e=>{setFeedbackAck("");manual.mark(snapshotFor(track.id),e.currentTarget.checked?1:0);}}/>
            <span className={s.feedbackTrack}><strong>{track.label}</strong>{human!==null&&<small aria-label={human>0?"Pista marcada manualmente":"Pista desmarcada manualmente"}>Manual · automático: {auto}/3</small>}{pending&&<small>Marca pendiente de confirmación</small>}
        <small className={s.cronicaSufficiency}>
         <span role="meter" aria-label={track.label+": suficiencia"} aria-valuemin={0} aria-valuemax={3} aria-valuenow={displayed} aria-valuetext={["Pendiente","Básica","Contextualizada","Detallada"][displayed]} className={s.cronicaMeter}>
          {[1,2,3].map(level=><span key={level} data-filled={level<=(displayed)?"true":"false"}/>)}
         </span>
-        {["Pendiente","Básica","Contextualizada","Detallada"][displayed]}
+        <span aria-label={human===null?(track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"):undefined}>{["Pendiente","Básica","Contextualizada","Detallada"][displayed]}{human===null&&track.provisional&&!track.resolved?" · provisional":""}</span>
        </small>
       {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:track.evidence}{track.provisional?" · provisional":""}</small>}
       {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
