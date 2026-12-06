@@ -349,6 +349,14 @@ test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatr
         return {w:r.width,h:r.height,glyph:g.width,dot:dot.width,border:style.borderTopWidth,bg:style.backgroundColor};
       }));
       for(const m of metrics){expect(m.w).toBeGreaterThanOrEqual(24);expect(m.h).toBeGreaterThanOrEqual(24);expect(m.w).toBeLessThanOrEqual(34);expect(m.glyph).toBeLessThanOrEqual(12);expect(m.dot).toBeLessThanOrEqual(5);expect(m.border).toBe("0px");expect(m.bg).toBe("rgba(0, 0, 0, 0)");}
+      const contrasts=await hooks.evaluateAll(elements=>{
+        const canvas=document.createElement("canvas");canvas.width=canvas.height=1;const ctx=canvas.getContext("2d")!;
+        const pixel=(color:string)=>{ctx.clearRect(0,0,1,1);ctx.fillStyle=color;ctx.fillRect(0,0,1,1);return [...ctx.getImageData(0,0,1,1).data];};
+        const lum=(rgb:number[])=>rgb.slice(0,3).map(v=>{const c=v/255;return c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4);}).reduce((sum,v,i)=>sum+v*[0.2126,0.7152,0.0722][i],0);
+        return elements.map(el=>{let bg:number[]=[255,255,255,255];for(let p:Element|null=el;p;p=p.parentElement){const sample=pixel(getComputedStyle(p).backgroundColor);if(sample[3]===255){bg=sample;break;}}
+          const fg=pixel(getComputedStyle(el).color),a=lum(bg),b=lum(fg);return {hook:el.getAttribute("data-feedback-hook"),ratio:(Math.max(a,b)+0.05)/(Math.min(a,b)+0.05)};});
+      });
+      for(const c of contrasts)expect(c.ratio,c.hook||"hook").toBeGreaterThanOrEqual(3);
       const field=await editor.evaluate(el=>({field:el.getBoundingClientRect().width,wrapper:el.parentElement!.getBoundingClientRect().width}));
       expect(Math.abs(field.field-field.wrapper)).toBeLessThan(1.5);
       const collisions=await hooks.evaluateAll(elements=>{
@@ -385,4 +393,22 @@ test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatr
     }
   }
   expect(posts).toBe(0);
+});
+
+test.describe("Ganchos en pantalla táctil",()=>{
+  test.use({hasTouch:true,isMobile:true,viewport:{width:375,height:812}});
+  test("tap directo abre el comentario sin gesto hover ni enviar datos",async({page})=>{
+    const trigger=page.getByRole("button",{name:"Retroalimentación: Título",exact:true});
+    await expect(trigger).toBeEnabled();
+    await expect(trigger.locator("[data-feedback-glyph]")).toHaveCSS("opacity","1");
+    const box=await trigger.boundingBox();expect(box!.width).toBeGreaterThanOrEqual(32);expect(box!.height).toBeGreaterThanOrEqual(32);
+    let posts=0;page.on("request",r=>{if(r.url().endsWith("/api/dictado-experience")&&r.method()==="POST")posts++;});
+    await trigger.tap();
+    const panel=page.getByRole("dialog",{name:"Título",exact:true});
+    await expect(panel).toBeVisible();
+    const input=panel.getByRole("textbox",{name:"Comentario de retroalimentación"});
+    await input.fill("Borrador táctil sintético.");
+    await panel.getByRole("button",{name:"Cancelar",exact:true}).tap();
+    await expect(panel).toHaveCount(0);expect(posts).toBe(0);
+  });
 });
