@@ -4,7 +4,7 @@ import * as I from "lucide-react";
 import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
-import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
+import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
 import { manualLevel, isTrackTarget, type FeedbackTarget } from "@/lib/contracts/ingreso-feedback";
 export type IngresoViewState = {
   feedbackOwner?: string;
@@ -95,21 +95,26 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const session=v.feedbackSession||"";
  const mode=v.mode==="cronica"?"cronica":"dictado";
  const feedback=useIngresoFeedbackRows(owner,v.texto,v.titulo,mode);
- const [feedbackDialog,setFeedbackDialog]=useState<FeedbackSnapshot|null>(null);
+ const [feedbackDialog,setFeedbackDialog]=useState<{snapshot:FeedbackSnapshot;anchor:HTMLButtonElement}|null>(null);
  const [feedbackAck,setFeedbackAck]=useState("");
  useEffect(()=>{setFeedbackDialog(null);setFeedbackAck("");},[owner,session]);
- const openFeedback=(target:FeedbackTarget)=>{
+ const snapshotFor=(target:FeedbackTarget):FeedbackSnapshot=>{
    const t=isTrackTarget(target)?v.cronicaChecklist?.find(t=>t.id===target):undefined;
-   setFeedbackAck("");
-   setFeedbackDialog({target,sessionId:session,owner,profile:feedback.profile,text:v.texto,title:v.titulo,mode,auto:isTrackTarget(target)?t?.sufficiency??(t?.resolved||t?.provisional?1:0):null,provisional:!!t?.provisional});
+   return {target,sessionId:session,owner,profile:feedback.profile,text:v.texto,title:v.titulo,mode,auto:isTrackTarget(target)?t?.sufficiency??(t?.resolved||t?.provisional?1:0):null,provisional:!!t?.provisional};
  };
- const fb=(target:FeedbackTarget)=>owner?<FeedbackIcon target={target} onOpen={openFeedback} disabled={!feedback.profile}/>:null;
+ const manual=useManualIngresoMarks(owner,feedback.profile,(rows,sourceOwner)=>{feedback.setRows(rows,sourceOwner);setFeedbackAck("Marca manual guardada y verificada.");});
+ const openFeedback=(target:FeedbackTarget,anchor:HTMLButtonElement)=>{
+   if(feedbackDialog||manual.job)return;
+   setFeedbackAck("");setFeedbackDialog({snapshot:snapshotFor(target),anchor});
+ };
+ const fb=(target:FeedbackTarget)=>owner?<FeedbackIcon target={target} onOpen={openFeedback} expanded={feedbackDialog?.snapshot.target===target} disabled={!feedback.profile||!!feedbackDialog||!!manual.job}/>:null;
  const getManual=(target:FeedbackTarget)=>feedback.digest?manualLevel(feedback.rows,session,feedback.digest,target):null;
  const manualCount=(v.cronicaChecklist||[]).filter(t=>getManual(t.id)!==null).length;
+ const resolvedCount=(v.cronicaChecklist||[]).filter(t=>{const h=getManual(t.id);return h===null?t.resolved:h>0;}).length;
+ const currentManual=manual.job&&manual.job.snapshot.owner===owner&&manual.job.snapshot.sessionId===session&&manual.job.snapshot.text===v.texto&&manual.job.snapshot.title===v.titulo&&manual.job.snapshot.mode===mode?manual.job:null;
  return <main data-ui-id="ingreso.container" className={s.studio}>
   <header className={s.heading}>
-   <div><p className={s.eyebrow}>ESPACIO DE CAPTURA</p><h1>Ingreso</h1><p className={s.subtitle}>Dale espacio a lo que piensas.</p></div>
-   {fb("pantalla")}
+   <div><p className={s.eyebrow}>ESPACIO DE CAPTURA</p><div className={s.feedbackTitleRow}><h1>Ingreso</h1>{fb("pantalla")}</div><p className={s.subtitle}>Dale espacio a lo que piensas.</p></div>
    {(a.onRecuperar||isReviewMode)&&<button className={s.secondary} onClick={a.onRecuperar} disabled={busy||recording||v.editando} aria-haspopup="dialog"><I.History size={18}/><span>Recuperar capturas</span>{!!v.recuperaciones&&<span className={s.count}>{v.recuperaciones}</span>}</button>}
   </header>
   {owner&&feedback.accessError&&<p className={s.notice} role="status">No se pudo abrir la retroalimentación privada. <button type="button" className={s.quiet} onClick={feedback.retry}>Reintentar acceso</button></p>}
@@ -118,21 +123,24 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    <button type="button" data-ui-id="ingreso.modalidad-cronica" className={v.mode==="cronica"?s.modeActive:s.secondary} aria-pressed={v.mode==="cronica"} disabled={locked} onClick={()=>a.onModeChange?.("cronica")}>Crónica</button>
   </div>
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
-   <div className={s.cronicaHeading}><h2>Crónica</h2><span>{(v.cronicaChecklist||[]).filter(track=>track.resolved).length}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional).length} provisionales</>}</span>{manualCount>0&&<small>{manualCount} manuales</small>}{fb("cronica")}</div>
-   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. El nivel indica detalle de la evidencia, no certeza ni obligatoriedad. Ninguna bloquea el archivo.</p>
+   <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div><span>{resolvedCount}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional&&getManual(track.id)===null)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional&&getManual(track.id)===null).length} provisionales</>}{manualCount>0&&<> · {manualCount} manuales</>}</span></div>
+   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. Marca o desmarca directamente cada pista; usa el icono de comentario para explicar un fallo o precisar el nivel. Las marcas manuales se vinculan a esta revisión. Ninguna bloquea el archivo.</p>
    <ul>
         {(v.cronicaChecklist||[]).map(track=>{
       const human=getManual(track.id);
       const auto=track.sufficiency??(track.resolved||track.provisional?1:0);
       const displayed=human??auto;
-      return <li key={track.id} className={track.resolved?s.cronicaResolved:s.cronicaPending}>
-     {human===null?<span aria-label={track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"}>{track.resolved||track.provisional?"✓":"○"}</span>:<span aria-label={human>0?"Pista marcada manualmente":"Pista desmarcada manualmente"}>{human>0?"✓":"○"}</span>}
-           <span className={s.feedbackTrack}><strong>{track.label}</strong>{human!==null&&<small>Corrección manual · automático: {auto}/3</small>}
+      const pending=currentManual?.snapshot.target===track.id?currentManual:null;
+      const provisional=human===null&&!pending&&track.provisional&&!track.resolved;
+      const checked=pending?pending.level>0:human===null?track.resolved:human>0;
+      return <li key={track.id} className={(human===null?track.resolved:human>0)?s.cronicaResolved:s.cronicaPending}>
+      <input type="checkbox" className={s.cronicaCheck} aria-label={"Marca manual: "+track.label} title={checked?"Desmarcar manualmente":"Marcar manualmente"} checked={checked} aria-checked={provisional?"mixed":checked} ref={el=>{if(el)el.indeterminate=!!provisional;}} disabled={!owner||!hasFeedbackSession(session)||!!manual.job||!!feedbackDialog} onChange={e=>{setFeedbackAck("");manual.mark(snapshotFor(track.id),e.currentTarget.checked?1:0);}}/>
+           <span className={s.feedbackTrack}><strong>{track.label}</strong>{human!==null&&<small aria-label={human>0?"Pista marcada manualmente":"Pista desmarcada manualmente"}>Manual · automático: {auto}/3</small>}{pending&&<small>Marca pendiente de confirmación</small>}
        <small className={s.cronicaSufficiency}>
         <span role="meter" aria-label={track.label+": suficiencia"} aria-valuemin={0} aria-valuemax={3} aria-valuenow={displayed} aria-valuetext={["Pendiente","Básica","Contextualizada","Detallada"][displayed]} className={s.cronicaMeter}>
          {[1,2,3].map(level=><span key={level} data-filled={level<=(displayed)?"true":"false"}/>)}
         </span>
-        {["Pendiente","Básica","Contextualizada","Detallada"][displayed]}
+        <span aria-label={human===null?(track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"):undefined}>{["Pendiente","Básica","Contextualizada","Detallada"][displayed]}{human===null&&track.provisional&&!track.resolved?" · provisional":""}</span>
        </small>
       {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:track.evidence}{track.provisional?" · provisional":""}</small>}
       {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
@@ -141,23 +149,26 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
       {fb(track.id)}
     </li>})}
    </ul>
+   {owner&&!hasFeedbackSession(session)&&<p role="status">Preparando la sesión de captura para conservar las marcas manuales.</p>}
+   {manual.job&&<div className={s.manualStatus} role="status">{manual.sending?"Verificando marca manual…":manual.error||"Marca pendiente de confirmación."}{!manual.sending&&<><button type="button" className={s.quiet} onClick={manual.retry}>Reintentar marca</button><button type="button" className={s.quiet} onClick={manual.discard}>Descartar pendiente</button></>}</div>}
    <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Lugar indica un espacio mencionado, no una geolocalización. Las marcas provisionales no certifican el texto definitivo.</p>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
    <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>
    <span>Publicar automáticamente al archivar (Crónica y microblog)</span>
   </label>}
-  <section className={s.sheet} aria-label="Captura actual"><div className={s.feedbackSection}>{fb("captura")}</div>
+  <section className={s.sheet} aria-label="Captura actual">
    <div className={s.capturebar}>
     <div className={s.micgroup}>
      {!recording?<button data-ui-id="ingreso.btn-iniciar" className={s.primary} disabled={locked||v.editando||v.custodiaReady===false||v.conAudio||!!v.dialogoSesion} onClick={a.onIniciar}><I.Mic size={19}/>Iniciar dictado</button>:
       <button data-ui-id="ingreso.btn-detener" className={s.primary} disabled={busy} onClick={a.onDetener}><I.Square size={15}/>{v.finalizando?"Terminando captura…":"Detener dictado"}</button>}
      <div className={s.signal}>{!v.dialogoChrome&&<AudioActivity stream={v.stream||null} active={recording&&!v.editando}/>}<span role="status" aria-live="polite" data-ui-id="ingreso.status-listening">{v.finalizando?"Terminando y conservando audio…":v.custodiaReady===false?(v.custodiaPreparando?"Preparando salvaguarda…":"Captura no preparada"):v.editando?"Dictado en pausa":recording?(v.dialogoChrome?"Chrome + micrófono":v.modoEntrada==="chrome_live_caption"?"Captura de pestaña":v.stream?"Micrófono activo":"Preparando audio"):v.conAudio?"Audio conservado por partes":"Micrófono en espera"}</span></div>
+     {fb("captura")}
     </div>
-    <div className={s.toolgroup}>{fb("controles")}
+    <div className={s.toolgroup}>
      <button data-ui-id="ingreso.btn-chrome" className={s.secondary} disabled={busy||recording||v.editando} aria-expanded={chromeOpen} aria-controls="ingreso-chrome-options" onClick={()=>v.dialogoChrome?setChromeOpen(true):a.onDialogoChange?.(true)}><I.Monitor size={17}/>Escuchar a Chrome</button>
      <button data-ui-id="ingreso.btn-adjuntar" className={s.quiet} disabled={locked||recording||v.editando||v.custodiaReady===false||!!v.dialogoChrome} onClick={a.onAdjuntarClick}><I.Paperclip size={17}/>{v.adjuntandoAudio?"Adjuntando…":"Adjuntar audio"}</button>
-     <button className={s.iconButton} aria-label="Más opciones de captura" aria-expanded={more} aria-controls="ingreso-options" onClick={()=>setMore(!more)}><I.Ellipsis size={21}/></button>
+     <button className={s.iconButton} aria-label="Más opciones de captura" aria-expanded={more} aria-controls="ingreso-options" onClick={()=>setMore(!more)}><I.Ellipsis size={21}/></button>{fb("controles")}
     </div>
    </div>
    {more&&<div className={s.options} id="ingreso-options">
@@ -191,13 +202,12 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     <div className={s.feedbackField}><textarea id="ingreso-text" aria-label="Texto de la captura" data-ui-id="ingreso.textarea" className={s.textarea} value={v.texto} readOnly={locked||!!v.archivoPendiente} onFocus={()=>a.onIniciarEdicion?.()} onClick={() => actions.onIniciarEdicion?.()} onChange={e=>a.onTextoChange?.(e.target.value)} placeholder={v.dialogoChrome?"El diálogo transcrito aparecerá conforme lleguen las ventanas de audio. Puedes editar el texto en cualquier momento.": "Escribe, pegaa o empieza a dictar.\nEste espacio es tuyo."} spellCheck/>{fb("texto")}</div>
    </div>
    {!!v.segmentosPendientes&&<div className={s.options}><span>{v.segmentosPendientes} segmentos nuevos pendientes; tu edición se mantiene intacta.</span><button data-ui-id="ingreso.btn-agregar-segmentos-vivos" className={s.secondary} disabled={busy||locked} onClick={a.onAppendLiveSegments}>Añadir segmentos nuevos al final</button></div>}
-    {v.editando&&<div data-ui-id="ingreso.banner-edicion" className={s.editing}><span><I.PencilLine size={16}/>Edición in situ activa · tu texto se conserva.</span><button data-ui-id="ingreso.btn-confirmar-edicion" className={s.secondary} disabled={locked} onClick={a.onConfirmarEdicion}>Confirmar edición</button>{fb("edicion")}</div>}
+    {v.editando&&<div data-ui-id="ingreso.banner-edicion" className={s.editing}><span><I.PencilLine size={16}/>Edición in situ activa · tu texto se conserva.</span><span className={s.feedbackInline}><button data-ui-id="ingreso.btn-confirmar-edicion" className={s.secondary} disabled={locked} onClick={a.onConfirmarEdicion}>Confirmar edición</button>{fb("edicion")}</span></div>}
    <footer className={s.sheetfooter}>
-    <p role="status" aria-live="polite" data-ui-id="ingreso.custodia-status" className={s.storage}><I.ShieldCheck size={16}/><span>{v.audioPendiente?`Audio: ${v.audioPendiente} parte(s) con confirmación remota pendiente. Conserva esta pestaña o exporta antes de cerrarla.`:v.recuperando?"Recuperando sin sustituir el original…":v.custodiaEstado||"Salvaguarda de captura"}</span></p>
+    <p role="status" aria-live="polite" data-ui-id="ingreso.custodia-status" className={s.storage}><I.ShieldCheck size={16}/><span>{v.audioPendiente?`Audio: ${v.audioPendiente} parte(s) con confirmación remota pendiente. Conserva esta pestaña o exporta antes de cerrarla.`:v.recuperando?"Recuperando sin sustituir el original…":v.custodiaEstado||"Salvaguarda de captura"}</span>{fb("checkpoint")}</p>
     {v.custodiaReady===false&&!v.custodiaPreparando&&a.onReintentarPreparacion&&<button className={s.secondary} onClick={a.onReintentarPreparacion}>Reintentar preparación</button>}
     {!!v.custodiaDetalle&&<details className={s.diagnostics}><summary>Detalle de sincronización de audio</summary><p>{v.custodiaDetalle}</p></details>}
     {(v.audioPendiente??0)>0&&a.onReintentarCustodia&&<button className={s.secondary} disabled={busy} onClick={a.onReintentarCustodia}>Reintentar y archivar</button>}
-    {fb("checkpoint")}
     <span className={s.characters}>{v.texto.length.toLocaleString('es')} caracteres</span>
    </footer>
   </section>
@@ -206,11 +216,10 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     {!v.dialogoChrome&&v.conAudio&&v.partesContador>0&&<button className={s.quiet} disabled={busy||v.exportandoAudio} onClick={a.onExportarMp3}><I.Download size={17}/>{v.exportandoAudio?"Preparando descarga…":"Descargar MP3 conservado"}</button>}
     <button data-ui-id="ingreso.btn-limpiar" className={s.quiet} disabled={busy||recording||v.editando} onClick={a.onLimpiar}><I.Plus size={18}/>{v.archivado?"Nueva captura":"Limpiar"}</button>
    </div>
-   {fb("archivo")}
-   <button data-ui-id="ingreso.btn-archivar" className={s.archive} onClick={a.onGuardar} disabled={locked||recording||v.editando||(!v.texto.trim()&&!v.conAudio)}><I.Archive size={18}/>{v.guardando?"Archivando…":v.archivado?"Captura archivada":v.dialogoChrome?"Archivar como volcado":"Archivar registro"}</button>
+   <div className={s.feedbackInline}><button data-ui-id="ingreso.btn-archivar" className={s.archive} onClick={a.onGuardar} disabled={locked||recording||v.editando||(!v.texto.trim()&&!v.conAudio)}><I.Archive size={18}/>{v.guardando?"Archivando…":v.archivado?"Captura archivada":v.dialogoChrome?"Archivar como volcado":"Archivar registro"}</button>{fb("archivo")}</div>
   </div>
   {more&&<details className={s.diagnostics}><summary>Detalles de la captura</summary><p data-ui-id="ingreso.stats">Estado: {v.estado} · Audio: {v.partesContador} partes verificadas · {(v.bytesAcumulados/1048576).toFixed(2)} MB · Reconexiones: {v.reconexiones} · Bloques procesados: {v.pulidosOk} / pendientes: {v.pulidosNo}</p><p>Un corte conservado no demuestra que se haya registrado el último instante antes de una interrupción.</p></details>}
   {feedbackAck&&<p role="status" className={s.feedbackAck}>{feedbackAck}</p>}
-  {feedbackDialog&&feedbackDialog.owner===owner&&feedbackDialog.sessionId===session&&<IngresoFeedbackDialog snapshot={feedbackDialog} recording={recording||busy||!!v.dialogoSesion||!!v.stream||v.escuchando} onClose={()=>setFeedbackDialog(null)} onSaved={(rows,sourceOwner)=>{feedback.setRows(rows,sourceOwner);setFeedbackAck("Retroalimentación guardada y verificada.");}}/>}
+  {feedbackDialog&&feedbackDialog.snapshot.owner===owner&&feedbackDialog.snapshot.sessionId===session&&<IngresoFeedbackDialog snapshot={feedbackDialog.snapshot} anchor={feedbackDialog.anchor} recording={recording||busy||!!v.dialogoSesion||!!v.stream||v.escuchando} onClose={()=>setFeedbackDialog(null)} onSaved={(rows,sourceOwner)=>{feedback.setRows(rows,sourceOwner);setFeedbackAck("Retroalimentación guardada y verificada.");}}/>}
  </main>;
 }
