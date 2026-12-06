@@ -406,7 +406,7 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
     }
     // The response names the exact entry. A selection change must never rename another entry.
     setPipelineItems(items => items.map(item => item.id === id ? {...item,titulo:data.title} : item));
-    setSelectedItem(item => item?.id === id ? {...item,titulo:data.title} : item);
+    setSelectedItem((item: any) => item?.id === id ? {...item,titulo:data.title} : item);
     if (currentSelectedId.current === id) setTitleError(null);
     // Refresh metadata only. Never reload the original text, selected version or audio player.
     await fetchPipeline();
@@ -435,7 +435,7 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
       });
       const data = await res.json();
       if (res.ok && data.title) {
-        setSelectedItem(item => item?.id === id ? {...item,titulo:data.title} : item);
+        setSelectedItem((item: any) => item?.id === id ? {...item,titulo:data.title} : item);
         await fetchPipeline();
       } else if (currentSelectedId.current === id) {
         setTitleError(data.detail || data.error || "No se pudo generar el título");
