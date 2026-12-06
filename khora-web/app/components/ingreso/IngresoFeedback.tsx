@@ -22,7 +22,7 @@ export function FeedbackIcon({target,onOpen,disabled=false,expanded=false}:{targ
   return <button type="button" className={s.feedbackIcon} aria-label={label} title={disabled?"Preparando acceso privado":label} disabled={disabled} aria-haspopup="dialog" aria-expanded={expanded} onClick={e=>onOpen(target,e.currentTarget)}><MessageSquarePlus size={14} aria-hidden="true"/></button>;
 }
 async function persistFeedback(snapshot:FeedbackSnapshot,profile:string,feedback:Parameters<typeof makeIngresoRecord>[3],id:string,sessionId:string,release:string|null,signal:AbortSignal){
-  if(!profile)throw new Error("No se pudo verificar el acceso al corpus privado.");
+  if(!profile||(snapshot.profile&&snapshot.profile!==profile))throw new Error("Cambió el acceso privado. No se guardó la corrección en otra sesión.");
   const item=makeIngresoRecord(id,sessionId,release,feedback);
   const response=await fetch("/api/dictado-experience",{method:"POST",signal,headers:{"Content-Type":"application/json","X-Khora-Experience-Profile":profile},body:JSON.stringify(item)});
   const ack=await response.json();
@@ -73,7 +73,7 @@ export function IngresoFeedbackDialog({snapshot,anchor,recording,onClose,onSaved
   const [speechAvailable,setSpeechAvailable]=useState(false);
   const linked=uuid.test(snapshot.sessionId);
   const track=isTrackTarget(snapshot.target);
-  const close=()=>{try{speech.current?.abort();}catch{}onClose();if(anchor.isConnected)anchor.focus({preventScroll:true});};
+  const close=()=>{try{speech.current?.abort();}catch{}onClose();window.requestAnimationFrame(()=>{if(anchor.isConnected)anchor.focus({preventScroll:true});});};
   // Non-modal, viewport-constrained and anchored to the actual initiating button.
   useEffect(()=>{
     const panel=ref.current;if(!panel)return;
