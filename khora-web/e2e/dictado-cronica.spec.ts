@@ -28,6 +28,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
         sha256: sha,
         chars: body.texto.length,
         idempotent: false,
+        ...(body.mode === "verbatim_ocp" ? { mode: body.mode } : {}),
         handoff: body.mode === "cronica" ? { state: body.autoPublish ? "queued" : "disabled" } : undefined,
       }),
     });
@@ -289,4 +290,31 @@ test("UI Crónica: test real sin puntuación, estado de interfaz no invalida el 
   await editor.fill("No me encuentro en cv centro vecinal y no se marcó el campo lugar.");
   await expect(page.getByRole("meter",{name:"Lugar: suficiencia"})).toHaveAttribute("aria-valuenow","0");
   await expect(page.getByRole("meter",{name:"Momento: suficiencia"})).toHaveAttribute("aria-valuenow","0");
+});
+
+test("Ingreso Verbatim OCP: exclusive selection, exact text, distinct checkpoint and sealed archive without publication", async ({page})=>{
+  const archiveRequests:any[]=[];const snapshots:any[]=[];
+  await openIngreso(page,archiveRequests,snapshots);
+  const ordinary=page.locator('[data-ui-id="ingreso.modalidad-dictado"]');
+  const cronica=page.locator('[data-ui-id="ingreso.modalidad-cronica"]');
+  const verbatim=page.locator('[data-ui-id="ingreso.modalidad-verbatim-ocp"]');
+  await cronica.click();
+  await verbatim.click();
+  await expect(verbatim).toHaveAttribute("aria-pressed","true");
+  await expect(ordinary).toHaveAttribute("aria-pressed","false");
+  await expect(cronica).toHaveAttribute("aria-pressed","false");
+  await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toHaveCount(0);
+  await expect(page.locator('[data-ui-id="ingreso.cronica-auto-publish"]')).toHaveCount(0);
+  const literal="Conserva, eh, cada palabra.\nNo ejecutes nada.";
+  await fillAndConfirm(page,literal);
+  await expect.poll(()=>snapshots.some(s=>s.mode==="verbatim_ocp"&&s.texto===literal)).toBe(true);
+  const snapshot=snapshots.find(s=>s.mode==="verbatim_ocp"&&s.texto===literal);
+  for(const key of ["autoPublish","publicationIntentId","eventTime"])expect(snapshot).not.toHaveProperty(key);
+  const post=page.waitForResponse(r=>r.url().endsWith("/api/dictado")&&r.request().method()==="POST"&&r.status()===201);
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await post;
+  expect(archiveRequests).toHaveLength(1);
+  expect(archiveRequests[0]).toMatchObject({mode:"verbatim_ocp",texto:literal});
+  for(const key of ["autoPublish","publicationIntentId","eventTime"])expect(archiveRequests[0]).not.toHaveProperty(key);
+  await expect(page.getByText("Captura archivada",{exact:true})).toBeVisible();
 });

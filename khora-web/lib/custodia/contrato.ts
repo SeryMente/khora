@@ -3,6 +3,14 @@ export const CHECKPOINT_IDLE_MS = 1500;
 export const CHECKPOINT_MAX_MS = 10000;
 export const AUDIO_CHECKPOINT_MS = 5000;
 export const LOCAL_CHECKPOINT_MS = 250;
+/** Modality is independent of the physical input source. */
+export const MODOS_INGRESO = ["dictado", "cronica", "verbatim_ocp"] as const;
+export type ModoIngreso = typeof MODOS_INGRESO[number];
+export const ORIGEN_VERBATIM_OCP = "web:ingreso:verbatim-ocp";
+export const ETIQUETA_VERBATIM_OCP = "Verbatim OCP";
+export function normalizarModoIngreso(value: unknown): ModoIngreso {
+  return value === "cronica" || value === "verbatim_ocp" ? value : "dictado";
+}
 export type FuenteCaptura = "texto" | "microfono" | "chrome_live_caption" | "audio_archivo" | "dialogo";
 export type CapturaSnapshot = {
   sessionId: string; revisionId: string; clientAt: number; texto: string;
@@ -11,8 +19,8 @@ export type CapturaSnapshot = {
   dialogo?: import("../dialogo/contrato").ManifiestoDialogo;
   corteAudio?: { hastaParte: number; finMs: number };
   recuperadaDe?: { sessionId: string; revisionId: string };
-  /** Crónica-only metadata; stored inside the same encrypted snapshot. */
-  mode?: "dictado" | "cronica";
+  /** Modality and optional Crónica metadata; encrypted in the same snapshot. */
+  mode?: ModoIngreso;
   autoPublish?: boolean;
   publicationIntentId?: string;
   eventTime?: string | null;

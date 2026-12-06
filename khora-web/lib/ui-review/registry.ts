@@ -36,6 +36,7 @@ export const UI_REVIEW_SCENARIOS: Record<string, ScenarioDefinition> = {
       "ingreso.container",
       "ingreso.modalidad-dictado",
       "ingreso.modalidad-cronica",
+      "ingreso.modalidad-verbatim-ocp",
       "ingreso.cronica-checklist",
       "ingreso.cronica-auto-publish",
       "ingreso.textarea",

@@ -1,4 +1,5 @@
 import { validarArchivoDialogo } from "../dialogo/archivar";
+import { ORIGEN_VERBATIM_OCP } from "../custodia/contrato";
 import { encolarTrabajosCaptura } from "./custodia-trabajos";
 // @l0 L0-002-R · @req FIX-DICTADO/D2-D8 · @req TRACE-SESSION/010 · @req REVISION-COCKPIT/REQ-1 · @req FIX-DICTADO/D13 · @req SISTEMA-MENU/E4
 import { randomUUID, createHash } from "crypto";
@@ -125,7 +126,7 @@ export type EntradaDictado = {
   audioPartes?: AudioParte[] | null;
   estadoTranscripcion?: string | null;
   fuenteEntrada?: "texto" | "microfono" | "chrome_live_caption" | "audio_archivo" | "dialogo" | null;
-  mode?: "cronica";
+  mode?: "cronica" | "verbatim_ocp";
   autoPublish?: boolean;
   publicationIntentId?: string;
   eventTime?: string | null;
@@ -371,7 +372,7 @@ async function guardarDictadoConSesion(
     const volcadoVinculado = sesionRes.rows[0].volcado_id as string | null;
     if (volcadoVinculado) {
       const existenteRes = await client.query(
-        `SELECT id, texto, texto_original, sha256, chars, audio_partes, estado, session_id
+        `SELECT id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen
          FROM volcado WHERE id = $1 FOR UPDATE`,
         [volcadoVinculado],
       );
@@ -386,12 +387,13 @@ async function guardarDictadoConSesion(
         throw new Error("Custodia rota: el texto archivado ya no coincide con su SHA-256 sellado.");
       }
       if (
+        (existente.origen === ORIGEN_VERBATIM_OCP) !== (entrada.mode === "verbatim_ocp") ||
         String(existente.session_id ?? "") !== sessionId ||
         createHash("sha256").update(descifrarTexto(String(existente.texto_original ?? existente.texto ?? "")), "utf8").digest("hex") !== sha ||
         normalizarFirmaPartesAudio(existente.audio_partes) !== normalizarFirmaPartesAudio(partesRecibidas)
       ) {
         throw new Error(
-          "Conflicto de idempotencia: sessionId ya está archivado con otro texto o manifiesto de audio. El original se conserva; edita desde Volcados o inicia una captura nueva.",
+          "Conflicto de idempotencia: sessionId ya está archivado con otra modalidad, texto o manifiesto de audio. El original se conserva; edita desde Volcados o inicia una captura nueva.",
         );
       }
 
@@ -423,7 +425,7 @@ async function guardarDictadoConSesion(
           sha,
           entrada.texto.length,
           entrada.titulo ?? null,
-          "web",
+          entrada.mode === "verbatim_ocp" ? ORIGEN_VERBATIM_OCP : "web",
           entrada.fuenteEntrada === "dialogo" ? "dialogo" : entrada.fuenteEntrada === "chrome_live_caption" ? "chrome_live_caption" : entrada.fuenteEntrada === "audio_archivo" ? "audio_archivo" : entrada.fuenteEntrada === "texto" ? "texto" : "dictado",
           entrada.usuario ?? null,
           "archivado",
@@ -535,6 +537,7 @@ async function guardarDictadoConSesion(
     chars: retorno.chars,
     sessionId,
     idempotent: retorno.idempotent,
+    ...(entrada.mode === "verbatim_ocp" ? { mode: "verbatim_ocp" as const } : {}),
     ...(handoffReceipt ? { handoff: handoffReceipt } : {}),
   };
 }
@@ -545,7 +548,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
 
   const sessionId = typeof entrada.sessionId === "string" ? entrada.sessionId.trim() || null : null;
   if (!sessionId) throw new Error("Custodia inválida: toda captura requiere sessionId.");
-  if (entrada.mode !== undefined && entrada.mode !== "cronica") throw new Error("dictado_mode_invalid");
+  if (entrada.mode !== undefined && entrada.mode !== "cronica" && entrada.mode !== "verbatim_ocp") throw new Error("dictado_mode_invalid");
   if (entrada.mode === "cronica") {
     if (typeof entrada.autoPublish !== "boolean" || !entrada.publicationIntentId || !entrada.usuario || !entrada.capturedAt || (entrada.eventTime !== null && typeof entrada.eventTime !== "string")) {
       throw new Error("dictado_cronica_handoff_contract_invalid");
@@ -594,7 +597,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
         sha,
         entrada.texto.length,
         entrada.titulo ?? null,
-        "web",
+        entrada.mode === "verbatim_ocp" ? ORIGEN_VERBATIM_OCP : "web",
         entrada.fuenteEntrada === "dialogo" ? "dialogo" : entrada.fuenteEntrada === "chrome_live_caption" ? "chrome_live_caption" : entrada.fuenteEntrada === "audio_archivo" ? "audio_archivo" : entrada.fuenteEntrada === "texto" ? "texto" : "dictado",
         entrada.usuario ?? null,
         "archivado",

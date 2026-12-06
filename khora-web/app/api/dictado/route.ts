@@ -17,8 +17,8 @@ export async function POST(req: Request) {
       return NextResponse.json({ detail: "no autenticado" }, { status: 401 });
     }
     const c = await req.json();
-    const mode = c?.mode === "cronica" ? "cronica" : undefined;
-    if (c?.mode !== undefined && c.mode !== "cronica") return NextResponse.json({ detail: "modalidad_no_admitida" }, { status: 400 });
+    const mode = c?.mode === "cronica" || c?.mode === "verbatim_ocp" ? c.mode : undefined;
+    if (c?.mode !== undefined && mode === undefined) return NextResponse.json({ detail: "modalidad_no_admitida" }, { status: 400 });
     if (mode === "cronica" && (
       typeof c?.autoPublish !== "boolean" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(c?.publicationIntentId ?? "")) ||
@@ -78,7 +78,7 @@ export async function POST(req: Request) {
         publicationIntentId: c.publicationIntentId,
         eventTime: c.eventTime ?? null,
         capturedAt: c.capturedAt,
-      } : {}),
+      } : mode === "verbatim_ocp" ? { mode } : {}),
     });
 
     // Durable intents are already committed with the original. A callback is only an accelerator.
