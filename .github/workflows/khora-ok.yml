@@ -40,7 +40,7 @@ jobs:
           OIDC_ISSUER_URL: http://localhost:8080/realms/mock
           AUTH_SECRET: mock-secret
           PLAYWRIGHT_TEST_RUN: 1
-      - run: npx playwright test tests/regression/smoke.spec.ts --project=chromium
+      - run: npx playwright test tests/regression/smoke.spec.ts --project=chromium --output=test-results-smoke
         env:
           OIDC_ISSUER_URL: http://localhost:8080/realms/mock
           AUTH_SECRET: mock-secret
