@@ -107,11 +107,14 @@ export function IngresoFeedbackDialog({snapshot,anchor,recording,onClose,onSaved
       panel.dataset.side=opensBelow?"below":"above";
       panel.style.maxHeight=room+"px";
       body.style.maxHeight=Math.max(0,room-2)+"px";
-      const height=panel.offsetHeight;
       const center=a.left+a.width/2;
       const left=attached?clamp(center-width+25,vx+edge,vx+vw-width-edge):vx+Math.max(edge,vw-width-edge);
-      const top=attached?clamp(opensBelow?a.bottom+gap:a.top-height-gap,vy+edge,vy+vh-height-edge):vy+edge;
+      // Anchor the facing edge, not a measured panel height. When the body
+      // gains a status, voice control, or an expanded detail, the upper card
+      // grows away from its trigger without waiting for a ResizeObserver.
+      const top=attached?(opensBelow?a.bottom+gap:a.top-gap):vy+edge;
       panel.style.left=left+"px";panel.style.top=top+"px";
+      panel.style.transform=attached&&!opensBelow?"translateY(-100%)":"none";
       panel.style.setProperty("--feedback-notch-x",clamp(center-left,12,width-12)+"px");
     };
     const schedule=()=>{if(frame)return;frame=window.requestAnimationFrame(()=>{frame=0;position();});};

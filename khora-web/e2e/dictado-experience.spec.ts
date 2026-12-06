@@ -381,11 +381,21 @@ test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatr
       await expect(panel).toHaveAttribute("data-detached","false");
       await expect(glyph).toHaveCSS("opacity","1");
       await comment.fill("Comentario sintético para revisar el diseño.");
-      const [a,b]=await Promise.all([trigger.boundingBox(),panel.boundingBox()]);
-      expect(a).not.toBeNull();expect(b).not.toBeNull();
-      expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.y).toBeGreaterThanOrEqual(0);
-      expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);expect(b!.y+b!.height).toBeLessThanOrEqual(961);
-      expect(Math.min(Math.abs(b!.y-a!.y-a!.height),Math.abs(a!.y-b!.y-b!.height))).toBeLessThanOrEqual(12);
+      // The viewport can scroll on focus/fill. Observe the strict 12px edge
+      // contract after its next layout frame, not a transient pre-frame box.
+      const assertAnchor=async()=>{
+        await expect.poll(async()=>{
+          const [a,b]=await Promise.all([trigger.boundingBox(),panel.boundingBox()]);
+          if(!a||!b)return Infinity;
+          if(b.x<0||b.y<0||b.x+b.width>width+1||b.y+b.height>961)return Infinity;
+          return Math.min(Math.abs(b.y-a.y-a.height),Math.abs(a.y-b.y-b.height));
+        },{timeout:2000}).toBeLessThanOrEqual(12);
+      };
+      await assertAnchor();
+      await panel.getByText("Privacidad y conservación",{exact:true}).click();
+      await assertAnchor();
+      await panel.getByText("Privacidad y conservación",{exact:true}).click();
+      await assertAnchor();
       await page.screenshot({path:testInfo.outputPath("feedback-visual",theme+"-"+width+"-comentario.png"),animations:"disabled"});
       await comment.press("Escape");
       await expect(panel).toHaveCount(0);await expect(trigger).toBeFocused();
