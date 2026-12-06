@@ -322,3 +322,67 @@ test("Retroalimentación anclada y compacta en móvil y escritorio",async({page}
     await expect(trigger).toBeFocused();
   }
 });
+
+test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatro vistas reales",async({page},testInfo)=>{
+  await page.setViewportSize({width:1280,height:960});
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Comienza mi turno en el centro vecinal. Me siento tranquilo y motivado.");
+  const hooks=page.locator("[data-feedback-hook]");
+  const trigger=page.getByRole("button",{name:"Retroalimentación: Transcripción",exact:true});
+  await expect(hooks).toHaveCount(13);
+  await expect(trigger).toBeEnabled();
+  let posts=0;page.on("request",r=>{if(r.url().endsWith("/api/dictado-experience")&&r.method()==="POST")posts++;});
+  const panel=page.getByRole("dialog",{name:"Transcripción",exact:true});
+  const comment=page.getByRole("textbox",{name:"Comentario de retroalimentación"});
+  for(const width of [1280,375]){
+    await page.setViewportSize({width,height:960});
+    for(const theme of ["dark","light"]){
+      await page.evaluate(value=>{document.documentElement.dataset.theme=value;(document.activeElement as HTMLElement|null)?.blur();},theme);
+      await page.mouse.move(0,0);
+      await trigger.scrollIntoViewIfNeeded();
+      const dot=trigger.locator("[data-feedback-dot]"),glyph=trigger.locator("[data-feedback-glyph]");
+      await expect(dot).toHaveCSS("opacity",width===1280?"1":"0");
+      await expect(glyph).toHaveCSS("opacity",width===1280?"0":"1");
+      const metrics=await hooks.evaluateAll(elements=>elements.map(el=>{
+        const r=el.getBoundingClientRect(),style=getComputedStyle(el),g=el.querySelector("[data-feedback-glyph]")!.getBoundingClientRect(),dot=el.querySelector("[data-feedback-dot]")!.getBoundingClientRect();
+        return {w:r.width,h:r.height,glyph:g.width,dot:dot.width,border:style.borderTopWidth,bg:style.backgroundColor};
+      }));
+      for(const m of metrics){expect(m.w).toBeGreaterThanOrEqual(24);expect(m.h).toBeGreaterThanOrEqual(24);expect(m.w).toBeLessThanOrEqual(34);expect(m.glyph).toBeLessThanOrEqual(12);expect(m.dot).toBeLessThanOrEqual(5);expect(m.border).toBe("0px");expect(m.bg).toBe("rgba(0, 0, 0, 0)");}
+      const field=await editor.evaluate(el=>({field:el.getBoundingClientRect().width,wrapper:el.parentElement!.getBoundingClientRect().width}));
+      expect(Math.abs(field.field-field.wrapper)).toBeLessThan(1.5);
+      const collisions=await hooks.evaluateAll(elements=>{
+        const controls=Array.from(document.querySelectorAll('[data-ui-id="ingreso.container"] input,[data-ui-id="ingreso.container"] textarea,[data-ui-id="ingreso.container"] button:not([data-feedback-hook])'));
+        const visible=(r:DOMRect)=>r.width>0&&r.height>0;
+        return elements.flatMap(el=>{const a=el.getBoundingClientRect();return controls.flatMap(control=>{const b=control.getBoundingClientRect();const overlap=Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1;return visible(a)&&visible(b)&&overlap?[{hook:el.getAttribute("data-feedback-hook"),control:control.getAttribute("data-ui-id")||control.getAttribute("aria-label")||control.tagName}]:[];});});
+      });
+      expect(collisions).toEqual([]);
+      await page.locator('[data-ui-id="ingreso.container"]').screenshot({path:testInfo.outputPath("feedback-visual",theme+"-"+width+"-reposo.png"),animations:"disabled"});
+      await trigger.scrollIntoViewIfNeeded();
+      if(width===1280){
+        await trigger.hover();
+        await expect(glyph).toHaveCSS("opacity","1");
+        await expect(dot).toHaveCSS("opacity","0");
+      }
+      await trigger.focus();
+      await trigger.press("Enter");
+      await expect(panel).toBeVisible();
+      await expect(trigger).toHaveAttribute("aria-expanded","true");
+      await expect(panel).toHaveAttribute("aria-modal","false");
+      await expect(panel).toHaveAttribute("popover","manual");
+      await expect(panel).toHaveAttribute("data-detached","false");
+      await expect(glyph).toHaveCSS("opacity","1");
+      await comment.fill("Comentario sintético para revisar el diseño.");
+      const [a,b]=await Promise.all([trigger.boundingBox(),panel.boundingBox()]);
+      expect(a).not.toBeNull();expect(b).not.toBeNull();
+      expect(b!.x).toBeGreaterThanOrEqual(0);expect(b!.y).toBeGreaterThanOrEqual(0);
+      expect(b!.x+b!.width).toBeLessThanOrEqual(width+1);expect(b!.y+b!.height).toBeLessThanOrEqual(961);
+      expect(Math.min(Math.abs(b!.y-a!.y-a!.height),Math.abs(a!.y-b!.y-b!.height))).toBeLessThanOrEqual(12);
+      await page.screenshot({path:testInfo.outputPath("feedback-visual",theme+"-"+width+"-comentario.png"),animations:"disabled"});
+      await comment.press("Escape");
+      await expect(panel).toHaveCount(0);await expect(trigger).toBeFocused();
+      await expect(editor).toHaveValue("Comienza mi turno en el centro vecinal. Me siento tranquilo y motivado.");
+    }
+  }
+  expect(posts).toBe(0);
+});
