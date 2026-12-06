@@ -1,7 +1,7 @@
 // @l0 L0-002 · @req PIPELINE/REQ-3,UI-PIPELINE-FIX/REQ-1 · Componente Presentacional Compartido de Pipeline / Mesa de Revisión
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import * as Icons from "lucide-react";
 import { MODOS_INGRESO, leerModalidadIngreso, etiquetaModalidadIngreso, type ModoIngreso } from "@/lib/custodia/contrato";
 
@@ -109,6 +109,7 @@ export type PipelineViewActions = {
   onSetViewMode?: (mode: "lectura" | "edicion") => void;
   onEditableTextoChange?: (val: string) => void;
   onRegenerarTitulo?: () => void;
+  onGuardarTitulo?: (id: string, titulo: string) => Promise<void>;
   onTitularTarjeta?: (id: string, e: React.MouseEvent) => void;
   onSaveEdits?: () => void;
   onResolveHallazgo?: (accion: "aceptar" | "rechazar") => void;
@@ -127,6 +128,55 @@ export type PipelineViewActions = {
   onSetShowAudioResolveModal?: (show: boolean) => void;
   onSetSelectedAudioResolveCode?: (val: string) => void;
 };
+
+function EditorTituloCustodia({ id, titulo, folio, generatingTitle, onRegenerar, onGuardar }: {
+  id: string; titulo: string; folio?: number | string | null; generatingTitle: boolean;
+  onRegenerar?: () => void; onGuardar?: (id: string, titulo: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(titulo);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const inFlight = useRef(false);
+  const cancel = () => { if (!inFlight.current) { setEditing(false); setError(null); } };
+  return (
+    <div className="min-w-0 space-y-2">
+      <h2 className="text-base font-bold font-mono flex items-center gap-2 flex-wrap">
+        <span className="break-words">{folio ? `Folio #${folio} — ` : ""}{titulo.trim() || "Sin título"}</span>
+        <button type="button" onClick={() => onRegenerar?.()} disabled={generatingTitle || editing || saving}
+          title="Regenerar título con IA" aria-label="Regenerar título con IA"
+          className="p-1 hover:bg-zinc-800 rounded text-amber-400 cursor-pointer disabled:opacity-50">
+          <Icons.Sparkles size={14} className={generatingTitle ? "animate-spin" : ""} />
+        </button>
+        {onGuardar && !editing && <button type="button" disabled={generatingTitle || saving}
+          onClick={() => { setDraft(titulo); setError(null); setEditing(true); }}
+          title="Editar título manualmente" aria-label="Editar título manualmente"
+          className="p-1 hover:bg-zinc-800 rounded cursor-pointer disabled:opacity-50">
+          <Icons.Pencil size={14} />
+        </button>}
+      </h2>
+      {editing && <form className="flex flex-wrap items-center gap-2" onSubmit={async (event) => {
+        event.preventDefault();
+        if (!onGuardar || inFlight.current || !draft.trim() || draft.trim().length > 500) return;
+        inFlight.current = true; setSaving(true); setError(null);
+        try { await onGuardar(id, draft.trim()); setEditing(false); }
+        catch (e) { setError(e instanceof Error ? e.message : "No se confirmó el guardado. Reintenta."); }
+        finally { inFlight.current = false; setSaving(false); }
+      }}>
+        <input aria-label="Título de la entrada" autoFocus required maxLength={500} value={draft} disabled={saving}
+          placeholder="Escribe el título" onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); cancel(); } }}
+          className="min-w-0 flex-1 bg-transparent border border-zinc-600 px-2 py-1 text-sm" />
+        <button type="submit" disabled={saving || !draft.trim() || draft.trim().length > 500}
+          className="px-2 py-1 border text-xs font-mono cursor-pointer disabled:opacity-50" style={{borderColor:"var(--khora-accent)",color:"var(--khora-accent)"}}>
+          {saving ? "Guardando…" : "Guardar título"}
+        </button>
+        <button type="button" onClick={cancel} disabled={saving} className="px-2 py-1 text-xs cursor-pointer disabled:opacity-50">Cancelar</button>
+        {error && <span role="alert" className="basis-full text-xs text-red-400">{error}</span>}
+      </form>}
+    </div>
+  );
+}
 
 export function PipelineView({
   state,
@@ -475,28 +525,15 @@ export function PipelineView({
                   className="border-b pb-4 space-y-3"
                   style={{ borderColor: "var(--khora-border)" }}
                 >
-                  <div className="flex justify-between items-center">
-                    <div>
+                  <div className="flex flex-wrap justify-between items-center gap-3">
+                    <div className="min-w-0 flex-1">
                       <span className="text-[10px] font-mono uppercase tracking-widest opacity-60">
                         Mesa de Revisión Sincrónica · {etiquetaModalidadIngreso(selectedItem.modalidad)}
                       </span>
-                      <h2 className="text-base font-bold font-mono flex items-center gap-2">
-                        {selectedItem.folio
-                          ? `Folio #${selectedItem.folio} — `
-                          : ""}
-                        {selectedItem.titulo || selectedItem.id}
-                        <button
-                          onClick={() => actions.onRegenerarTitulo?.()}
-                          disabled={generatingTitle}
-                          title="Regenerar título con IA"
-                          className="p-1 hover:bg-zinc-800 rounded text-amber-400 cursor-pointer disabled:opacity-50"
-                        >
-                          <Icons.Sparkles
-                            size={14}
-                            className={generatingTitle ? "animate-spin" : ""}
-                          />
-                        </button>
-                      </h2>
+                      <EditorTituloCustodia key={selectedId} id={selectedId}
+                        titulo={String(selectedItem.titulo ?? "")} folio={selectedItem.folio}
+                        generatingTitle={generatingTitle} onRegenerar={actions.onRegenerarTitulo}
+                        onGuardar={actions.onGuardarTitulo} />
                     </div>
                     <div className="flex gap-2">
                       <button
