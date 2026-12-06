@@ -166,7 +166,7 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
   const fetchPipeline = useCallback(async () => {
     setLoadingPipeline(true);
     try {
-      const res = await fetch("/api/volcados/pipeline");
+      const res = await fetch("/api/volcados/pipeline", { cache: "no-store" });
       const data = await res.json();
       if (res.ok) {
         const items = data.volcados ?? [];
@@ -278,6 +278,7 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
     inventory = pipelineItems,
   ) => {
     currentSelectedId.current = id;
+    setTitleError(null);
     pendingDownloadId.current = null;
     setPendingDownload(false);
     setSelectedId(id);
@@ -393,32 +394,54 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
     } finally { setExportingMp3(false); }
   }, [exportingMp3, selectedId, selectedItem?.folio, selectedItem?.storage_summary?.legacy_pending_count]);
 
+  const handleGuardarTitulo = async (id: string, titulo: string) => {
+    const res = await fetch("/api/dictado-archivo/titulo", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({id,titulo}),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || data?.id !== id || data?.title !== titulo) {
+      throw new Error(data?.detail || "No se confirmó el guardado del título. Reintenta.");
+    }
+    // The response names the exact entry. A selection change must never rename another entry.
+    setPipelineItems(items => items.map(item => item.id === id ? {...item,titulo:data.title} : item));
+    setSelectedItem(item => item?.id === id ? {...item,titulo:data.title} : item);
+    if (currentSelectedId.current === id) setTitleError(null);
+    // Refresh metadata only. Never reload the original text, selected version or audio player.
+    await fetchPipeline();
+    if (currentSelectedId.current === id) {
+      await Promise.allSettled([
+        fetch(`/api/revision/${id}/compuerta`, {cache:"no-store"}).then(async r => {
+          if (r.ok) { const gate=await r.json(); if (currentSelectedId.current===id) setGateDecision(gate); }
+        }),
+        fetch(`/api/revision/${id}/incidentes`, {cache:"no-store"}).then(async r => {
+          if (r.ok) { const result=await r.json(); if (currentSelectedId.current===id) setIncidentes(result.incidentes || []); }
+        }),
+      ]);
+    }
+  };
+
   const handleRegenerarTitulo = async () => {
     if (!selectedId) return;
+    const id = selectedId;
     setGeneratingTitle(true);
     setTitleError(null);
     try {
       const res = await fetch("/api/dictado-archivo/titulo", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: selectedId,
-          texto: editableTexto || undefined,
-        }),
+        body: JSON.stringify({ id, texto: editableTexto || undefined }),
       });
       const data = await res.json();
       if (res.ok && data.title) {
-        if (selectedItem) {
-          setSelectedItem({ ...selectedItem, titulo: data.title });
-        }
+        setSelectedItem(item => item?.id === id ? {...item,titulo:data.title} : item);
         await fetchPipeline();
-      } else {
-        setTitleError(
-          data.detail || data.error || "No se pudo generar el título",
-        );
+      } else if (currentSelectedId.current === id) {
+        setTitleError(data.detail || data.error || "No se pudo generar el título");
       }
     } catch (err: any) {
-      setTitleError("Error de red: " + (err?.message ?? String(err)));
+      if (currentSelectedId.current === id) setTitleError("Error de red: " + (err?.message ?? String(err)));
     } finally {
       setGeneratingTitle(false);
     }
@@ -661,6 +684,7 @@ export default function CustodiaPage({ legacyEditorEntry = false }: { legacyEdit
           onSetViewMode: setViewMode,
           onEditableTextoChange: setEditableTexto,
           onRegenerarTitulo: handleRegenerarTitulo,
+          onGuardarTitulo: handleGuardarTitulo,
           onSaveEdits: handleSaveEdits,
           onIngestApproved: handleIngestApproved,
           onGlobalSeek: seekAudioGlobally,

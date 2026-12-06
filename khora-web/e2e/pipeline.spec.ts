@@ -6,6 +6,7 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
     let v002Approved = false;
     let v002Ingested = false;
     let v003TituloGenerado = false;
+    let v003TituloManual = "";
 
     // Log console from browser
     page.on("console", (msg) => {
@@ -95,7 +96,7 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
             },
             {
               id: "v-003",
-              titulo: v003TituloGenerado ? "Título Garantizado Generado" : "",
+              titulo: v003TituloManual || (v003TituloGenerado ? "Título Garantizado Generado" : ""),
               recibido_en: "2026-07-28T10:00:00Z",
               estado: "archivado",
               io_id: null,
@@ -123,6 +124,13 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
     // 3. Mock Title Generation API endpoint
     await page.route("**/api/dictado-archivo/titulo", async (route) => {
       const body = route.request().postDataJSON() || {};
+      if (route.request().method() === "PATCH") {
+        if (body.id !== "v-003" || typeof body.titulo !== "string" || !body.titulo.trim()) {
+          await route.fulfill({status:400,json:{error:"titulo_invalido"}}); return;
+        }
+        v003TituloManual=body.titulo.trim();
+        await route.fulfill({status:200,json:{id:body.id,title:v003TituloManual}}); return;
+      }
       console.log("MOCK TITULO API CALLED with body:", body);
       v003TituloGenerado = true;
       await route.fulfill({
@@ -370,6 +378,25 @@ test.describe("Pipeline Control Tower E2E Tests", () => {
 
     // After API response, card should update to new title "Título Garantizado Generado"
     await expect(page.locator("text=Título Garantizado Generado").first()).toBeVisible();
+  });
+
+  test("título manual persistente sin editar contenido ni invocar IA", async ({ page }) => {
+    let manual=0,automatic=0,contentEdits=0;
+    page.on("request", r => {
+      if(r.url().endsWith("/api/dictado-archivo/titulo")) {
+        if(r.method()==="PATCH") manual++;
+        if(r.method()==="POST") automatic++;
+      }
+      if(r.url().endsWith("/api/edicion") && r.method()==="POST") contentEdits++;
+    });
+    await page.getByText("Sin título",{exact:true}).first().click();
+    await page.getByRole("button",{name:"Editar título manualmente"}).click();
+    await page.getByRole("textbox",{name:"Título de la entrada"}).fill("Título elegido por el operador");
+    await page.getByRole("button",{name:"Guardar título"}).click();
+    await expect(page.locator('[data-ui-id="revision.cockpit-header"] h2')).toContainText("Título elegido por el operador");
+    await page.reload();
+    await expect(page.getByText("Título elegido por el operador",{exact:true}).first()).toBeVisible();
+    expect(manual).toBe(1); expect(automatic).toBe(0); expect(contentEdits).toBe(0);
   });
 
   test("11. responsive", async ({ page }) => {
