@@ -14,6 +14,7 @@ const mockVolcados = [
   // 1. volcado archivado
   {
     id: "uuid-1",
+    modalidad: "dictado",
     texto: "Texto archivado",
     texto_original: null,
     sha256: "sha-1",
@@ -39,6 +40,7 @@ const mockVolcados = [
   // 2. volcado pendiente_revision
   {
     id: "uuid-2",
+    modalidad: "cronica",
     texto: "Texto pendiente",
     texto_original: null,
     sha256: "sha-2",
@@ -64,6 +66,7 @@ const mockVolcados = [
   // 3. volcado en_revision
   {
     id: "uuid-3",
+    modalidad: "verbatim_ocp",
     texto: "Texto en revision",
     texto_original: null,
     sha256: "sha-3",
@@ -429,6 +432,10 @@ test("Pipeline Suite", async (t) => {
     const res = await obtenerPipelineAggregated();
     assert.strictEqual(res.total, 12);
     assert.strictEqual(res.volcados.length, 12);
+    assert.strictEqual(res.volcados.find(v=>v.id==="uuid-1")?.modalidad,"dictado");
+    assert.strictEqual(res.volcados.find(v=>v.id==="uuid-2")?.modalidad,"cronica");
+    assert.strictEqual(res.volcados.find(v=>v.id==="uuid-3")?.modalidad,"verbatim_ocp");
+    assert.strictEqual(res.volcados.find(v=>v.id==="uuid-4")?.modalidad,null);
   });
 
   await t.test("2. volcado archivado", async () => {

@@ -57,7 +57,7 @@ function makeDb(state: FakeState) {
       return { rows: state.parts.map((p) => ({ ...p })), rowCount: state.parts.length };
     }
 
-    if (normalized.includes("select id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen from volcado")) {
+    if (normalized.includes("select id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen, modalidad from volcado")) {
       return { rows: state.volume ? [{ ...state.volume }] : [], rowCount: state.volume ? 1 : 0 };
     }
 
@@ -88,6 +88,7 @@ function makeDb(state: FakeState) {
         io_id: null,
         audio_partes: params[14],
         session_id: params[15],
+        modalidad: params[17],
         folio: 1,
         recibido_en: new Date(),
         version_aprobada: null,
@@ -360,6 +361,8 @@ test("CUSTODY-06: text-only capture with a stable session ID archives without in
     assert.equal(state.session?.estado, "complete");
     assert.equal(state.volume?.estado, "en_revision");
     assert.equal(state.volume?.sha256, hash(texto));
+    assert.equal(state.volume?.modalidad,"dictado");
+    assert.equal(result.mode,"dictado");
     assert.equal(state.parts.length, 0);
     assert.equal(state.versions.length, 1);
   } finally {
@@ -569,6 +572,7 @@ test("Verbatim OCP: exact original, distinct provenance, unchanged input source 
     assert.equal("mode" in saved ? saved.mode : undefined, "verbatim_ocp");
     assert.equal(saved.sha256, hash(texto));
     assert.equal(state.volume.origen, "web:ingreso:verbatim-ocp");
+    assert.equal(state.volume.modalidad, "verbatim_ocp");
     assert.equal(state.volume.driver, "texto");
     assert.equal("handoff" in saved ? saved.handoff : undefined, undefined);
     assert.equal(state.log.some(q=>q.sql.includes("insert into integration_handoff")), false);
@@ -577,4 +581,26 @@ test("Verbatim OCP: exact original, distinct provenance, unchanged input source 
     assert.equal(state.volumeInsertCount,1);
     assert.equal(state.volume.origen, "web:ingreso:verbatim-ocp");
   } finally { resetDbForTesting(); }
+});
+
+test("Canonical seal modality: reject mismatched retries and do not relabel ambiguous legacy originals",async()=>{
+  for(const mode of ["dictado","cronica","verbatim_ocp",null] as const){
+    const texto="Texto sintético archivado.";
+    const {state,volcadoId,sessionId}=seedLinkedArchive(texto);
+    state.volume.modalidad=mode;
+    state.volume.origen=mode==="verbatim_ocp"?"web:ingreso:verbatim-ocp":"web";
+    setDbForTesting(makeDb(state) as any);
+    try{
+      const mismatch=mode==="dictado"?"verbatim_ocp":mode==="cronica"?"dictado":mode==="verbatim_ocp"?"dictado":"verbatim_ocp";
+      await assert.rejects(()=>guardarDictado({texto,sessionId,mode:mismatch}),/Conflicto de idempotencia/);
+      assert.equal(state.volumeInsertCount,0);
+      assert.equal(state.volume.modalidad,mode);
+      assert.equal(state.volume.id,volcadoId);
+      if(mode!=="cronica"){
+        const r=await guardarDictado({texto,sessionId,mode:mode??"dictado"});
+        assert.equal(r.idempotent,true);
+        assert.equal(r.mode,mode);
+      }
+    }finally{resetDbForTesting();}
+  }
 });

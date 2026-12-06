@@ -1,5 +1,5 @@
 import { validarArchivoDialogo } from "../dialogo/archivar";
-import { ORIGEN_VERBATIM_OCP } from "../custodia/contrato";
+import { ORIGEN_VERBATIM_OCP, leerModalidadIngreso, type ModoIngreso } from "../custodia/contrato";
 import { encolarTrabajosCaptura } from "./custodia-trabajos";
 // @l0 L0-002-R · @req FIX-DICTADO/D2-D8 · @req TRACE-SESSION/010 · @req REVISION-COCKPIT/REQ-1 · @req FIX-DICTADO/D13 · @req SISTEMA-MENU/E4
 import { randomUUID, createHash } from "crypto";
@@ -19,6 +19,7 @@ const ALTERS = [
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS audio_partes JSONB",
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS session_id TEXT",
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS estado_transcripcion TEXT",
+  "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS modalidad TEXT CONSTRAINT volcado_modalidad_check CHECK (modalidad IN ('dictado', 'cronica', 'verbatim_ocp'))",
   "ALTER TABLE dictado_audio_parte ADD COLUMN IF NOT EXISTS fuente_audio TEXT DEFAULT 'microphone'",
   "ALTER TABLE dictado_audio_parte ADD COLUMN IF NOT EXISTS original_name TEXT",
   "ALTER TABLE dictado_audio_parte ADD COLUMN IF NOT EXISTS mime_type TEXT",
@@ -78,7 +79,7 @@ export async function asegurarColumnasDictado(): Promise<void> {
   if (columnasListas) return;
   const db = getDb();
   try {
-    await db.query("SELECT audio_url, audio_bytes, duracion_seg, fuente, pulido_aplicado, audio_partes, session_id, estado_transcripcion FROM volcado LIMIT 0");
+    await db.query("SELECT audio_url, audio_bytes, duracion_seg, fuente, pulido_aplicado, audio_partes, session_id, estado_transcripcion, modalidad FROM volcado LIMIT 0");
     await db.query("SELECT session_id, volcado_id, estado, total_partes, duracion_seg FROM dictado_session LIMIT 0");
     await db.query("SELECT session_id, volcado_id, part_index, blob_url, blob_path, bytes, sha256, fuente_audio, start_ms, end_ms, duracion_ms, estado_verificacion, original_name, mime_type FROM dictado_audio_parte LIMIT 0");
     columnasListas = true;
@@ -126,7 +127,7 @@ export type EntradaDictado = {
   audioPartes?: AudioParte[] | null;
   estadoTranscripcion?: string | null;
   fuenteEntrada?: "texto" | "microfono" | "chrome_live_caption" | "audio_archivo" | "dialogo" | null;
-  mode?: "cronica" | "verbatim_ocp";
+  mode?: ModoIngreso;
   autoPublish?: boolean;
   publicationIntentId?: string;
   eventTime?: string | null;
@@ -304,7 +305,8 @@ async function guardarDictadoConSesion(
   const client = await db.connect();
   let enTransaccion = false;
   let volcadoIdParaEvento: string = idNuevo;
-  let retorno: { id: string; sha256: string; chars: number; sessionId: string; idempotent: boolean; estado?: string } | null = null;
+  const modalidadSolicitada: ModoIngreso = entrada.mode ?? "dictado";
+  let retorno: { id: string; sha256: string; chars: number; sessionId: string; idempotent: boolean; mode: ModoIngreso | null; estado?: string } | null = null;
   let handoffReceipt: HandoffIntegracionReceipt | null = null;
   let preparar = false;
 
@@ -372,7 +374,7 @@ async function guardarDictadoConSesion(
     const volcadoVinculado = sesionRes.rows[0].volcado_id as string | null;
     if (volcadoVinculado) {
       const existenteRes = await client.query(
-        `SELECT id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen
+        `SELECT id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen, modalidad
          FROM volcado WHERE id = $1 FOR UPDATE`,
         [volcadoVinculado],
       );
@@ -386,8 +388,13 @@ async function guardarDictadoConSesion(
       if (shaTextoExistente !== String(existente.sha256 ?? "").trim().toLowerCase()) {
         throw new Error("Custodia rota: el texto archivado ya no coincide con su SHA-256 sellado.");
       }
+      const modalidadSellada = leerModalidadIngreso(existente.modalidad);
+      // Legacy unknowns remain unknown. A retry is not evidence to reclassify
+      // a sealed record or create a new Crónica publication intent.
       if (
-        (existente.origen === ORIGEN_VERBATIM_OCP) !== (entrada.mode === "verbatim_ocp") ||
+        (modalidadSellada !== null
+          ? modalidadSellada !== modalidadSolicitada
+          : modalidadSolicitada !== "dictado" || existente.origen === ORIGEN_VERBATIM_OCP) ||
         String(existente.session_id ?? "") !== sessionId ||
         createHash("sha256").update(descifrarTexto(String(existente.texto_original ?? existente.texto ?? "")), "utf8").digest("hex") !== sha ||
         normalizarFirmaPartesAudio(existente.audio_partes) !== normalizarFirmaPartesAudio(partesRecibidas)
@@ -409,6 +416,7 @@ async function guardarDictadoConSesion(
         chars: entrada.texto.length,
         sessionId,
         idempotent: true,
+        mode: modalidadSellada,
         estado: String(existente.estado),
       };
     } else {
@@ -417,8 +425,8 @@ async function guardarDictadoConSesion(
       }
       await client.query(
         `INSERT INTO volcado
-         (id, texto, sha256, chars, titulo, origen, driver, usuario, estado, fuente, audio_url, audio_bytes, duracion_seg, pulido_aplicado, audio_partes, session_id, estado_transcripcion)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+         (id, texto, sha256, chars, titulo, origen, driver, usuario, estado, fuente, audio_url, audio_bytes, duracion_seg, pulido_aplicado, audio_partes, session_id, estado_transcripcion, modalidad)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           idNuevo,
           cifrarTexto(entrada.texto),
@@ -437,6 +445,7 @@ async function guardarDictadoConSesion(
           entrada.audioPartes ? JSON.stringify(entrada.audioPartes) : null,
           sessionId,
           entrada.estadoTranscripcion ?? null,
+          modalidadSolicitada,
         ],
       );
 
@@ -463,6 +472,7 @@ async function guardarDictadoConSesion(
         chars: entrada.texto.length,
         sessionId,
         idempotent: false,
+        mode: modalidadSolicitada,
         estado: "archivado",
       };
       preparar = true;
@@ -537,7 +547,7 @@ async function guardarDictadoConSesion(
     chars: retorno.chars,
     sessionId,
     idempotent: retorno.idempotent,
-    ...(entrada.mode === "verbatim_ocp" ? { mode: "verbatim_ocp" as const } : {}),
+    mode: retorno.mode,
     ...(handoffReceipt ? { handoff: handoffReceipt } : {}),
   };
 }
@@ -548,7 +558,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
 
   const sessionId = typeof entrada.sessionId === "string" ? entrada.sessionId.trim() || null : null;
   if (!sessionId) throw new Error("Custodia inválida: toda captura requiere sessionId.");
-  if (entrada.mode !== undefined && entrada.mode !== "cronica" && entrada.mode !== "verbatim_ocp") throw new Error("dictado_mode_invalid");
+  if (entrada.mode !== undefined && leerModalidadIngreso(entrada.mode) === null) throw new Error("dictado_mode_invalid");
   if (entrada.mode === "cronica") {
     if (typeof entrada.autoPublish !== "boolean" || !entrada.publicationIntentId || !entrada.usuario || !entrada.capturedAt || (entrada.eventTime !== null && typeof entrada.eventTime !== "string")) {
       throw new Error("dictado_cronica_handoff_contract_invalid");
@@ -589,8 +599,8 @@ export async function guardarDictado(entrada: EntradaDictado) {
   try {
     await db.query(
       `INSERT INTO volcado
-       (id, texto, sha256, chars, titulo, origen, driver, usuario, estado, fuente, audio_url, audio_bytes, duracion_seg, pulido_aplicado, audio_partes, session_id, estado_transcripcion)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+       (id, texto, sha256, chars, titulo, origen, driver, usuario, estado, fuente, audio_url, audio_bytes, duracion_seg, pulido_aplicado, audio_partes, session_id, estado_transcripcion, modalidad)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
       [
         id,
         cifrarTexto(entrada.texto),
@@ -609,6 +619,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
         entrada.audioPartes ? JSON.stringify(entrada.audioPartes) : null,
         sessionId,
         entrada.estadoTranscripcion ?? null,
+        entrada.mode ?? "dictado",
       ]
     );
 
@@ -653,7 +664,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
       correlacionId,
     });
 
-    return { id, sha256: sha, chars: entrada.texto.length, sessionId, idempotent: false };
+    return { id, sha256: sha, chars: entrada.texto.length, sessionId, idempotent: false, mode: entrada.mode ?? "dictado" };
   } catch (err) {
     await registrarEvento({
       fase: "dictado",

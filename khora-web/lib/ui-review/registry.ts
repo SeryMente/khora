@@ -160,6 +160,7 @@ export const UI_REVIEW_SCENARIOS: Record<string, ScenarioDefinition> = {
       "pipeline.container",
       "pipeline.summary",
       "pipeline.filters",
+      "pipeline.modalidad-filter",
       "pipeline.list"
     ]
   },
@@ -174,6 +175,7 @@ export const UI_REVIEW_SCENARIOS: Record<string, ScenarioDefinition> = {
       "pipeline.container",
       "pipeline.list",
       "pipeline.item-card",
+      "pipeline.item-modalidad",
       "pipeline.drawer",
       "revision.audio-no-localizado"
     ]

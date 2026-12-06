@@ -114,7 +114,11 @@ test("/api/dictado: Crónica exige autenticación y deriva owner de auth(), no d
     assert.equal(calls[4].texto, literal);
     assert.equal(calls[4].usuario, user.email);
     for (const key of ["autoPublish","publicationIntentId","eventTime","capturedAt"]) assert.equal(key in calls[4], false);
-    assert.ok(afterCallbacks.length >= 5);
+    const explicit=await POST(request({texto:"Dictado explícito sintético",sessionId:"07c7a7b5-8c5d-4a84-a371-f9ea3f79126c",mode:"dictado",fuenteEntrada:"texto"}));
+    assert.equal(explicit.status,201);
+    assert.equal(calls[5].mode,"dictado");
+    assert.equal("autoPublish" in calls[5],false);
+    assert.ok(afterCallbacks.length >= 6);
   } finally {
     user = null;
   }
