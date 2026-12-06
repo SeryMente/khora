@@ -1336,7 +1336,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           setError(String(dv?.detail || "Error desconocido") + " " + String(dv?.causa ?? ""));
         } else {
           observarDictado("GUARDADO_DICTADO_COMPLETADO", { outcome: "SUCCESS", durationMs: Date.now() - saveStartedAt, metrics: { response_ok: true, chars_current: texto.length, part_count: partesSubidasRef.current.length } });
-          if(!dv?.id||dv?.sessionId!==payload.sessionId||!/^[a-f0-9]{64}$/i.test(String(dv?.sha256||""))||(payload.mode==="verbatim_ocp"&&dv.mode!=="verbatim_ocp"))throw new Error("Recibo de archivo inválido o modalidad no confirmada");
+          if(!dv?.id||dv?.sessionId!==payload.sessionId||!/^[a-f0-9]{64}$/i.test(String(dv?.sha256||""))||("mode" in payload&&payload.mode==="verbatim_ocp"&&dv.mode!=="verbatim_ocp"))throw new Error("Recibo de archivo inválido o modalidad no confirmada");
           await cerrarSnapshotLocal(ownerRef.current,payload.sessionId!);
           setArchivado(true);
           setCustodiaEstado("Captura cerrada en servidor · "+dv.id+" · "+String(dv.estado||"estado no informado"));
