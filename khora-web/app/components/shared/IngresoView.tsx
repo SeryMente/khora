@@ -105,17 +105,18 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  };
  const manual=useManualIngresoMarks(owner,feedback.profile,(rows,sourceOwner)=>{feedback.setRows(rows,sourceOwner);setFeedbackAck("Marca manual guardada y verificada.");});
  const openFeedback=(target:FeedbackTarget,anchor:HTMLButtonElement)=>{
-   if(feedbackDialog||manual.job)return;
+   if(manual.job)return;
+   if(feedbackDialog){if(feedbackDialog.anchor===anchor)document.getElementById("ingreso-feedback-panel")?.focus({preventScroll:true});return;}
    setFeedbackAck("");setFeedbackDialog({snapshot:snapshotFor(target),anchor});
  };
- const fb=(target:FeedbackTarget)=>owner?<FeedbackIcon target={target} onOpen={openFeedback} expanded={feedbackDialog?.snapshot.target===target} disabled={!feedback.profile||!!feedbackDialog||!!manual.job}/>:null;
+ const fb=(target:FeedbackTarget)=>owner?<FeedbackIcon target={target} onOpen={openFeedback} expanded={feedbackDialog?.snapshot.target===target} disabled={!feedback.profile||!!manual.job||(!!feedbackDialog&&feedbackDialog.snapshot.target!==target)}/>:null;
  const getManual=(target:FeedbackTarget)=>feedback.digest?manualLevel(feedback.rows,session,feedback.digest,target):null;
  const manualCount=(v.cronicaChecklist||[]).filter(t=>getManual(t.id)!==null).length;
  const resolvedCount=(v.cronicaChecklist||[]).filter(t=>{const h=getManual(t.id);return h===null?t.resolved:h>0;}).length;
  const currentManual=manual.job&&manual.job.snapshot.owner===owner&&manual.job.snapshot.sessionId===session&&manual.job.snapshot.text===v.texto&&manual.job.snapshot.title===v.titulo&&manual.job.snapshot.mode===mode?manual.job:null;
  return <main data-ui-id="ingreso.container" className={s.studio}>
   <header className={s.heading}>
-   <div><p className={s.eyebrow}>ESPACIO DE CAPTURA</p><div className={s.feedbackTitleRow}><h1>Ingreso</h1>{fb("pantalla")}</div><p className={s.subtitle}>Dale espacio a lo que piensas.</p></div>
+   <div><p className={s.eyebrow}>ESPACIO DE CAPTURA</p><div className={s.feedbackTitleRow}><h1>Ingreso</h1>{fb("pantalla")}</div><p className={s.subtitle}>Dale espacio a lo que piensas.{owner&&<span className={s.srOnly}> Los pequeños puntos junto a los controles permiten aportar retroalimentación privada.</span>}</p></div>
    {(a.onRecuperar||isReviewMode)&&<button className={s.secondary} onClick={a.onRecuperar} disabled={busy||recording||v.editando} aria-haspopup="dialog"><I.History size={18}/><span>Recuperar capturas</span>{!!v.recuperaciones&&<span className={s.count}>{v.recuperaciones}</span>}</button>}
   </header>
   {owner&&feedback.accessError&&<p className={s.notice} role="status">No se pudo abrir la retroalimentación privada. <button type="button" className={s.quiet} onClick={feedback.retry}>Reintentar acceso</button></p>}
@@ -127,7 +128,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   {mode==="verbatim_ocp"&&<p className={s.verbatimHint}>Instrucciones literales para los frentes de trabajo de OCP. Se archivan como Verbatim OCP, sin activar la publicación de Crónica ni enviar instrucciones a OCP.</p>}
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
    <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div><span>{resolvedCount}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional&&getManual(track.id)===null)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional&&getManual(track.id)===null).length} provisionales</>}{manualCount>0&&<> · {manualCount} manuales</>}</span></div>
-   <p>Guía opcional. La fecha y hora del registro son automáticas; las pistas del relato se recalculan mientras dictas o editas. Marca o desmarca directamente cada pista; usa el icono de comentario para explicar un fallo o precisar el nivel. Las marcas manuales se vinculan a esta revisión. Ninguna bloquea el archivo.</p>
+   <p>Fecha y hora de captura automáticas. Las pistas se recalculan al dictar o editar. Marca o desmarca directamente; el pequeño punto abre su comentario. Las marcas corresponden a esta revisión y no bloquean el archivo.</p>
    <ul>
         {(v.cronicaChecklist||[]).map(track=>{
       const human=getManual(track.id);
