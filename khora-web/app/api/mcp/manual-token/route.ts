@@ -6,7 +6,7 @@ import {
   listManualMcpTokens,
   revokeManualMcpToken,
 } from "@/lib/server/mcp-manual-token";
-import { MANUAL_MCP_DEFAULT_EXPIRY_DAYS, MANUAL_MCP_SCOPES } from "@/lib/server/mcp-manual-token";
+import { MANUAL_MCP_DEFAULT_EXPIRY_DAYS, MANUAL_MCP_SCOPES, manualExpiryPolicy } from "@/lib/mcp-access-policy";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -40,6 +40,7 @@ async function handleGET() {
     {
       scopes_supported: MANUAL_MCP_SCOPES,
       default_expiry_days: MANUAL_MCP_DEFAULT_EXPIRY_DAYS,
+      expiry_policy: { general: manualExpiryPolicy(false), dictado: manualExpiryPolicy(true) },
       tokens,
     },
     { headers: noStore() },
@@ -56,7 +57,7 @@ async function handlePOST(req: NextRequest) {
     return NextResponse.json({ error: "No autenticado" }, { status: 401, headers: noStore() });
   }
 
-  let body: { scopes?: unknown; expires_in_days?: unknown; etiqueta?: unknown };
+  let body: { scopes?: unknown; expires_in_days?: unknown; expires_in_seconds?: unknown; etiqueta?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -70,6 +71,7 @@ async function handlePOST(req: NextRequest) {
       usuario: userEmail,
       scopes: body.scopes,
       expiresInDays: body.expires_in_days,
+      expiresInSeconds: body.expires_in_seconds,
       label: body.etiqueta,
     });
 

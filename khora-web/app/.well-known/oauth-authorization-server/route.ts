@@ -1,6 +1,7 @@
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-3
 import { NextResponse } from "next/server";
 import { getMcpConfig } from "@/lib/server/mcp-config";
+import { MCP_OAUTH_SCOPES } from "@/lib/mcp-access-policy";
 
 export async function GET() {
   const config = getMcpConfig();
@@ -16,7 +17,7 @@ export async function GET() {
     code_challenge_methods_supported: ["S256"],
     authorization_response_iss_parameter_supported: true,
     client_id_metadata_document_supported: true,
-    scopes_supported: ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write", "offline_access"],
+    scopes_supported: MCP_OAUTH_SCOPES,
     grant_types_supported: ["authorization_code", "refresh_token"],
     response_types_supported: ["code"],
     token_endpoint_auth_methods_supported: ["none", "client_secret_post"],

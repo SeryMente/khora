@@ -1,5 +1,6 @@
 // @l0 L0-002 §4 · @req MCP-CFG-01/REQ-1
 import { createHmac, timingSafeEqual } from "node:crypto";
+import { DICTADO_MANUAL_SCOPE, MCP_RESOURCE_SCOPES, manualExpiryPolicy } from "../mcp-access-policy";
 
 export interface McpConfig {
   clientId: string;
@@ -72,10 +73,10 @@ export function getProtectedResourceMetadata(config = getMcpConfig()) {
     authorization_servers: [config.issuer],
     // Manual Bearer issuance is not an OAuth authorization-server scope.
     khora_manual_bearer: {
-      profiles: [{scope:"dictado:read", exclusive:true, expires_in_seconds:86400, read_only:true}],
+      profiles: [{scope:DICTADO_MANUAL_SCOPE, exclusive:true, expires_in_seconds:manualExpiryPolicy(true).default_seconds, min_expires_in_seconds:manualExpiryPolicy(true).min_seconds, max_expires_in_seconds:manualExpiryPolicy(true).max_seconds, read_only:true}],
       control_path:"/sistema/mcp",
     },
-    scopes_supported: ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"],
+    scopes_supported: MCP_RESOURCE_SCOPES,
   };
 }
 

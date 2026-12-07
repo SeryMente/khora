@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REQUIRED_OUTPUT_FORMAT_VERSION } from "../../lib/server/normative-runtime";
 import { describeMcpTool, MCP_TOOL_SCOPES, type McpToolName } from "../../lib/server/mcp-tool-contract";
+import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MCP_RESOURCE_SCOPES, MCP_OAUTH_SCOPES, MANUAL_MCP_SCOPES, hasOwnerReadScope } from "../../lib/mcp-access-policy";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeTools = ["khora_observacion_instantanea", "khora_eventos_desde", "khora_estado_vivo", "khora_eventos_recientes"] as const;
@@ -29,10 +30,11 @@ test("MCP preserves root securitySchemes for all thirty-one tools", () => {
 test("route publishes derived schemas and retains authentication and normative gate", () => {
   const route = fs.readFileSync(path.join(root, "app/api/mcp/route.ts"), "utf8");
   assert.match(route, /setRequestHandler\(ListToolsRequestSchema/);
-  assert.match(route, /toolsList\.push\(describeMcpTool\(name, description, inputSchema\)\)/);
-  assert.match(route, /toolsList\.push\(describeMcpTool\(name, description, effectiveSchema\)\)/);
+  assert.match(route, /toolsList\.push\(describeMcpTool\(name, description, inputSchema, scopeOverride\)\)/);
+  assert.equal([...route.matchAll(/toolsList\.push\(describeMcpTool/g)].length, 1);
+  assert.match(route, /registerTool\(name, description, effectiveSchema/);
   assert.match(route, /const effectiveSchema = withNormTurn\(inputSchema\)/);
-  assert.match(route, /observedHandler\(args, true\)/);
+  assert.match(route, /requireNormativeTurn\(actor, args\._norm_turn_token/);
   assert.match(route, /mcp\/www_authenticate/);
   assert.match(route, /error="insufficient_scope"/);
   assert.match(route, /await assertNormativeTurnOpen/);
@@ -62,48 +64,28 @@ test("one canonical document covers the exact tool catalog and current output ve
 });
 
 
-test("Jules scopes flow through OAuth metadata, consent, token exchange, manual tokens and UI", () => {
-  const checks: Array<[string, string]> = [
-    ["app/.well-known/oauth-authorization-server/route.ts", "jules:read"],
-    ["app/.well-known/oauth-authorization-server/route.ts", "jules:write"],
-    ["app/.well-known/oauth-authorization-server/route.ts", "custodia:metadata:read"],
-    ["app/.well-known/oauth-authorization-server/route.ts", "custodia:content:read"],
-    ["app/.well-known/oauth-authorization-server/route.ts", "custodia:integrity:verify"],
-    ["app/oauth/authorize/page.tsx", "jules:read"],
-    ["app/oauth/authorize/page.tsx", "jules:write"],
-    ["app/oauth/authorize/page.tsx", "custodia:metadata:read"],
-    ["app/oauth/authorize/page.tsx", "custodia:content:read"],
-    ["app/oauth/authorize/page.tsx", "custodia:integrity:verify"],
-    ["app/api/oauth/token/route.ts", "jules:read"],
-    ["app/api/oauth/token/route.ts", "jules:write"],
-    ["app/api/oauth/token/route.ts", "custodia:metadata:read"],
-    ["app/api/oauth/token/route.ts", "custodia:content:read"],
-    ["app/api/oauth/token/route.ts", "custodia:integrity:verify"],
-    ["lib/server/mcp-config.ts", "jules:read"],
-    ["lib/server/mcp-config.ts", "jules:write"],
-    ["lib/server/mcp-config.ts", "custodia:metadata:read"],
-    ["lib/server/mcp-config.ts", "custodia:content:read"],
-    ["lib/server/mcp-config.ts", "custodia:integrity:verify"],
-    ["lib/server/mcp-manual-token.ts", "jules:read"],
-    ["lib/server/mcp-manual-token.ts", "jules:write"],
-    ["lib/server/mcp-manual-token.ts", "custodia:metadata:read"],
-    ["lib/server/mcp-manual-token.ts", "custodia:content:read"],
-    ["lib/server/mcp-manual-token.ts", "custodia:integrity:verify"],
-    ["app/sistema/mcp/page.tsx", "jules:read"],
-    ["app/sistema/mcp/page.tsx", "jules:write"],
-    ["app/sistema/mcp/page.tsx", "custodia:metadata:read"],
-    ["app/sistema/mcp/page.tsx", "custodia:content:read"],
-    ["app/sistema/mcp/page.tsx", "custodia:integrity:verify"],
+test("shared scope policy covers every tool and both credential types without broadening grants", () => {
+  assert.deepEqual(MCP_RESOURCE_SCOPES, ["custodia:metadata:read","custodia:content:read","custodia:integrity:verify","runtime:read","volcados:read","norm:turn","jules:read","jules:write"]);
+  assert.deepEqual(MCP_OAUTH_SCOPES, [...MCP_RESOURCE_SCOPES,"offline_access"]);
+  assert.deepEqual(MANUAL_MCP_SCOPES, [DICTADO_MANUAL_SCOPE,...MCP_RESOURCE_SCOPES]);
+  assert.deepEqual(CUSTODIA_READ_SCOPES, ["custodia:metadata:read","custodia:content:read","custodia:integrity:verify"]);
+  for (const scopes of Object.values(MCP_TOOL_SCOPES)) assert.ok(scopes.every(scope=>MCP_RESOURCE_SCOPES.includes(scope)));
+  for (const scope of MANUAL_MCP_SCOPES) assert.equal(hasOwnerReadScope([scope]), !["jules:read","jules:write","norm:turn"].includes(scope));
+  const usages = [
+    ["app/.well-known/oauth-authorization-server/route.ts","MCP_OAUTH_SCOPES"],
+    ["app/oauth/authorize/page.tsx","MCP_OAUTH_SCOPES"],
+    ["app/api/oauth/token/route.ts","MCP_OAUTH_SCOPES"],
+    ["lib/server/mcp-config.ts","MCP_RESOURCE_SCOPES"],
+    ["lib/server/mcp-manual-token.ts","MANUAL_MCP_SCOPES"],
+    ["app/sistema/mcp/page.tsx","MANUAL_MCP_SCOPES"],
   ];
-  for (const [relative, scope] of checks) {
-    const content = fs.readFileSync(path.join(root, relative), "utf8");
-    assert.ok(content.includes(scope), `${relative} must support ${scope}`);
-  }
-  const page = fs.readFileSync(path.join(root, "app/sistema/mcp/page.tsx"), "utf8");
-  assert.ok(page.includes('const DEFAULT_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"] as const;'));
-  const route = fs.readFileSync(path.join(root, "app/api/mcp/route.ts"), "utf8");
+  for (const [relative, symbol] of usages) assert.ok(fs.readFileSync(path.join(root, relative),"utf8").includes(symbol), relative);
+  const page = fs.readFileSync(path.join(root,"app/sistema/mcp/page.tsx"),"utf8");
+  assert.ok(page.includes("useState<string[]>([...CUSTODIA_READ_SCOPES])"));
+  const route = fs.readFileSync(path.join(root,"app/api/mcp/route.ts"),"utf8");
   assert.match(route, /const julesTool = \(/);
   assert.doesNotMatch(route, /gatedTool\("jules_/);
+  assert.ok(route.includes("MCP_TOOL_SCOPES[name]"));
 });
 
 test("local recovery inventory and synchronization require explicit browser consent and preserve originals",()=>{

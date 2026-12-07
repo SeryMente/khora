@@ -2,6 +2,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, SECONDS_PER_DAY, manualExpiryPolicy, manualExpiryPresets, validManualExpirySeconds } from "@/lib/mcp-access-policy";
 import { recuperarLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { Check, Clock3, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
@@ -27,8 +28,6 @@ interface LocalCapture {
   mode: string; localParts: number; declaredParts: number;
 }
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
-const SUPPORTED_SCOPES = ["dictado:read", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
-const DEFAULT_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"] as const;
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString("es-MX") : "Nunca";
@@ -37,8 +36,13 @@ function formatDate(value: string | null) {
 export default function PaginaMcpRevocacion() {
   const [info, setInfo] = useState<RevocationInfo | null>(null);
   const [tokens, setTokens] = useState<ManualToken[]>([]);
-  const [selectedScopes, setSelectedScopes] = useState<string[]>([...DEFAULT_SCOPES]);
-  const [expiresInDays, setExpiresInDays] = useState(90);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([...CUSTODIA_READ_SCOPES]);
+  const [expiryPreset, setExpiryPreset] = useState(String(MANUAL_MCP_DEFAULT_EXPIRY_SECONDS));
+  const [customDuration, setCustomDuration] = useState("5");
+  const [durationUnit, setDurationUnit] = useState("60");
+  const dictadoOnly = selectedScopes.includes(DICTADO_MANUAL_SCOPE);
+  const expirySeconds = expiryPreset === "custom" ? Number(customDuration) * Number(durationUnit) : Number(expiryPreset);
+  const validExpiry = validManualExpirySeconds(expirySeconds, dictadoOnly);
   const [label, setLabel] = useState("ChatGPT");
   const [issuedToken, setIssuedToken] = useState<{ token: string; bearer: string; expiresAt: string } | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -193,16 +197,16 @@ export default function PaginaMcpRevocacion() {
   }, []);
 
   function toggleScope(scope: string) {
-    if (scope === "dictado:read") {
+    if (scope === DICTADO_MANUAL_SCOPE) {
       setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
-      setExpiresInDays(1);
+      setExpiryPreset(String(dictadoOnly ? 30 * SECONDS_PER_DAY : manualExpiryPolicy(true).default_seconds));
       setLabel("Dictado MCP");
       return;
     }
-    if (selectedScopes.includes("dictado:read")) setExpiresInDays(30);
-    setSelectedScopes((current) => current.includes(scope)
+    if (dictadoOnly) setExpiryPreset(String(30 * SECONDS_PER_DAY));
+    setSelectedScopes(current => current.includes(scope)
       ? current.filter(item => item !== scope)
-      : [...current.filter(item => item !== "dictado:read"), scope]);
+      : [...current.filter(item => item !== DICTADO_MANUAL_SCOPE), scope]);
   }
 
   async function copiar(text: string, tipo: string) {
@@ -221,6 +225,10 @@ export default function PaginaMcpRevocacion() {
       return;
     }
 
+    if (!validExpiry) {
+      setMensaje("Introduce una duración válida dentro del límite de este perfil.");
+      return;
+    }
     setProcesando(true);
     setMensaje("Generando Bearer Token manual...");
     setIssuedToken(null);
@@ -230,7 +238,7 @@ export default function PaginaMcpRevocacion() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scopes: selectedScopes,
-          expires_in_days: selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays),
+          expires_in_seconds: expirySeconds,
           etiqueta: label,
         }),
       });
@@ -376,22 +384,39 @@ export default function PaginaMcpRevocacion() {
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             />
             <select
-              value={selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays)}
-              onChange={(event) => setExpiresInDays(Number(event.target.value))}
+              aria-label="Vigencia del token"
+              value={expiryPreset}
+              onChange={(event) => setExpiryPreset(event.target.value)}
               className="p-3 text-sm border bg-transparent"
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
             >
-              {selectedScopes.includes("dictado:read")
-                ? <option value={1}>24 horas — solo Dictado</option>
-                : <><option value={30}>30 días</option><option value={90}>90 días</option><option value={365}>365 días</option></>}
+              {manualExpiryPresets(dictadoOnly).map(preset => <option key={preset.seconds} value={String(preset.seconds)}>{preset.label}</option>)}
+              <option value="custom">Personalizada</option>
             </select>
           </div>
+          {expiryPreset === "custom" && (
+            <div className="space-y-1">
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <input aria-label="Duración personalizada" type="number" min={1} step={1}
+                  value={customDuration} onChange={event => setCustomDuration(event.target.value)}
+                  className="w-full p-3 text-sm border bg-transparent" style={{ borderColor: "var(--khora-border)" }} />
+                <select aria-label="Unidad de duración" value={durationUnit} onChange={event => setDurationUnit(event.target.value)}
+                  className="p-3 text-sm border bg-transparent" style={{ borderColor: "var(--khora-border)" }}>
+                  <option value="1">Segundos</option><option value="60">Minutos</option>
+                  <option value="3600">Horas</option><option value={String(SECONDS_PER_DAY)}>Días</option>
+                </select>
+              </div>
+              <p className="text-xs opacity-70" role={validExpiry ? undefined : "alert"}>
+                {validExpiry ? "Duración exacta: " + expirySeconds + " s." : "Duración no válida. Máximo: " + (dictadoOnly ? "24 horas." : "365 días.")}
+              </p>
+            </div>
+          )}
 
           <div className="space-y-2">
             <span className="text-xs uppercase opacity-60">Scopes del token</span>
-            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
+            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, hasta 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
             <div className="grid gap-2 sm:grid-cols-3">
-              {SUPPORTED_SCOPES.map((scope) => (
+              {MANUAL_MCP_SCOPES.map((scope) => (
                 <label
                   key={scope}
                   className="flex items-center gap-2 p-3 border text-xs cursor-pointer"
@@ -410,7 +435,7 @@ export default function PaginaMcpRevocacion() {
 
           <button
             onClick={generarToken}
-            disabled={procesando || cargando || selectedScopes.length === 0}
+            disabled={procesando || cargando || selectedScopes.length === 0 || !validExpiry}
             className="w-full p-3 font-bold uppercase text-sm tracking-widest text-white border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             style={{ backgroundColor: "var(--khora-accent)", borderColor: "var(--khora-accent)" }}
           >

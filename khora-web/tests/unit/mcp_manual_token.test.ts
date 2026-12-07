@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
 import { getProtectedResourceMetadata } from "../../lib/server/mcp-config.js";
+import { resolveManualExpirySeconds, manualExpiryPolicy, manualExpiryPresets, MANUAL_MCP_MAX_EXPIRY_SECONDS } from "../../lib/mcp-access-policy.js";
 import { createManualMcpToken, authenticateManualMcpToken } from "../../lib/server/mcp-manual-token.js";
 import { setDbForTesting, resetDbForTesting } from "../../lib/server/neon.js";
 import { GET as getMcpRoute, POST as postMcpRoute } from "../../app/api/mcp/route.js";
@@ -27,6 +28,8 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
         return { rowCount: 1, rows: [{ generacion: 7 }] };
       }
       if (sql.includes("INSERT INTO mcp_manual_tokens")) {
+        assert.match(sql, /NOW\(\) \+ \(\$8::integer \* INTERVAL '1 second'\)/);
+        const emitted = new Date();
         inserted = {
           id: "11111111-1111-1111-1111-111111111111",
           token_prefix: params[1],
@@ -35,8 +38,8 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
           scope: params[4],
           generacion: params[5],
           etiqueta: params[6],
-          emitido_en: new Date(),
-          expira_en: params[7],
+          emitido_en: emitted,
+          expira_en: new Date(emitted.getTime() + params[7] * 1000),
           ultimo_uso_en: null,
           revocado_en: null,
         };
@@ -61,6 +64,14 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
     assert.equal(result.record.generacion, 7);
     assert.equal(inserted.token_prefix, result.token.slice(0, 21));
     assert.notEqual(inserted.token_hash, result.token);
+    assert.equal(result.record.expira_en.getTime() - result.record.emitido_en.getTime(), 90 * 86400 * 1000);
+    for (const seconds of [1, 300, 1800, 3600, 73, MANUAL_MCP_MAX_EXPIRY_SECONDS]) {
+      const issued = await createManualMcpToken({usuario:"operador@khora.app", scopes:["runtime:read"], expiresInSeconds:seconds});
+      assert.equal(issued.record.expira_en.getTime() - issued.record.emitido_en.getTime(), seconds * 1000);
+    }
+    const shortDictado = await createManualMcpToken({usuario:"operador@khora.app", scopes:["dictado:read"], expiresInSeconds:300});
+    assert.equal(shortDictado.record.expira_en.getTime() - shortDictado.record.emitido_en.getTime(), 300000);
+    await assert.rejects(createManualMcpToken({usuario:"operador@khora.app", scopes:["dictado:read"], expiresInSeconds:86401}), /MANUAL_TOKEN_EXPIRY_INVALID/);
 
     const dictado = await createManualMcpToken({
       usuario: "operador@khora.app", scopes: ["dictado:read"], label: "Dictado",
@@ -279,7 +290,7 @@ test("discovery advertises restricted manual Bearer separately from OAuth granta
   const metadata=getProtectedResourceMetadata();
   assert.ok(metadata);
   assert.ok(!metadata.scopes_supported.includes("dictado:read"));
-  assert.deepEqual(metadata.khora_manual_bearer.profiles,[{scope:"dictado:read",exclusive:true,expires_in_seconds:86400,read_only:true}]);
+  assert.deepEqual(metadata.khora_manual_bearer.profiles,[{scope:"dictado:read",exclusive:true,expires_in_seconds:86400,min_expires_in_seconds:1,max_expires_in_seconds:86400,read_only:true}]);
   assert.equal(metadata.khora_manual_bearer.control_path,"/sistema/mcp");
 });
 
@@ -305,4 +316,19 @@ test("manual Dictado credentials fail closed when malformed, expired or revoked 
     active=true;race=true;assert.equal(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)),null);assert.equal(updated,1);
     race=false;assert.ok(await authenticateManualMcpToken("khora_mcp_v1_"+"d".repeat(64)));assert.equal(updated,2);
   }finally{resetDbForTesting()}
+});
+
+
+test("flexible manual lifetime preserves old presets and strict input", () => {
+  assert.deepEqual(manualExpiryPresets(false).map(p=>p.seconds), [300,1800,3600,2592000,7776000,31536000]);
+  assert.deepEqual(manualExpiryPresets(true).map(p=>p.seconds), [300,1800,3600,86400]);
+  for (const days of [30,90,365]) assert.equal(resolveManualExpirySeconds({expiresInDays:days},false), days*86400);
+  assert.equal(resolveManualExpirySeconds({}, false), 90*86400);
+  assert.equal(resolveManualExpirySeconds({}, true), 86400);
+  assert.equal(resolveManualExpirySeconds({expiresInDays:"1"}, true), 86400);
+  for (const profile of [false,true]) {
+    for (const seconds of [1,300,1800,3600,manualExpiryPolicy(profile).max_seconds]) assert.equal(resolveManualExpirySeconds({expiresInSeconds:seconds},profile),seconds);
+    for (const value of [0,-1,1.5,NaN,Infinity,"300",null,{},[],true,manualExpiryPolicy(profile).max_seconds+1]) assert.throws(()=>resolveManualExpirySeconds({expiresInSeconds:value},profile),/MANUAL_TOKEN_EXPIRY_INVALID/);
+    assert.throws(()=>resolveManualExpirySeconds({expiresInDays:30,expiresInSeconds:300},profile),/MANUAL_TOKEN_EXPIRY_INVALID/);
+  }
 });
