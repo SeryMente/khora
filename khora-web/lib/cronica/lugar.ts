@@ -6,7 +6,41 @@ export const CronicaUbicacionSchema=z.discriminatedUnion("source",[
   z.object({source:z.literal("device"),observedAt:timestamp,latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative()}).strict(),
   z.object({source:z.literal("ipv4"),observedAt:timestamp,city:z.string().trim().min(1).max(120),region:z.string().trim().max(20).nullable(),country:z.string().regex(/^[A-Z]{2}$/)}).strict(),
 ]);
-export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable()}).strict();
+export const CronicaDireccionSchema=z.object({value:z.string().trim().min(1).max(300),source:z.enum(["manual","catalogo"])}).strict();
+export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable(),address:CronicaDireccionSchema.optional(),knownPlaceId:z.string().uuid().optional(),addressOmitted:z.boolean().optional()}).strict();
+const AnclaSchema=z.object({latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative()}).strict();
+export const LugarConocidoSchema=z.object({id:z.string().uuid(),name:z.string().trim().min(1).max(160),anchor:AnclaSchema.nullable(),address:z.string().trim().min(1).max(300).optional()}).strict();
+export const CatalogoLugaresSchema=z.array(LugarConocidoSchema).max(500);
+export type LugarConocido=z.infer<typeof LugarConocidoSchema>;
+export type AnclaLugar=z.infer<typeof AnclaSchema>;
+export function anclaLugar(position:CronicaUbicacion|null|undefined):AnclaLugar|null{
+  return position?.source==="device"&&position.accuracyM<=40?{latitude:position.latitude,longitude:position.longitude,accuracyM:position.accuracyM}:null;
+}
+export function distanciaLugar(a:AnclaLugar,b:AnclaLugar):number{
+  const rad=Math.PI/180,dlat=(b.latitude-a.latitude)*rad,dlon=(b.longitude-a.longitude)*rad;
+  const h=Math.sin(dlat/2)**2+Math.cos(a.latitude*rad)*Math.cos(b.latitude*rad)*Math.sin(dlon/2)**2;
+  return 6371000*2*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))));
+}
+export function normalizarNombreLugar(s:string):string{return s.normalize("NFKC").trim().toLocaleLowerCase("es-MX").replace(/\s+/g," ");}
+export function reconocerLugar(position:CronicaUbicacion|null|undefined,places:LugarConocido[],manualName=""):LugarConocido|null{
+  const current=anclaLugar(position);if(!current)return null;
+  const nearby=places.filter(p=>p.anchor&&p.anchor.accuracyM<=40).map(p=>({p,d:distanciaLugar(current,p.anchor!)})).filter(x=>x.d<=60).sort((a,b)=>a.d-b.d);
+  // A conservative suggestion, not a verified physical identity.
+  if(nearby.length!==1||nearby[0].d>30)return null;
+  const p=nearby[0].p;
+  return manualName.trim()&&normalizarNombreLugar(manualName)!==normalizarNombreLugar(p.name)?null:p;
+}
+export function aplicarLugarConocido(current:CronicaLugar,p:LugarConocido):CronicaLugar{
+  const address=current.address?.source==="manual"?current.address:p.address?{value:p.address,source:"catalogo" as const}:undefined;
+  return {...current,name:p.name,knownPlaceId:p.id,address,addressOmitted:false};
+}
+export function recordarCandidato(current:CronicaLugar,id:string):LugarConocido|null{
+  const anchor=anclaLugar(current.position),address=current.address?.value;
+  const name=current.name.trim()||address?.slice(0,160);
+  if(!name||(!anchor&&!address))return null;
+  const parsed=LugarConocidoSchema.safeParse({id,name,anchor,...(address?{address}:{})});
+  return parsed.success?parsed.data:null;
+}
 export type CronicaUbicacion=z.infer<typeof CronicaUbicacionSchema>;
 export type CronicaLugar=z.infer<typeof CronicaLugarSchema>;
 export function formatearUbicacion(p:CronicaUbicacion):string{
