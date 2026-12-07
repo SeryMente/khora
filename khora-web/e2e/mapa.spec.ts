@@ -21,7 +21,7 @@ test.describe('Mapa Visual de Ramificaciones', () => {
     await expect(page.getByText('¿Qué herramienta principal desea explorar primero?')).toBeVisible();
 
     // S-P03
-    await expect(page.getByText('¿Conectar con Notion?')).toBeVisible();
+    await expect(page.getByText('¿Conectar con Notion?')).toHaveCount(0);
   });
 
   test('JAMAS debe renderizar nodos no autorizados (authorized: false)', async ({ page }) => {

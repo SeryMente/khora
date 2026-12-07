@@ -10,9 +10,11 @@ La auditoría inicial fijó `a7cb55683ee4ad2e6f6d7e3c16a6d7635b609e65`. La imple
 
 No hacer cambios en el Entorno Persistente ni crear otro tablero, almacén principal, espejo o documento normativo paralelo para resolver esta responsabilidad.
 
+**Decisión de 2026-12-03 (retirada definitiva).** Notion deja de ser proveedor e integración de KHORA. Este cambio retira la ruta de envío y el trabajo secundario de espejo de Custodia; no crea, reclama, reintenta ni reporta como trabajo vigente esos registros históricos. Se conservan filas, payloads cifrados, originales, versiones, recibos y migraciones históricas sin falsificar sus estados. La cola activa conserva la generación de títulos y el trabajo de MP3. No equivale a replicación física, ni a certificación de despliegue. Las referencias a Notion en crónicas de pruebas o incidentes anteriores son antecedentes, no requisitos operativos vigentes. El retiro transversal de otros componentes se coordina con sus propietarios.
+
 ## 2. Invariantes obligatorios
 
-1. El texto y el audio se conservan aunque fallen transcripción, título, revisión, ingesta o espejo.
+1. El texto y el audio se conservan aunque fallen transcripción, título, revisión, ingesta o servicios secundarios.
 2. Archivar CIERRA una captura; no debe ser el primer momento de persistencia.
 3. Cerrar no aprueba ni ingiere. Solo una versión y SHA-256 ratificados pueden ingerirse.
 4. Audio original y MP3 son objetos diferentes. Nunca reemplazar ni borrar el original por haber generado un MP3.
@@ -48,7 +50,6 @@ No hacer cambios en el Entorno Persistente ni crear otro tablero, almacén princ
 | Revisión visual y sus acciones | `app/sistema/custodia/page.tsx`, `app/components/shared/PipelineView.tsx` |
 | Dominio audio/no-audio | `lib/server/domainAudio.ts` |
 | Generación de títulos | `lib/server/titulos.ts` |
-| Espejo secundario reanudable y verificado | `lib/server/espejoNotion.ts` |
 | Cola durable, leases y reconciliación por propietario | `lib/server/custodia-trabajos.ts` |
 | Ejecutar trabajo acotado con sesión autenticada | `app/api/dictado/reconciliar/route.ts` |
 | Trabajador optativo, sin arranque implícito | `scripts/custodia-worker.ts` |
@@ -90,7 +91,7 @@ Las escrituras solo se consideran locales confirmadas al completar la transacci�
 - `correccion`: deltas exactos; nuevas escrituras de este flujo se cifran.
 - `dictado_mp3`: puntero del derivado vigente, huella original y del manifiesto, número de partes de origen, indicador de captura completa, huella/tamaño MP3, ubicación cifrada, intentos, arrendamiento, próxima ejecución y error saneado.
 - `dictado_mp3_historial`: derivado inmutable por sesión/manifiesto; conserva revisiones anteriores para descargas paginadas fijadas por huella.
-- `dictado_custodia_trabajo`: intención durable de título/espejo, identidad compuesta, propietario, payload cifrado, estado, intentos, lease con UUID, próxima ejecución y resultado cifrado.
+- `dictado_custodia_trabajo`: intención durable de título, identidad compuesta, propietario, payload cifrado, estado, intentos, lease con UUID, próxima ejecución y resultado cifrado.
 
 La migración es aditiva. Los mecanismos de compatibilidad de esquema no autorizan a un agente a ejecutar una migración productiva sin verificar el destino. La credencial de lectura del MCP no ejecuta migraciones.
 
@@ -181,9 +182,9 @@ La interfaz envía versión y huella base. Un conflicto no se trata como éxito 
 
 La vista conecta hallazgos, incidentes y aprobación; el texto accesible usa la versión seleccionada, no v1 fija. La aprobación requiere compuerta vigente y coincidencia de huella; mantener la validación final de ingesta independiente. Certificar carreras de hallazgos/incidentes contra aprobación con PostgreSQL real.
 
-## 12. Espejo, respaldo y retención
+## 12. Respaldo y retención
 
-El espejo Notion sigue siendo secundario: **no es respaldo íntegro del audio**. Su intención se registra durablemente en la transacción de archivo. Antes de crear busca identidad exacta de volcado/versión/huella; una identidad ambigua se bloquea, no se duplica. Divide texto sin recortar espacios, saltos ni pares Unicode, en bloques de hasta 1900 unidades UTF-16, envía lotes de hasta 100 y pagina lecturas. Ante una respuesta de creación o anexado perdida, relee el prefijo ya persistido y continúa desde él. Rechaza contenido ajeno o prefijos divergentes sin borrarlos. Solo marca éxito tras releer todo y verificar la huella UTF-8. Hay timeout de 8 s por petición, separación de 350 ms y presupuesto de 100 llamadas o 240 s por intento; textos que excedan de forma sistemática ese presupuesto necesitan un cursor durable adicional, no una promesa de tamaño ilimitado. La prueba de transporte usa almacenamiento Notion sintético, no una base personal real. La restauración productiva sigue pendiente.
+El espejo Notion fue retirado por decisión del operador de 2026-12-03. No es un respaldo ni proveedor activo. Los trabajos históricos permanecen íntegros; no se reintentan, reclasifican como éxitos ni eliminan. La redundancia independiente de base, objetos y claves exige diseño y evidencia de recuperación propios.
 
 Retención: no hay borrado automático nuevo de originales, checkpoints remotos o versiones. No añadirlo sin decisión explícita del operador. La cola local de partes puede retirarse solo tras confirmación remota; un snapshot local se retira tras comprobar cierre remoto. No usar limpieza del navegador como procedimiento de respaldo.
 
@@ -191,7 +192,7 @@ Para certificar preservación se debe restaurar base, objetos y claves en otro e
 
 ## 13. Seguridad y límites de las garantías
 
-AES-GCM del servidor no es E2E; servicios autorizados pueden recibir texto claro para IA o espejo. El PIN es una compuerta de acceso, no la llave criptográfica del original. Mantener las llaves fuera de Git.
+AES-GCM del servidor no es E2E; servicios autorizados pueden recibir texto claro para IA autorizada. El PIN es una compuerta de acceso, no la llave criptográfica del original. Mantener las llaves fuera de Git.
 
 Las rutas nuevas de checkpoint/MP3 y herramientas de audio verifican propietario. También se añadieron verificaciones a audio original/manifiesto/parte/exportación, lectura de volcado/versiones, edición, revisión, título y detalle de pipeline; el listado principal filtra por propietario antes de descifrar. Esto **no certifica aislamiento multiusuario de toda la aplicación**: revisar especialmente herramientas MCP textuales heredadas, léxico y otras rutas de hallazgos/incidentes no cubiertas por esas guardas. La auditoría de autorizaciones del conjunto sigue pendiente. Los históricos sin dueño verificable se reportan, no se reclaman automáticamente desde herramientas de lectura.
 
@@ -336,9 +337,9 @@ Para rollback, revertir código en una rama revisada; no deshacer migraciones ad
 
 ### Intención durable y ejecución
 
-`guardarDictadoConSesion` encola dentro del mismo `BEGIN`/`COMMIT` que conserva el archivo: título si no lo dio una persona y hay texto, y espejo secundario. Clave: tipo + volcado + versión + SHA-256. Repetir idéntica clave no duplica; un rollback no deja un trabajo huérfano. El payload y el resultado se cifran con la clave de custodia existente. No se añade un proveedor ni almacén principal distinto.
+`guardarDictadoConSesion` encola dentro del mismo `BEGIN`/`COMMIT` que conserva el archivo: solo título si no lo dio una persona y hay texto. Clave: tipo + volcado + versión + SHA-256. Repetir idéntica clave no duplica; un rollback no deja un trabajo huérfano. El payload y el resultado se cifran con la clave de custodia existente. No se añade un proveedor ni almacén principal distinto.
 
-Selección: trabajo del propietario, no completo, vencimiento de backoff cumplido y sin lease vigente; bloqueo `FOR UPDATE SKIP LOCKED` y asignación atómica de lease UUID de 10 minutos. Las actualizaciones finales exigen ese UUID. Estados: pendiente → procesando → completo, o fallido reintentable. Espera: 30 s, 60 s, 120 s… hasta 6 h. El generador MP3 usa igualmente UUID de lease, no compara un timestamp redondeado por el cliente. Un error guarda un código acotado, nunca el mensaje sensible del proveedor. Fallar título/espejo no revierte el original.
+Selección: trabajo de título del propietario, no completo, vencimiento de backoff cumplido y sin lease vigente; bloqueo `FOR UPDATE SKIP LOCKED` y asignación atómica de lease UUID de 10 minutos. Las actualizaciones finales exigen ese UUID. Estados: pendiente → procesando → completo, o fallido reintentable. Espera: 30 s, 60 s, 120 s… hasta 6 h. El generador MP3 usa igualmente UUID de lease, no compara un timestamp redondeado por el cliente. Un error guarda un código acotado, nunca el mensaje sensible del proveedor. Fallar título no revierte el original.
 
 La reconciliación intenta una sesión de audio y hasta dos trabajos secundarios por invocación normal (tope programático cinco). No registra dueño en históricos sin evidencia. Un fallo de audio no borra texto ni impide reintentos secundarios. El historial MP3 conserva copias anteriores; el puntero actual no es una identidad inmutable de descarga.
 
@@ -352,19 +353,19 @@ No se ha activado un proceso productivo, cron o servicio en este cambio. Si el n
 
 ### Acceso durante una captura abierta
 
-El MP3 puede representar un prefijo verificado. Listado, lectura y cabeceras deben informar número de partes e indicador de cierre. Una descarga paginada MCP conserva SHA-256 esperado para no mezclar cortes. El acceso a originales sigue disponible aunque no haya codec, título, transcripción, espejo o MP3. No existe aún una pantalla general certificada de todas las sesiones abiertas históricas: la recuperación actual abre la última, y MCP inventaría sesiones propias; no confundirlo con un catálogo manual universal terminado.
+El MP3 puede representar un prefijo verificado. Listado, lectura y cabeceras deben informar número de partes e indicador de cierre. Una descarga paginada MCP conserva SHA-256 esperado para no mezclar cortes. El acceso a originales sigue disponible aunque no haya codec, título, transcripción o MP3. No existe aún una pantalla general certificada de todas las sesiones abiertas históricas: la recuperación actual abre la última, y MCP inventaría sesiones propias; no confundirlo con un catálogo manual universal terminado.
 
 ## 21. Matriz vigente de cierre y compuertas
 
 | Fila original de §15 | Cambio de este ciclo | Qué falta para certificación universal |
 | --- | --- | --- |
-| 1 · Integración y producción | Suite ampliada y ensayos aislados separados por frontera | PostgreSQL/B2/Notion reales, identidad del commit desplegado y recuperación E2E; Blob legacy solo se vuelve a leer tras reactivación y autorización |
+| 1 · Integración y producción | Suite ampliada y ensayos aislados separados por frontera | PostgreSQL/B2 reales, identidad del commit desplegado y recuperación E2E; Blob legacy solo se vuelve a leer tras reactivación y autorización |
 | 2 · Títulos durables | Cola transaccional, reintentos y protección de título humano | Proveedor real y ejecutor supervisado activo |
 | 3 · MP3/histórico | Descubrimiento de sesiones verificadas sin trabajo, backoff e historial inmutable | Certificar catálogo real, excluir dueños indeterminados y activar ejecutor |
 | 4 · Capturas largas | Se conservan originales; error explícito y límite documentado | Proceso largo/streaming medido para >128 MiB y límites del proveedor |
 | 5 · Chrome/Aisthesis | Compuerta exige cierre con sesión, cuenta final y todas las partes verificadas | Persistencia propia de extensión, manifiesto final con cuenta exacta y ACK estricto; la extensión actual no emite el manifiesto final: el cierre queda bloqueado explícitamente, no se finge compatibilidad |
 | 6 · Autorización heredada | Guardas de propietario en principales rutas de custodia y pipeline | Barrido completo de herramientas textuales y demás endpoints heredados |
-| 7 · Espejo | Cola durable, identidad exacta, texto sin pérdida, paginación y relectura | Integración Notion real, presupuesto para textos extraordinarios y garantía operativa del ejecutor |
+| 7 · Espejo histórico | Retirada de transporte y planificación; preservar filas históricas | Certificar que no se crean, reclaman ni envían trabajos retirados; comprobar preservación de originales y no regresión de títulos/MP3 |
 | 8 · Respaldo | Ensayo aislado de restauración de datos cifrados y necesidad de clave | Restaurar base, B2, Blob histórico y claves en un entorno real independiente; definir retención y supervisión |
 | 9 · Fallos del navegador | IndexedDB real, carreras de clave y pruebas de recarga/red sintéticas | Cuota agotada, perfil privado, cierre forzado y conflictos semánticos entre pestañas soportadas |
 | 10 · Revisión humana | Catálogo/contratos estáticos y prueba de interacción automatizada | Operador presente: interfaz, seguridad y decisión de liberación |

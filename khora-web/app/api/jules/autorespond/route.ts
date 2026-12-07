@@ -3,44 +3,11 @@ export const dynamic = "force-dynamic";
 import { NextResponse } from "next/server";
 import * as crypto from "crypto";
 import { getDb } from "@/lib/server/neon";
-import { listActivities, sendMessage, listSessions, approvePlan } from "@/lib/jules/client";
+import { listActivities, sendMessage, listSessions, approvePlan, getSource } from "@/lib/jules/client";
 import { isSimpleQuestion } from "@/lib/jules/classify";
 import { getGroqResponse } from "@/lib/jules/groq";
 
-const SYSTEM_PROMPT = `Eres el asistente de implementacion de Jules para el proyecto Khora. Tu rol es responder preguntas tecnicas de implementacion de manera concisa y directa. Reglas: (1) Ancla SIEMPRE tu respuesta al prompt original de la tarjeta y al criterio Hecho cuando. (2) Responde solo lo que Jules pregunta — no improvises ni amplies el scope. (3) Ante ambiguedad, elige la opcion mas simple que cumpla el Hecho cuando. (4) Las variables de entorno van en Vercel/env, NUNCA en el codigo. (5) No sugieras dependencias no mencionadas en el prompt.`;
-
-async function getNotionCard(url: string | null) {
-  if (!url) return null;
-
-  // Extraer ID de Notion asumiendo formato URL estándar (el último segmento que termina en hex, o algo de 32 chars)
-  const match = url.match(/([a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})/i);
-  if (!match) return null;
-  const pageId = match[1];
-
-  try {
-    const NOTION_TOKEN = process.env.NOTION_TOKEN;
-    if (!NOTION_TOKEN) return null;
-
-    const headers = {
-      "Authorization": `Bearer ${NOTION_TOKEN}`,
-      "Notion-Version": "2022-06-28",
-      "Content-Type": "application/json"
-    };
-
-    const [pageRes, blocksRes] = await Promise.all([
-      fetch(`https://api.notion.com/v1/pages/${pageId}`, { headers }),
-      fetch(`https://api.notion.com/v1/blocks/${pageId}/children?page_size=100`, { headers })
-    ]);
-
-    if (!pageRes.ok || !blocksRes.ok) return null;
-    const page = await pageRes.json();
-    const blocks = await blocksRes.json();
-    return { page, blocks };
-  } catch (e) {
-    console.error("Error fetching Notion card:", e);
-    return null;
-  }
-}
+const SYSTEM_PROMPT = `Eres el asistente de implementacion de Jules para el proyecto Khora. Tu rol es responder preguntas tecnicas de implementacion de manera concisa y directa. Reglas: (1) Ancla SIEMPRE tu respuesta al prompt original de la sesión y al criterio Hecho cuando. (2) Responde solo lo que Jules pregunta — no improvises ni amplies el scope. (3) Ante ambiguedad, elige la opcion mas simple que cumpla el Hecho cuando. (4) Las variables de entorno van en Vercel/env, NUNCA en el codigo. (5) No sugieras dependencias no mencionadas en el prompt.`;
 
 async function fetchGithubFile(path: string) {
   const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
@@ -65,29 +32,21 @@ function parseFilePaths(text: string): string[] {
   if (!text) return [];
   const regex = /((?:khora-web\/|lib\/|src\/|scripts\/|tests\/|tooling\/)[\w\-\.\/]+(?:ts|tsx|js|jsx|py|json|md))/g;
   const matches = [...text.matchAll(regex)];
-  return [...new Set(matches.map(m => m[1]))];
+  return [...new Set(matches.map(m => m[1]))].filter(path => !path.split("/").some(part => part === ".." || part === ".")).slice(0, 20);
 }
 
-async function getFullContext(notionCard: any, activities: any[], question: string) {
+async function getFullContext(originalPrompt: string, activities: any[], question: string) {
   let contextParts = [];
 
-  const envVars = ["NOTION_TOKEN", "NOTION_ROADMAP_DATABASE_ID", "DATABASE_URL", "GITHUB_WEBHOOK_SECRET", "INTERNAL_TRIGGER_SECRET", "JULES_API_KEY", "VERCEL_TOKEN", "GITHUB_TOKEN"];
+  const envVars = ["DATABASE_URL", "GITHUB_WEBHOOK_SECRET", "INTERNAL_TRIGGER_SECRET", "JULES_API_KEY", "VERCEL_TOKEN", "GITHUB_TOKEN"];
   contextParts.push(`\n## METADATA DEL SISTEMA\nVariables de entorno disponibles en Vercel:\n${envVars.join(", ")}\nRegla: todas van en Vercel, NUNCA en el codigo fuente.`);
 
-  if (notionCard) {
-    contextParts.push(`\n## TARJETA NOTION\nPropiedades:\n${JSON.stringify(notionCard.page.properties, null, 2)}\nBloques:\n${JSON.stringify(notionCard.blocks.results, null, 2)}`);
-
-    // Parse files from properties stringified
-    const cardText = JSON.stringify(notionCard);
-    const filesToFetch = parseFilePaths(cardText);
-
-    for (const file of filesToFetch) {
-      if (file === "ARCHITECTURE.md") continue; // Fetched explicitly
-      const content = await fetchGithubFile(file);
-      if (content) {
-        contextParts.push(`\n## ARCHIVO: ${file}\n${content}`);
-      }
-    }
+  contextParts.push("\n## ENCARGO ORIGINAL DE JULES\n" + originalPrompt);
+  const filesToFetch = parseFilePaths(originalPrompt);
+  for (const file of filesToFetch) {
+    if (file === "ARCHITECTURE.md") continue;
+    const content = await fetchGithubFile(file);
+    if (content) contextParts.push("\n## ARCHIVO: " + file + "\n" + content);
   }
 
   const archMd = await fetchGithubFile("ARCHITECTURE.md");
@@ -154,12 +113,25 @@ export async function POST(req: Request) {
     let keepFetching = true;
 
     const activeApiSessions = [];
+    const checkedSources = new Map<string, boolean>();
+    async function belongsToKhora(source: string | undefined): Promise<boolean> {
+      if (!source) return false;
+      if (!checkedSources.has(source)) {
+        try {
+          const repo = (await getSource(source)).githubRepo;
+          checkedSources.set(source, repo?.owner.toLowerCase() === "serymente" && repo?.repo.toLowerCase() === "khora");
+        } catch {
+          checkedSources.set(source, false);
+        }
+      }
+      return checkedSources.get(source) === true;
+    }
 
     while (keepFetching) {
       const julesRes = await listSessions(100, pageToken);
       if (julesRes.sessions) {
          for (const s of julesRes.sessions) {
-             if (s.state !== 'COMPLETED' && s.state !== 'FAILED') {
+             if (s.state !== 'COMPLETED' && s.state !== 'FAILED' && await belongsToKhora(s.sourceContext?.source)) {
                  activeApiSessions.push(s);
              }
          }
@@ -178,7 +150,7 @@ export async function POST(req: Request) {
 
     // 2. Fetch pending sessions
     let query = `
-      SELECT id, jules_session_id, tarjeta_url
+      SELECT id, jules_session_id
       FROM jules_sessions
       WHERE state = 'AWAITING_USER_FEEDBACK'
     `;
@@ -203,6 +175,11 @@ export async function POST(req: Request) {
       }
 
       try {
+        const originalPrompt = activeApiSessions.find(s => s.id === session.jules_session_id)?.prompt;
+        if (!originalPrompt?.trim()) {
+          skipped++;
+          continue; // Never invent the original assignment or approve a plan without it.
+        }
         const activitiesRes = await listActivities(session.jules_session_id);
         const activities = activitiesRes.activities || [];
 
@@ -298,8 +275,7 @@ export async function POST(req: Request) {
           continue;
         }
 
-        const notionCard = await getNotionCard(session.tarjeta_url);
-        const fullContext = await getFullContext(notionCard, activities, question);
+        const fullContext = await getFullContext(originalPrompt, activities, question);
         const promptOverride = `${SYSTEM_PROMPT}\n\n=== CONTEXTO ===\n${fullContext}`;
 
         const groqAnswer = await getGroqResponse(question, promptOverride);

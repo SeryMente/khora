@@ -50,7 +50,7 @@ const rawCanonicalUrl =
   const redirectUris = redirectUrisRaw
     .split(",")
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter(uri => Boolean(uri) && !isRetiredProviderRedirect(uri));
   const readonlyDatabaseUrl = process.env.KHORA_READONLY_DATABASE_URL;
 
   return {
@@ -135,14 +135,20 @@ function base64url(input: string | Buffer): string {
   return Buffer.from(input).toString("base64url");
 }
 
+/** Historical provider callbacks are denied even if a stale static setting lists them. */
+export function isRetiredProviderRedirect(uri: string): boolean {
+  try {
+    const host = new URL(uri).hostname.toLowerCase().replace(/\.$/, "");
+    return ["notion.com", "notion.so"].some(domain => host === domain || host.endsWith("." + domain));
+  } catch {
+    return false;
+  }
+}
+
 export function isAllowedDynamicRedirect(uri: string): boolean {
   try {
     const url = new URL(uri);
     const host = url.hostname.toLowerCase();
-    const notionHttps = url.protocol === "https:" &&
-      (host === "notion.com" || host.endsWith(".notion.com") || host === "notion.so" || host.endsWith(".notion.so"));
-    if (notionHttps && !url.username && !url.password) return true;
-
     // Native desktop clients may use only an exact IPv4 loopback callback.
     // No localhost aliases, LAN addresses, custom paths, query, fragment or credentials.
     return url.protocol === "http:" &&

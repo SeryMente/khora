@@ -2,7 +2,7 @@ import { registrarEventoServicio } from "@/lib/server/service-observability";
 import { withHttpDiagnostics } from "@/lib/server/mcp-diagnostic-boundary";
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-6
 import { NextRequest, NextResponse } from "next/server";
-import { getMcpConfig, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
+import { getMcpConfig, isRetiredProviderRedirect, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
 import {
   obtenerCodigoAutorizacionValido,
   marcarCodigoComoUsado,
@@ -74,6 +74,9 @@ async function handlePOST(req: NextRequest) {
   const clientSecret = formData.get("client_secret")?.toString() || "";
   const publicChatGptClient = isChatGptClient(clientId);
   const redirectUriForClient = formData.get("redirect_uri")?.toString();
+  if (redirectUriForClient && isRetiredProviderRedirect(redirectUriForClient)) {
+    return NextResponse.json({ error: "invalid_grant", error_description: "Invalid grant", _diagnostic_code: "OAUTH_REDIRECT_MISMATCH" }, { status: 400 });
+  }
   const dynamicClient = validateDynamicClient(clientId, config.jwtSecret, redirectUriForClient);
 
   if (!clientId || (!publicChatGptClient && !dynamicClient && (clientId !== config.clientId || clientSecret !== config.clientSecret))) {
