@@ -55,3 +55,155 @@ jobs:
       - run: npm run ui-review:check
       - run: npm run ui:contract
       - run: npm run test:unit
+
+  # Isolated evidence only. This branch is not a release or an infrastructure change.
+  mcp-postgres-isolated:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mcp_fixture
+          POSTGRES_PASSWORD: mcp_fixture_only
+          POSTGRES_DB: mcp_fixture
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mcp_fixture -d mcp_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 15
+    defaults:
+      run:
+        working-directory: khora-web
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgres://mcp_fixture:mcp_fixture_only@localhost:5432/mcp_fixture
+      KHORA_READONLY_DATABASE_URL: postgres://mcp_fixture:mcp_fixture_only@localhost:5432/mcp_fixture
+      MCP_ALLOWED_EMAIL: owner@example.invalid
+      MCP_CANONICAL_URL: https://mcp-fixture.example.invalid/api/mcp
+      MCP_OAUTH_CLIENT_ID: fixture-client
+      MCP_OAUTH_CLIENT_SECRET: fixture-secret
+      MCP_OAUTH_REDIRECT_URIS: http://localhost:3000/callback
+      MCP_JWT_SECRET: fixture-jwt-secret-not-for-production-00000000
+      PLAYWRIGHT_TEST_RUN: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm ci
+      - name: Apply exact three existing migrations and execute real module/transport tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > .mcp-postgres-proof.ts <<'TS'
+          import assert from "node:assert/strict";
+          import { readFileSync } from "node:fs";
+          import { setTimeout as sleep } from "node:timers/promises";
+          import { getDb } from "./lib/server/neon";
+          import { createManualMcpToken, authenticateManualMcpToken, listManualMcpTokens, revokeManualMcpToken } from "./lib/server/mcp-manual-token";
+          import { obtenerGeneracionRevocacion, obtenerInfoRevocacionUsuario, revocarAccesoUsuario } from "./lib/server/oauth";
+          import { MCP_TOOL_SCOPES, DICTADO_MCP_TOOLS } from "./lib/server/mcp-tool-contract";
+          import { POST } from "./app/api/mcp/route";
+          import { NextRequest } from "next/server";
+
+          const owner = "owner@example.invalid", alias = "OWNER@example.invalid", other = "other@example.invalid";
+          const endpoint = "https://mcp-fixture.example.invalid/api/mcp";
+          let checks = 0;
+          function pass(name: string) { checks++; console.log("PASS " + name); }
+          async function call(token: string, method = "tools/list", params: unknown = {}) {
+            return POST(new NextRequest(endpoint, {
+              method: "POST",
+              headers: { authorization: "Bearer " + token, accept: "application/json, text/event-stream", "content-type": "application/json", "mcp-protocol-version": "2025-03-26" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+            }));
+          }
+          async function json(response: Response) {
+            const body = await response.text();
+            const raw = body.trim().startsWith("{") ? body : body.split(/\r?\n/).find(line => line.startsWith("data: "))?.slice(6);
+            assert.ok(raw, "Expected JSON or MCP SSE");
+            return JSON.parse(raw);
+          }
+          async function main() {
+            assert.equal(process.env.DATABASE_URL, "postgres://mcp_fixture:mcp_fixture_only@localhost:5432/mcp_fixture");
+            const db = getDb();
+            try {
+              for (const f of ["011_oauth.sql","024_oauth_scopes.sql","027_manual_mcp_tokens.sql"]) {
+                await db.query(readFileSync("db/migrations/" + f, "utf8"));
+              }
+              pass("schema: exact existing migrations");
+              for (const seconds of [300,1800,3600,73,31536000]) {
+                const result = await createManualMcpToken({ usuario: owner, scopes:["runtime:read"], expiresInSeconds: seconds });
+                assert.equal(result.record.expira_en.getTime() - result.record.emitido_en.getTime(), seconds * 1000);
+                const stored = await db.query("SELECT token_hash, token_prefix FROM mcp_manual_tokens WHERE id=$1", [result.record.id]);
+                assert.ok(stored.rows[0].token_hash !== result.token && /^[0-9a-f]{64}$/.test(stored.rows[0].token_hash));
+                assert.ok(await authenticateManualMcpToken(result.token));
+                pass("real duration " + seconds + "s, hash-backed access");
+              }
+              for (const days of [30,90,365]) {
+                const result = await createManualMcpToken({ usuario:owner, scopes:["runtime:read"], expiresInDays:days });
+                assert.equal(result.record.expira_en.getTime() - result.record.emitido_en.getTime(), days * 86400000);
+                pass("legacy duration " + days + "d");
+              }
+              const allScopes = [...new Set(Object.values(MCP_TOOL_SCOPES).flat())];
+              const broad = await createManualMcpToken({ usuario:alias, scopes:allScopes, expiresInSeconds:300 });
+              assert.equal(broad.record.usuario, owner);
+              const broadResponse = await call(broad.token);
+              assert.equal(broadResponse.status,200);
+              const broadNames = (await json(broadResponse)).result.tools.map((t:any)=>t.name).sort();
+              assert.deepEqual(broadNames,Object.keys(MCP_TOOL_SCOPES).sort());
+              pass("31 tools discovered through real transport and SQL");
+              const dictado = await createManualMcpToken({ usuario:alias, scopes:["dictado:read"], expiresInSeconds:300 });
+              const dictadoResponse=await call(dictado.token);
+              assert.equal(dictadoResponse.status,200);
+              const restricted = (await json(dictadoResponse)).result.tools;
+              assert.deepEqual(restricted.map((t:any)=>t.name).sort(),[...DICTADO_MCP_TOOLS].sort());
+              assert.ok(restricted.every((t:any)=>t.securitySchemes[0].scopes.join(" ")==="dictado:read"));
+              const denial=await json(await call(dictado.token,"tools/call",{name:"khora_leer_volcado",arguments:{id:"synthetic"}}));
+              assert.ok(denial.error || denial.result?.isError);
+              await assert.rejects(createManualMcpToken({usuario:owner,scopes:["dictado:read"],expiresInSeconds:86401}),/MANUAL_TOKEN_EXPIRY_INVALID/);
+              await assert.rejects(createManualMcpToken({usuario:other,scopes:["runtime:read"],expiresInSeconds:300}),/MCP_GLOBAL_READ_OWNER_REQUIRED/);
+              pass("Dictado exact seven tools, exclusive, no out-of-scope call");
+              assert.ok((await listManualMcpTokens(alias)).some(r=>r.id===dictado.record.id));
+              assert.equal(await revokeManualMcpToken(other,dictado.record.id),false);
+              assert.equal(await revokeManualMcpToken(alias,dictado.record.id),true);
+              assert.equal(await authenticateManualMcpToken(dictado.token),null);
+              assert.equal((await call(dictado.token)).status,401);
+              assert.ok(!(await listManualMcpTokens(alias)).some(r=>r.id===dictado.record.id));
+              pass("individual revocation, canonical owner, isolation, 401");
+              const short = await createManualMcpToken({ usuario:owner, scopes:["dictado:read"], expiresInSeconds:1 });
+              await sleep(1300);
+              assert.equal(await authenticateManualMcpToken(short.token),null);
+              assert.equal((await call(short.token)).status,401);
+              assert.ok(!(await listManualMcpTokens(owner)).some(r=>r.id===short.record.id));
+              pass("real one-second expiration and denied HTTP after deadline");
+              for (const [i,user] of [owner,alias,other].entries()) {
+                await db.query("INSERT INTO oauth_refresh_tokens (token_hash,usuario,resource,scope,expira_en) VALUES ($1,$2,$3,$4,NOW()+INTERVAL '1 day')", ["synthetic-hash-"+i,user,endpoint,"jules:read"]);
+              }
+              const outsider = await createManualMcpToken({usuario:other,scopes:["jules:read"],expiresInSeconds:300});
+              const oldGen=await obtenerGeneracionRevocacion(owner);
+              const oldAliasGen=await obtenerGeneracionRevocacion(alias);
+              const otherGen=await obtenerGeneracionRevocacion(other);
+              assert.equal((await revocarAccesoUsuario(alias)).generacion,oldGen+1);
+              assert.equal(await obtenerGeneracionRevocacion(alias),oldAliasGen+1);
+              assert.equal(await obtenerGeneracionRevocacion(other),otherGen);
+              assert.equal((await obtenerInfoRevocacionUsuario(alias)).generacion,oldGen+1);
+              const remaining=await db.query("SELECT usuario FROM oauth_refresh_tokens");
+              assert.deepEqual(remaining.rows.map(r=>r.usuario),[other]);
+              assert.equal((await call(broad.token)).status,401);
+              assert.equal((await call(outsider.token)).status,200);
+              assert.equal((await listManualMcpTokens(alias)).length,0);
+              pass("global generation revocation, transaction, legacy alias, third-party isolation");
+              console.log("POSTGRES_REAL_PASS " + checks + "/" + checks);
+            } finally { await db.end(); }
+          }
+          main().catch(error => { console.error("POSTGRES_REAL_FAIL", error instanceof Error ? error.message : "unknown"); process.exitCode=1; });
+          TS
+          timeout 90s node --import tsx .mcp-postgres-proof.ts
+          rm -f .mcp-postgres-proof.ts
