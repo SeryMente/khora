@@ -24,7 +24,7 @@ import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
 import { enviarEventosObservabilidadDictado, registrarEventoObservabilidadDictado, type DictadoObservationOptions } from "../../../lib/client/dictado-observability";
 import { registerKhoraLockCheckpoint, reportKhoraActivity } from "../AutoLockProvider";
 import { analizarChecklistCronica, previsualizarChecklistCronica } from "@/lib/cronica/checklist";
-import { CronicaUbicacionSchema, CatalogoLugaresSchema, lugarConfirmado, reconocerLugar, aplicarLugarConocido, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
+import { CronicaUbicacionSchema, CatalogoLugaresSchema, CronicaSugerenciaSchema, anclaLugar, lugarConfirmado, reconocerLugar, aplicarLugarConocido, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
 
 
 type Estado = "inactivo" | "dictando";
@@ -101,6 +101,11 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const ubicacionEpoch=useRef(0);
   const ubicacionTaskRef=useRef<Promise<void>|null>(null);
   const ubicacionAutomaticaRef=useRef("");
+  const [geoapifyPermitido,setGeoapifyPermitido]=useState(false);
+  const geoapifyPermisoRef=useRef({owner:"",enabled:false});
+  const geoapifyIntentoRef=useRef("");
+  const geoapifyTaskRef=useRef<Promise<void>|null>(null);
+  const [geoapifyAviso,setGeoapifyAviso]=useState("");
   const localizarLugarRef=useRef<(automatico?:boolean)=>Promise<void>>(async()=>{});
   const archivePreparingRef=useRef(false);
   const [lugaresConocidos,setLugaresConocidos]=useState<LugarConocido[]>([]);
@@ -108,7 +113,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [catalogoPendiente,setCatalogoPendiente]=useState(false);
   const catalogoEpoch=useRef(0);
   const sincronizarLugar=(value:CronicaLugar|null)=>{cronicaLugarRef.current=value;setCronicaLugar(value);};
-  const cancelarUbicacion=()=>{ubicacionEpoch.current++;ubicacionTaskRef.current=null;setUbicando(false);setUbicacionAviso("");};
+  const cancelarUbicacion=()=>{ubicacionEpoch.current++;ubicacionTaskRef.current=null;geoapifyTaskRef.current=null;setUbicando(false);setUbicacionAviso("");setGeoapifyAviso("");};
   useEffect(()=>()=>{ubicacionEpoch.current++;},[]);
   const historicalTimeMissingRef = useRef(false);
   const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value); };
@@ -1266,11 +1271,16 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       const sid=sesionIdRef.current,owner=ownerRef.current;
       archivePreparingRef.current=true;setGuardando(true);
       try{
-        if(ubicacionTaskRef.current){setAviso("Completando datos opcionales del lugar…");await ubicacionTaskRef.current;}
+        if(ubicacionTaskRef.current||geoapifyTaskRef.current){
+          setAviso("Completando datos opcionales del lugar…");
+          let timer:ReturnType<typeof setTimeout>|undefined;
+          try{await Promise.race([Promise.allSettled([ubicacionTaskRef.current,geoapifyTaskRef.current]),new Promise<void>(resolve=>{timer=setTimeout(resolve,5000);})]);}finally{if(timer)clearTimeout(timer);}
+        }
         if(sid!==sesionIdRef.current||owner!==ownerRef.current||vistaVivaRef.current.archivado||modoRegistroRef.current!=="cronica")return;
         const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
         if(!current.address&&!current.addressOmitted){
-          const input=window.prompt("¿Conoces la dirección exacta del lugar? Es opcional. Escribe calle, número y localidad si los tienes; Cancelar o dejar vacío archiva sin dirección.","");
+          const suggestion=current.suggestedAddress?.positionAt===current.position?.observedAt?current.suggestedAddress?.value:undefined;
+          const input=window.prompt(suggestion?"Geoapify sugiere esta dirección aproximada. Confírmala o corrígela. Cancelar o dejar vacío archiva sin dirección.":"¿Conoces la dirección exacta del lugar? Es opcional. Escribe calle, número y localidad si los tienes; Cancelar o dejar vacío archiva sin dirección.",suggestion||"");
           const value=(input||"").trim().slice(0,300);
           sincronizarLugar({...current,...(value?{address:{value,source:"manual" as const},addressOmitted:false}:{addressOmitted:true})});
         }
@@ -1579,7 +1589,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     modoRegistroRef.current = "dictado";setModoRegistro("dictado");
     autoPublishRef.current = true;setAutoPublishState(true);
     publicationIntentIdRef.current = "";historicalTimeMissingRef.current=false;sincronizarCapturedAt(null);
-    cancelarUbicacion();sincronizarLugar(null);ubicacionAutomaticaRef.current="";setCatalogoPendiente(false);setCatalogoAviso("");
+    cancelarUbicacion();sincronizarLugar(null);ubicacionAutomaticaRef.current="";geoapifyIntentoRef.current="";setCatalogoPendiente(false);setCatalogoAviso("");
     parteConsecutivaRef.current = 1;
     partesSubidasRef.current = [];
     partesRawRef.current = [];
@@ -1748,6 +1758,46 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if(modoRegistro==="cronica"&&custodiaOwner)void loadCatalog();
     return()=>{catalogoEpoch.current++;};
   },[modoRegistro,custodiaOwner]);
+  useEffect(()=>{
+    let enabled=false;
+    try{enabled=!!custodiaOwner&&localStorage.getItem("khora-cronica-geoapify-consent-v1:"+custodiaOwner)==="yes";}catch{}
+    geoapifyPermisoRef.current={owner:custodiaOwner,enabled};setGeoapifyPermitido(enabled);setGeoapifyAviso("");
+  },[custodiaOwner]);
+  const permisoGeo=()=>geoapifyPermisoRef.current.owner===ownerRef.current&&geoapifyPermisoRef.current.enabled;
+  const completarDireccion=():Promise<void>=>{
+    const current=cronicaLugarRef.current,position=current?.position;
+    const sid=sesionIdRef.current,owner=ownerRef.current,epoch=ubicacionEpoch.current;
+    if(!puedeEditarLugar()||!permisoGeo()||!sid||!owner||current?.address||current?.addressOmitted||current?.suggestedAddress||position?.source!=="device"||!anclaLugar(position))return Promise.resolve();
+    if(geoapifyTaskRef.current)return geoapifyTaskRef.current;
+    const identity=owner+":"+sid;if(geoapifyIntentoRef.current===identity)return Promise.resolve();
+    geoapifyIntentoRef.current=identity;
+    const vigente=()=>epoch===ubicacionEpoch.current&&sid===sesionIdRef.current&&owner===ownerRef.current&&permisoGeo()&&puedeEditarLugar()&&cronicaLugarRef.current?.position?.observedAt===position.observedAt&&!cronicaLugarRef.current?.address&&!cronicaLugarRef.current?.addressOmitted;
+    const task=(async()=>{
+      setGeoapifyAviso("Buscando una dirección aproximada…");
+      try{
+        await guardarCheckpoint(true);
+        if(!vigente())return;
+        const r=await fetch("/api/dictado/lugares/reverse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:sid,positionAt:position.observedAt,consent:true}),signal:AbortSignal.timeout(6500)});
+        if(!vigente())return;
+        const body=r.ok?await r.json():null;if(!vigente())return;
+        const suggestion=CronicaSugerenciaSchema.safeParse(body?.suggestion);
+        if(suggestion.success&&body?.status==="sugerida"&&suggestion.data.positionAt===position.observedAt){
+          const latest=cronicaLugarRef.current;if(!latest)return;
+          sincronizarLugar({...latest,suggestedAddress:suggestion.data});
+          setGeoapifyAviso("Dirección sugerida; confírmala al archivar o edítala ahora.");
+        }else setGeoapifyAviso(body?.status==="no_configurada"?"Geoapify aún no está configurado. Puedes indicar la dirección manualmente.":"No se obtuvo una dirección suficientemente precisa. Puedes indicarla al archivar.");
+      }catch{if(vigente())setGeoapifyAviso("La búsqueda de dirección no está disponible; el archivo continúa.");}
+      finally{if(epoch===ubicacionEpoch.current&&sid===sesionIdRef.current)geoapifyTaskRef.current=null;}
+    })();
+    geoapifyTaskRef.current=task;return task;
+  };
+  const cambiarPermisoGeo=(enabled:boolean)=>{
+    if(!puedeEditarLugar()||archivePreparingRef.current)return;
+    const owner=ownerRef.current;geoapifyPermisoRef.current={owner,enabled};setGeoapifyPermitido(enabled);
+    try{if(enabled)localStorage.setItem("khora-cronica-geoapify-consent-v1:"+owner,"yes");else localStorage.removeItem("khora-cronica-geoapify-consent-v1:"+owner);}catch{}
+    if(!enabled){setGeoapifyAviso("");return;}
+    if(!ubicacionTaskRef.current&&!recuperadaDeRef.current)void completarDireccion();
+  };
   const cambiarNombreLugar=(name:string)=>{
     if(!puedeEditarLugar())return;
     const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
@@ -1792,7 +1842,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if(!puedeEditarLugar())return;
     const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
     ubicacionAutomaticaRef.current=ownerRef.current+":"+sesionIdRef.current;
-    cancelarUbicacion();sincronizarLugar({...current,position:null,knownPlaceId:undefined,...(current.address?.source==="catalogo"?{address:undefined}:{})});
+    cancelarUbicacion();sincronizarLugar({...current,position:null,knownPlaceId:undefined,suggestedAddress:undefined,...(current.address?.source==="catalogo"?{address:undefined}:{})});
   };
   const localizarLugar=(automatico=false):Promise<void>=>{
     if(!puedeEditarLugar())return Promise.resolve();
@@ -1822,12 +1872,13 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         if(!vigente())return;
         if(result.success){
           const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
-          sincronizarLugar({...current,position:result.data});
+          sincronizarLugar({...current,position:result.data,suggestedAddress:undefined});
           setUbicacionAviso(result.data.source==="device"?"Ubicación del dispositivo obtenida.":"Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.");
-          const catalog=await catalogPromise;if(!vigente()||!catalog)return;
+          const catalog=await catalogPromise;if(!vigente())return;
           const latest=cronicaLugarRef.current;if(!latest)return;
-          const known=reconocerLugar(result.data,catalog,latest.name);
+          const known=reconocerLugar(result.data,catalog||[],latest.name);
           if(known&&!latest.knownPlaceId){sincronizarLugar(aplicarLugarConocido(latest,known));setUbicacionAviso("Lugar conocido reconocido automáticamente.");}
+          if(vigente()&&!cronicaLugarRef.current?.address&&permisoGeo())await completarDireccion();
         }else setUbicacionAviso("No hay ubicación disponible. Escribe el nombre del lugar; se conserva cualquier lectura previa.");
       }finally{if(epoch===ubicacionEpoch.current){ubicacionTaskRef.current=null;setUbicando(false);}}
     })();
@@ -1848,7 +1899,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       />
       <IngresoView
       state={{
-        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaLugar,ubicando,ubicacionAviso,lugaresConocidos,catalogoAviso,catalogoPendiente,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
+        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaLugar,ubicando,ubicacionAviso,lugaresConocidos,catalogoAviso,catalogoPendiente,geoapifyPermitido,geoapifyAviso,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
         custodiaEstado,custodiaReady:!!custodiaOwner,custodiaPreparando,recuperando,recuperaciones:recoveryItems.length,stream:streamAudio,
         titulo,
         texto,
@@ -1884,7 +1935,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         onIniciarEdicion: iniciarEdicionInSitu,
         onModeChange: cambiarModalidad,
         onAutoPublishChange: cambiarAutoPublicacion,
-        onNombreLugarChange:cambiarNombreLugar,onLocalizarLugar:()=>void localizarLugar(),onQuitarUbicacion:quitarUbicacion,onDireccionLugarChange:cambiarDireccionLugar,onSeleccionarLugar:seleccionarLugar,onOlvidarLugar:id=>void olvidarLugar(id),onReintentarCatalogo:()=>void reintentarCatalogo(),
+        onNombreLugarChange:cambiarNombreLugar,onLocalizarLugar:()=>void localizarLugar(),onQuitarUbicacion:quitarUbicacion,onDireccionLugarChange:cambiarDireccionLugar,onSeleccionarLugar:seleccionarLugar,onOlvidarLugar:id=>void olvidarLugar(id),onReintentarCatalogo:()=>void reintentarCatalogo(),onPermisoGeoChange:cambiarPermisoGeo,
         onTextoChange: (value) => { if(!guardando&&!archivado&&!recuperando){if(value.trim())marcarCapturaIniciada();handleTextoChange(value);} },
         onGenerarTitulo: generarTituloConIA,
         onIniciar: iniciar,
