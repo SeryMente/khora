@@ -105,6 +105,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const geoapifyPermisoRef=useRef({owner:"",enabled:false});
   const geoapifyIntentoRef=useRef("");
   const geoapifyTaskRef=useRef<Promise<void>|null>(null);
+  const geoapifyAbortRef=useRef<AbortController|null>(null);
   const [geoapifyAviso,setGeoapifyAviso]=useState("");
   const localizarLugarRef=useRef<(automatico?:boolean)=>Promise<void>>(async()=>{});
   const archivePreparingRef=useRef(false);
@@ -113,8 +114,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [catalogoPendiente,setCatalogoPendiente]=useState(false);
   const catalogoEpoch=useRef(0);
   const sincronizarLugar=(value:CronicaLugar|null)=>{cronicaLugarRef.current=value;setCronicaLugar(value);};
-  const cancelarUbicacion=()=>{ubicacionEpoch.current++;ubicacionTaskRef.current=null;geoapifyTaskRef.current=null;setUbicando(false);setUbicacionAviso("");setGeoapifyAviso("");};
-  useEffect(()=>()=>{ubicacionEpoch.current++;},[]);
+  const cancelarUbicacion=()=>{ubicacionEpoch.current++;ubicacionTaskRef.current=null;geoapifyAbortRef.current?.abort();geoapifyAbortRef.current=null;geoapifyTaskRef.current=null;setUbicando(false);setUbicacionAviso("");setGeoapifyAviso("");};
+  useEffect(()=>()=>{ubicacionEpoch.current++;geoapifyAbortRef.current?.abort();},[]);
   const historicalTimeMissingRef = useRef(false);
   const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value); };
   const [soportado, setSoportado] = useState(true);
@@ -1277,6 +1278,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           try{await Promise.race([Promise.allSettled([ubicacionTaskRef.current,geoapifyTaskRef.current]),new Promise<void>(resolve=>{timer=setTimeout(resolve,5000);})]);}finally{if(timer)clearTimeout(timer);}
         }
         if(sid!==sesionIdRef.current||owner!==ownerRef.current||vistaVivaRef.current.archivado||modoRegistroRef.current!=="cronica")return;
+        cancelarUbicacion(); // Do not allow a late provider result to change the archive decision.
         const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
         if(!current.address&&!current.addressOmitted){
           const suggestion=current.suggestedAddress?.positionAt===current.position?.observedAt?current.suggestedAddress?.value:undefined;
@@ -1284,7 +1286,6 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           const value=(input||"").trim().slice(0,300);
           sincronizarLugar({...current,...(value?{address:{value,source:"manual" as const},addressOmitted:false}:{addressOmitted:true})});
         }
-        cancelarUbicacion();
       }finally{archivePreparingRef.current=false;setGuardando(false);}
     }
     archiveInFlightRef.current=true;
@@ -1771,13 +1772,14 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if(geoapifyTaskRef.current)return geoapifyTaskRef.current;
     const identity=owner+":"+sid;if(geoapifyIntentoRef.current===identity)return Promise.resolve();
     geoapifyIntentoRef.current=identity;
-    const vigente=()=>epoch===ubicacionEpoch.current&&sid===sesionIdRef.current&&owner===ownerRef.current&&permisoGeo()&&puedeEditarLugar()&&cronicaLugarRef.current?.position?.observedAt===position.observedAt&&!cronicaLugarRef.current?.address&&!cronicaLugarRef.current?.addressOmitted;
+    const controller=new AbortController();geoapifyAbortRef.current=controller;
+    const vigente=()=>!controller.signal.aborted&&epoch===ubicacionEpoch.current&&sid===sesionIdRef.current&&owner===ownerRef.current&&permisoGeo()&&puedeEditarLugar()&&cronicaLugarRef.current?.position?.observedAt===position.observedAt&&!cronicaLugarRef.current?.address&&!cronicaLugarRef.current?.addressOmitted;
     const task=(async()=>{
       setGeoapifyAviso("Buscando una dirección aproximada…");
       try{
         await guardarCheckpoint(true);
         if(!vigente())return;
-        const r=await fetch("/api/dictado/lugares/reverse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:sid,positionAt:position.observedAt,consent:true}),signal:AbortSignal.timeout(6500)});
+        const r=await fetch("/api/dictado/lugares/reverse",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:sid,positionAt:position.observedAt,consent:true}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(6500)])});
         if(!vigente())return;
         const body=r.ok?await r.json():null;if(!vigente())return;
         const suggestion=CronicaSugerenciaSchema.safeParse(body?.suggestion);
@@ -1787,7 +1789,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           setGeoapifyAviso("Dirección sugerida; confírmala al archivar o edítala ahora.");
         }else setGeoapifyAviso(body?.status==="no_configurada"?"Geoapify aún no está configurado. Puedes indicar la dirección manualmente.":"No se obtuvo una dirección suficientemente precisa. Puedes indicarla al archivar.");
       }catch{if(vigente())setGeoapifyAviso("La búsqueda de dirección no está disponible; el archivo continúa.");}
-      finally{if(epoch===ubicacionEpoch.current&&sid===sesionIdRef.current)geoapifyTaskRef.current=null;}
+      finally{if(geoapifyAbortRef.current===controller){geoapifyAbortRef.current=null;geoapifyTaskRef.current=null;}}
     })();
     geoapifyTaskRef.current=task;return task;
   };
@@ -1795,13 +1797,13 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if(!puedeEditarLugar()||archivePreparingRef.current)return;
     const owner=ownerRef.current;geoapifyPermisoRef.current={owner,enabled};setGeoapifyPermitido(enabled);
     try{if(enabled)localStorage.setItem("khora-cronica-geoapify-consent-v1:"+owner,"yes");else localStorage.removeItem("khora-cronica-geoapify-consent-v1:"+owner);}catch{}
-    if(!enabled){setGeoapifyAviso("");return;}
+    if(!enabled){geoapifyAbortRef.current?.abort();setGeoapifyAviso("");return;}
     if(!ubicacionTaskRef.current&&!recuperadaDeRef.current)void completarDireccion();
   };
   const cambiarNombreLugar=(name:string)=>{
     if(!puedeEditarLugar())return;
     const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
-    sincronizarLugar({...current,name:name.slice(0,160),knownPlaceId:undefined,...(current.address?.source==="catalogo"?{address:undefined,addressOmitted:false}:{})});
+    sincronizarLugar({...current,name:name.slice(0,160),knownPlaceId:undefined,rememberPlace:true,...(current.address?.source==="catalogo"?{address:undefined,addressOmitted:false}:{})});
   };
   const cambiarDireccionLugar=(value:string)=>{
     if(!puedeEditarLugar())return;
@@ -1812,7 +1814,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if(!puedeEditarLugar())return;
     const p=lugaresConocidos.find(x=>x.id===id);if(!p)return;
     const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
-    sincronizarLugar(aplicarLugarConocido({...current,address:undefined},p));
+    sincronizarLugar(aplicarLugarConocido({...current,address:undefined,rememberPlace:true},p));
   };
   const olvidarLugar=async(id:string)=>{
     if(!puedeEditarLugar()||!lugaresConocidos.some(p=>p.id===id)||!window.confirm("¿Quitar este lugar de tu catálogo? Las crónicas anteriores no cambian."))return;
@@ -1822,7 +1824,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       if(!r.ok||!(await r.json()).ok)throw Error("catalogo");
       if(owner!==ownerRef.current)return;
       setLugaresConocidos(v=>v.filter(p=>p.id!==id));
-      if(sid===sesionIdRef.current&&cronicaLugarRef.current?.knownPlaceId===id)sincronizarLugar({...cronicaLugarRef.current,knownPlaceId:undefined});
+      if(sid===sesionIdRef.current&&cronicaLugarRef.current?.knownPlaceId===id)sincronizarLugar({...cronicaLugarRef.current,knownPlaceId:undefined,rememberPlace:false});
       setCatalogoAviso("Lugar retirado del catálogo.");
     }catch{if(owner===ownerRef.current)setCatalogoAviso("No se confirmó la eliminación del lugar.");}
   };
@@ -1872,7 +1874,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         if(!vigente())return;
         if(result.success){
           const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
-          sincronizarLugar({...current,position:result.data,suggestedAddress:undefined});
+          // A fresh device fix must not inherit a previously inferred place or address.
+          const next:CronicaLugar=current.knownPlaceId&&current.position?{...current,name:"",knownPlaceId:undefined,...(current.address?.source==="catalogo"?{address:undefined}:{})}:current;
+          sincronizarLugar({...next,position:result.data,suggestedAddress:undefined});
           setUbicacionAviso(result.data.source==="device"?"Ubicación del dispositivo obtenida.":"Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.");
           const catalog=await catalogPromise;if(!vigente())return;
           const latest=cronicaLugarRef.current;if(!latest)return;

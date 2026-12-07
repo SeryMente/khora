@@ -23,12 +23,12 @@ export function sugerenciaGeoapify(raw:unknown,p:PosicionDispositivo):CronicaSug
   if(!/\d/.test(v.housenumber))return null;
   return CronicaSugerenciaSchema.parse({value:v.formatted,source:"geoapify",positionAt:p.observedAt});
 }
-export async function consultarGeoapify(p:PosicionDispositivo,key:string,request:typeof fetch=fetch):Promise<CronicaSugerencia|null>{
-  if(!key.trim()||!anclaLugar(p))return null;
+export async function consultarGeoapify(p:PosicionDispositivo,key:string,request:typeof fetch=fetch,signal?:AbortSignal):Promise<CronicaSugerencia|null>{
+  if(!key.trim()||!anclaLugar(p)||signal?.aborted)return null;
   const url=new URL("https://api.geoapify.com/v1/geocode/reverse");
   url.search=new URLSearchParams({lat:p.latitude.toFixed(5),lon:p.longitude.toFixed(5),format:"json",lang:"es",limit:"1",type:"building",apiKey:key});
   try{
-    const r=await request(url,{method:"GET",cache:"no-store",redirect:"error",signal:AbortSignal.timeout(3500),headers:{Accept:"application/json"}});
+    const r=await request(url,{method:"GET",cache:"no-store",redirect:"error",signal:signal?AbortSignal.any([signal,AbortSignal.timeout(3500)]):AbortSignal.timeout(3500),headers:{Accept:"application/json"}});
     if(!r.ok)return null;
     return sugerenciaGeoapify(await r.json(),p);
   }catch{return null;} // Never log a URL containing private coordinates or an API key.

@@ -26,8 +26,9 @@ export async function reservarConsultaGeo(owner:string,sessionId:string):Promise
  }catch(e){await c.query("ROLLBACK").catch(()=>undefined);throw e;}finally{c.release();}
 }
 export type GeoapifyResultado={status:"sugerida"|"omitida"|"sin_resultado"|"no_configurada"|"limite"|"no_disponible";suggestion?:CronicaSugerencia};
-export async function direccionDeCaptura(owner:string,sessionId:string,positionAt:string):Promise<GeoapifyResultado>{
- const key=process.env.GEOAPIFY_API_KEY?.trim();if(!key)return {status:"no_configurada"};
+export async function direccionDeCaptura(owner:string,sessionId:string,positionAt:string,signal?:AbortSignal):Promise<GeoapifyResultado>{
+ const key=process.env.GEOAPIFY_API_KEY?.trim();if(!key||key==="[SENSITIVE]")return {status:"no_configurada"};
+ if(signal?.aborted)return {status:"omitida"};
  // The only accepted location is the latest encrypted checkpoint of an open owned Crónica.
  try{
   const r=await getDb().query(`SELECT c.snapshot FROM dictado_session s JOIN LATERAL
@@ -39,8 +40,10 @@ export async function direccionDeCaptura(owner:string,sessionId:string,positionA
   const age=Date.now()-Date.parse(positionAt);if(!Number.isFinite(age)||age< -60000||age>600000)return {status:"omitida"};
   const places=await listarLugares(owner);
   if(reconocerLugar(l.position,places,l.name)?.address||places.some(p=>p.id===l.knownPlaceId&&!!p.address))return {status:"omitida"};
+  if(signal?.aborted)return {status:"omitida"};
   if(!await reservarConsultaGeo(owner,sessionId))return {status:"limite"};
-  const suggestion=await consultarGeoapify(l.position,key);
+  if(signal?.aborted)return {status:"omitida"};
+  const suggestion=await consultarGeoapify(l.position,key,fetch,signal);
   return suggestion?{status:"sugerida",suggestion}:{status:"sin_resultado"};
  }catch{return {status:"no_disponible"};}
 }

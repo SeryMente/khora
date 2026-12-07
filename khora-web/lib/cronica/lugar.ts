@@ -8,7 +8,7 @@ export const CronicaUbicacionSchema=z.discriminatedUnion("source",[
 ]);
 export const CronicaDireccionSchema=z.object({value:z.string().trim().min(1).max(300),source:z.enum(["manual","catalogo"])}).strict();
 export const CronicaSugerenciaSchema=z.object({value:z.string().trim().min(1).max(300),source:z.literal("geoapify"),positionAt:timestamp}).strict();
-export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable(),address:CronicaDireccionSchema.optional(),knownPlaceId:z.string().uuid().optional(),addressOmitted:z.boolean().optional(),suggestedAddress:CronicaSugerenciaSchema.optional()}).strict();
+export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable(),address:CronicaDireccionSchema.optional(),knownPlaceId:z.string().uuid().optional(),addressOmitted:z.boolean().optional(),suggestedAddress:CronicaSugerenciaSchema.optional(),rememberPlace:z.boolean().optional()}).strict().refine(l=>!l.suggestedAddress||(l.position?.source==="device"&&l.position.observedAt===l.suggestedAddress.positionAt),{message:"sugerencia_de_otra_posicion"});
 const AnclaSchema=z.object({latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative()}).strict();
 export const LugarConocidoSchema=z.object({id:z.string().uuid(),name:z.string().trim().min(1).max(160),anchor:AnclaSchema.nullable(),address:z.string().trim().min(1).max(300).optional()}).strict();
 export const CatalogoLugaresSchema=z.array(LugarConocidoSchema).max(500);
@@ -36,6 +36,7 @@ export function aplicarLugarConocido(current:CronicaLugar,p:LugarConocido):Croni
   return {...current,name:p.name,knownPlaceId:p.id,address,addressOmitted:false,...(address?{suggestedAddress:undefined}:{})};
 }
 export function recordarCandidato(current:CronicaLugar,id:string):LugarConocido|null{
+  if(current.rememberPlace===false)return null;
   const anchor=anclaLugar(current.position),address=current.address?.value;
   const name=current.name.trim()||address?.slice(0,160);
   if(!name||(!anchor&&!address))return null;

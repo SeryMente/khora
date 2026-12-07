@@ -35,3 +35,10 @@ test("Geoapify: destino fijo, no redirect ni caché, máximo un intento y fallba
  assert.equal(await consultarGeoapify(pos,"synthetic-key",network),null);
  assert.ok(GEOAPIFY_LIMITS.global24h<3000);assert.ok(GEOAPIFY_LIMITS.minIntervalMs>=200);
 });
+
+test("Geoapify: sugerencia debe corresponder a la posición de esta captura y no reaprender un lugar eliminado",()=>{
+ const suggestion=sugerenciaGeoapify({results:[good]},pos)!;
+ assert.equal(CronicaLugarSchema.safeParse({name:"Lugar",position:null,suggestedAddress:suggestion}).success,false);
+ assert.equal(CronicaLugarSchema.safeParse({name:"Lugar",position:{...pos,observedAt:"2026-12-07T12:10:00Z"},suggestedAddress:suggestion}).success,false);
+ assert.equal(recordarCandidato({name:"Lugar",position:pos,rememberPlace:false},"d6c49a94-aa0b-4ea0-b5ee-c6eab2a7f262"),null);
+});
