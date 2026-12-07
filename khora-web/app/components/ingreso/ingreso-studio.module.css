@@ -146,8 +146,3 @@
   .feedbackDialog{border-color:CanvasText;box-shadow:none}
 }
 .verbatimHint{font-size:12px;color:var(--studio-muted);margin:0 0 14px;line-height:1.5}
-
-/* Quiet local signal advisories share the existing waveform, not a new toolbar. */
-.audioActivity{display:flex;flex-direction:column;align-items:center;min-width:0}
-.audioSignalWarning{max-width:140px;font-size:12px;line-height:1.35;text-align:center;font-weight:600;overflow-wrap:anywhere}
-.audioSignalWarning:empty{display:none}
