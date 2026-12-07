@@ -1268,7 +1268,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       try{
         if(ubicacionTaskRef.current){setAviso("Completando datos opcionales del lugar…");await ubicacionTaskRef.current;}
         if(sid!==sesionIdRef.current||owner!==ownerRef.current||vistaVivaRef.current.archivado||modoRegistroRef.current!=="cronica")return;
-        const current=cronicaLugarRef.current||{name:"",position:null};
+        const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
         if(!current.address&&!current.addressOmitted){
           const input=window.prompt("¿Conoces la dirección exacta del lugar? Es opcional. Escribe calle, número y localidad si los tienes; Cancelar o dejar vacío archiva sin dirección.","");
           const value=(input||"").trim().slice(0,300);
@@ -1750,18 +1750,18 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   },[modoRegistro,custodiaOwner]);
   const cambiarNombreLugar=(name:string)=>{
     if(!puedeEditarLugar())return;
-    const current=cronicaLugarRef.current||{name:"",position:null};
+    const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
     sincronizarLugar({...current,name:name.slice(0,160),knownPlaceId:undefined,...(current.address?.source==="catalogo"?{address:undefined,addressOmitted:false}:{})});
   };
   const cambiarDireccionLugar=(value:string)=>{
     if(!puedeEditarLugar())return;
-    const current=cronicaLugarRef.current||{name:"",position:null};
+    const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
     sincronizarLugar({...current,address:value.trim()?{value:value.slice(0,300),source:"manual"}:undefined,addressOmitted:false});
   };
   const seleccionarLugar=(id:string)=>{
     if(!puedeEditarLugar())return;
     const p=lugaresConocidos.find(x=>x.id===id);if(!p)return;
-    const current=cronicaLugarRef.current||{name:"",position:null};
+    const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
     sincronizarLugar(aplicarLugarConocido({...current,address:undefined},p));
   };
   const olvidarLugar=async(id:string)=>{
@@ -1790,7 +1790,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   };
   const quitarUbicacion=()=>{
     if(!puedeEditarLugar())return;
-    const current=cronicaLugarRef.current||{name:"",position:null};
+    const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
     ubicacionAutomaticaRef.current=ownerRef.current+":"+sesionIdRef.current;
     cancelarUbicacion();sincronizarLugar({...current,position:null,knownPlaceId:undefined,...(current.address?.source==="catalogo"?{address:undefined}:{})});
   };
@@ -1821,7 +1821,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         }
         if(!vigente())return;
         if(result.success){
-          const current=cronicaLugarRef.current||{name:"",position:null};
+          const current:CronicaLugar=cronicaLugarRef.current||{name:"",position:null};
           sincronizarLugar({...current,position:result.data});
           setUbicacionAviso(result.data.source==="device"?"Ubicación del dispositivo obtenida.":"Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.");
           const catalog=await catalogPromise;if(!vigente()||!catalog)return;
