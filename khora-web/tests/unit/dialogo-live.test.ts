@@ -92,3 +92,46 @@ test("repeated provider failures are bounded and leave a source-specific fallbac
   assert.deepEqual(done.failedSources,["microphone"]);
   assert.deepEqual(done.failed.microphone,[1]);
 });
+
+test("closing a timed-out lane aborts outstanding work, rejects stale windows, and cannot deliver late ASR",async()=>{
+  let release!:()=>void,started!:()=>void,signal:AbortSignal|undefined;
+  const held=new Promise<void>(resolve=>release=resolve);
+  const entered=new Promise<void>(resolve=>started=resolve);
+  const delivered:SegmentoCrudoDialogo[]=[];
+  let calls=0;
+  const queue=new ColasDialogoVivo({maxRetries:2,maxQueuedPerSource:2,onSegments:segments=>delivered.push(...segments),
+    send:async(window,requestSignal)=>{
+      calls++;signal=requestSignal;started();await held;
+      return {fuente:window.fuente,sequence:window.sequence,segmentos:[{start_ms:0,end_ms:500,texto:"respuesta tardía"}]};
+    }});
+  assert.equal(queue.enqueue(win("microphone",1)),true);
+  await entered;
+  assert.equal(queue.enqueue(win("microphone",2)),true);
+  const cutoff=await queue.waitForIdle(5);
+  assert.equal(cutoff.timedOut,true);
+  assert.deepEqual(cutoff.failedSources,["microphone"]);
+  queue.close();queue.close();
+  assert.equal(signal?.aborted,true);
+  assert.equal(queue.enqueue(win("chrome_tab",1)),false);
+  release();
+  const final=await queue.waitForIdle(1000);
+  assert.equal(final.timedOut,false);
+  assert.deepEqual(final.failed.microphone,[1,2]);
+  assert.equal(calls,1);
+  assert.deepEqual(delivered,[]);
+});
+
+test("closing during provider backoff does not issue another request or deliver a stale result",async()=>{
+  let release!:()=>void,entered!:()=>void;
+  const sleeping=new Promise<void>(resolve=>release=resolve);
+  const backoff=new Promise<void>(resolve=>entered=resolve);
+  let calls=0;
+  const queue=new ColasDialogoVivo({maxRetries:2,onSegments:()=>assert.fail("closed lane delivered ASR"),
+    sleep:async()=>{entered();await sleeping;},
+    send:async()=>{calls++;throw Object.assign(Error("unavailable"),{status:503});}});
+  queue.enqueue(win("chrome_tab",1));await backoff;
+  queue.close();release();
+  const result=await queue.waitForIdle(1000);
+  assert.equal(result.timedOut,false);assert.equal(calls,1);
+  assert.deepEqual(result.failed.chrome_tab,[1]);
+});
