@@ -32,7 +32,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeMcpTool, DICTADO_MCP_TOOLS, type McpToolName } from "@/lib/server/mcp-tool-contract";
+import { describeMcpTool, preferCanonicalMcpTools, DICTADO_MCP_TOOLS, MCP_TOOL_SCOPES, type McpToolName } from "@/lib/server/mcp-tool-contract";
 import { normativeReceiptSchema } from "@/lib/server/normative-receipt-schema";
 import {
   toolKhoraResumen,
@@ -44,7 +44,8 @@ import {
 import { toolKhoraUiReview } from "@/lib/server/mcp-ui-review";
 import { toolKhoraEstadoVivo, toolKhoraEventosRecientes, toolKhoraObservacionInstantanea, toolKhoraEventosDesde } from "@/lib/server/mcp-observability";
 import { assertNormativeTurnOpen, openNormativeTurn, applyNormativePrinciple, verifyNormativeTurn, releaseNormativeTurn } from "@/lib/server/mcp-normative";
-import { authenticateManualMcpToken, MANUAL_MCP_TOKEN_PREFIX, DICTADO_MANUAL_SCOPE } from "@/lib/server/mcp-manual-token";
+import { authenticateManualMcpToken, MANUAL_MCP_TOKEN_PREFIX } from "@/lib/server/mcp-manual-token";
+import { DICTADO_MANUAL_SCOPE, MCP_RESOURCE_SCOPES, hasOwnerReadScope, type ManualMcpScope } from "@/lib/mcp-access-policy";
 import { getCurrentSiSnapshot, getCurrentMethodologySnapshot, getCurrentVerifierInfo } from "@/lib/server/norm-check";
 import { assertNormativeRuntimeContext, REASONING_MODES, REQUIRED_OUTPUT_FORMAT_VERSION, REQUIRED_PLATFORM, type ReasoningMode } from "@/lib/server/normative-runtime";
 
@@ -203,15 +204,14 @@ async function handleMcpRequest(req: NextRequest) {
   if (
     !actor ||
     !Number.isSafeInteger(tokenGeneration) ||
-    (!dictadoOnly && !scopes.includes("custodia:metadata:read") && !scopes.includes("custodia:content:read") && !scopes.includes("custodia:integrity:verify") && !scopes.includes("volcados:read") && !scopes.includes("runtime:read") && !scopes.includes("norm:turn") && !scopes.includes("jules:read") && !scopes.includes("jules:write"))
+    (!dictadoOnly && !MCP_RESOURCE_SCOPES.some(scope => scopes.includes(scope)))
   ) {
     return makeUnauthorizedResponse(config);
   }
 
   // Every read-capable identity is pinned to the single configured Custodia owner.
   // Tool SQL predicates remain mandatory; this is the global authentication boundary.
-  const ownerReadScopes = new Set([DICTADO_MANUAL_SCOPE, "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read"]);
-  if (scopes.some((scope) => ownerReadScopes.has(scope))) {
+  if (hasOwnerReadScope(scopes)) {
     if (actor.trim().toLowerCase() !== config.allowedEmail.trim().toLowerCase()) {
       return NextResponse.json(
         { error: "forbidden", error_description: "Read access is restricted to the configured owner", _diagnostic_code: "MCP_GLOBAL_READ_OWNER_REQUIRED" },
@@ -221,7 +221,7 @@ async function handleMcpRequest(req: NextRequest) {
     actor = config.allowedEmail;
   }
 
-  const requireScope = (scope: typeof DICTADO_MANUAL_SCOPE | "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify" | "volcados:read" | "runtime:read" | "norm:turn" | "jules:read" | "jules:write") =>
+  const requireScope = (scope: ManualMcpScope) =>
     scopes.includes(scope)
       ? null
       : scopeFailure(config, scope, correlation_id);
@@ -254,68 +254,50 @@ async function handleMcpRequest(req: NextRequest) {
   installMcpDiagnostics(mcpServer.server, correlation_id, registrarEventoServicio);
   const toolsList: ReturnType<typeof describeMcpTool>[] = [];
 
-  const gatedTool = (
-    name: McpToolName,
-    description: string,
-    inputSchema: z.ZodRawShape,
-    handler: (args: any) => Promise<any>,
+  // Share the SDK registration and diagnostic boundary across all profiles.
+  const registerTool = (
+    name: McpToolName, description: string, inputSchema: z.ZodRawShape,
+    handler: (args: any) => Promise<any>, scopeOverride?: readonly string[],
   ) => {
-    if (dictadoOnly) return; // No global data, runtime, or normative mutation handlers in this profile.
-    const observedHandler = async (args: any, requireTurn: boolean) => {
-      const context = { operation: name, correlation_id };
-      try {
-        if (requireTurn) {
-          const denied = await requireNormativeTurn(actor, args._norm_turn_token, args._thinking_mode, args._output_format_version, context);
-          if (denied) return denied;
-        }
-        return await handler(requireTurn ? withoutNormTurn(args) : args);
-      } catch (error) { return diagnosticFailure(error, context); }
-    };
-
-    if (name === "khora_mcp_health" || name === "khora_norm_open_turn" || name === "khora_norm_apply_principle" || name === "khora_norm_verify_turn" || name === "khora_norm_release_turn") {
-      toolsList.push(describeMcpTool(name, description, inputSchema));
-      return mcpServer.tool(name, description, inputSchema, async (args: any) => observedHandler(args, false));
-    }
-
-    const effectiveSchema = withNormTurn(inputSchema);
-    toolsList.push(describeMcpTool(name, description, effectiveSchema));
-    return mcpServer.tool(
-      name,
-      description,
-      effectiveSchema,
-      async (args: any) => observedHandler(args, true),
-    );
-  };
-
-  // Jules has its own scopes; the single configured developer owner does not need a normative-turn token for routine development actions.
-  const julesTool = (name: McpToolName, description: string, inputSchema: z.ZodRawShape, handler: (args: any) => Promise<any>) => {
-    if (dictadoOnly) return;
-    toolsList.push(describeMcpTool(name, description, inputSchema));
+    toolsList.push(describeMcpTool(name, description, inputSchema, scopeOverride));
     return mcpServer.tool(name, description, inputSchema, async (args: any) => {
       try { return await handler(args); }
       catch (error) { return diagnosticFailure(error, { operation: name, correlation_id }); }
     });
   };
-
-  const custodiaReadTool = (
-    name: McpToolName,
-    requiredScope: "custodia:metadata:read" | "custodia:content:read" | "custodia:integrity:verify",
-    description: string,
-    inputSchema: z.ZodRawShape,
+  const gatedTool = (
+    name: McpToolName, description: string, inputSchema: z.ZodRawShape,
     handler: (args: any) => Promise<any>,
   ) => {
-    if (dictadoOnly && !DICTADO_MCP_TOOLS.includes(name)) return;
-    toolsList.push(describeMcpTool(name, description, inputSchema, dictadoOnly ? [DICTADO_MANUAL_SCOPE] : undefined));
-    return mcpServer.tool(name, description, inputSchema, async (args: any) => {
-      const denied = requireScope(dictadoOnly ? DICTADO_MANUAL_SCOPE : requiredScope);
+    if (dictadoOnly) return;
+    if (name === "khora_mcp_health" || name === "khora_norm_open_turn" || name === "khora_norm_apply_principle" || name === "khora_norm_verify_turn" || name === "khora_norm_release_turn") {
+      return registerTool(name, description, inputSchema, handler);
+    }
+    const effectiveSchema = withNormTurn(inputSchema);
+    return registerTool(name, description, effectiveSchema, async (args: any) => {
+      const denied = await requireNormativeTurn(actor, args._norm_turn_token, args._thinking_mode, args._output_format_version, { operation: name, correlation_id });
       if (denied) return denied;
-      try {
-        const result = await handler(args);
-        return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
-      } catch (error) {
-        return diagnosticFailure(error, { operation: name, correlation_id });
-      }
+      return handler(withoutNormTurn(args));
     });
+  };
+  const julesTool = (name: McpToolName, description: string, inputSchema: z.ZodRawShape, handler: (args: any) => Promise<any>) => {
+    if (dictadoOnly) return;
+    return registerTool(name, description, inputSchema, handler);
+  };
+  const custodiaReadTool = (
+    name: Extract<McpToolName, `khora_custodia_${string}`>,
+    description: string, inputSchema: z.ZodRawShape, handler: (args: any) => Promise<any>,
+  ) => {
+    if (dictadoOnly && !DICTADO_MCP_TOOLS.includes(name)) return;
+    const requiredScopes = dictadoOnly ? [DICTADO_MANUAL_SCOPE] : MCP_TOOL_SCOPES[name];
+    return registerTool(name, description, inputSchema, async (args: any) => {
+      for (const scope of requiredScopes) {
+        const denied = requireScope(scope);
+        if (denied) return denied;
+      }
+      const result = await handler(args);
+      return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
+    }, requiredScopes);
   };
 
   // Jules: herramientas bidireccionales sujetas a scopes propios y, para usuarios adicionales, ACL exacta por sujeto, fuente y rama.
@@ -499,7 +481,7 @@ async function handleMcpRequest(req: NextRequest) {
     });
   });
 // Custodia: acceso remoto explícito, solo lectura, sin ciclo normativo.
-  custodiaReadTool("khora_custodia_catalogo", "custodia:metadata:read",
+  custodiaReadTool("khora_custodia_catalogo",
     "Catálogo completo y paginado de sesiones recuperables remotas del propietario, incluidas sesiones incompletas, sin checkpoint y sin partes de audio. Cursor firmado por actor y huella de contenido; no incluye texto, URLs ni bytes.",
     {
       limite: z.number().int().min(1).max(100).optional(),
@@ -513,7 +495,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraCustodiaCatalogo(actor, args, undefined, dictadoOnly),
   );
-  custodiaReadTool("khora_custodia_archivos", "custodia:metadata:read",
+  custodiaReadTool("khora_custodia_archivos",
     "Inventario paginado del archivo de Custodia del propietario. Devuelve metadatos, estado, folio, hashes y datos de audio sin transcripción ni URLs de almacenamiento.",
     {
       limite: z.number().int().min(1).max(100).optional(),
@@ -521,7 +503,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraCustodiaArchivos(actor, args, undefined, dictadoOnly),
   );
-  custodiaReadTool("khora_custodia_revisiones", "custodia:metadata:read",
+  custodiaReadTool("khora_custodia_revisiones",
     "Historial paginado de revisiones remotas de una sesión, con tiempos de persistencia, SHA y estado del manifiesto/partes; no devuelve texto, snapshots ni URLs.",
     {
       session_id: z.string().trim().min(1).max(200),
@@ -530,7 +512,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraCustodiaRevisiones(actor, args),
   );
-  custodiaReadTool("khora_custodia_leer_recuperacion", "custodia:content:read",
+  custodiaReadTool("khora_custodia_leer_recuperacion",
     "Lee el texto de una recuperación remota específica (o la última revisión), comprueba SHA-256 y consistencia del snapshot, y expone solo metadatos permitidos. No accede a IndexedDB local.",
     {
       session_id: z.string().trim().min(1).max(200),
@@ -545,7 +527,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraCustodiaLeerRecuperacion(actor, args, undefined, dictadoOnly),
   );
-  custodiaReadTool("khora_custodia_leer_archivo", "custodia:content:read",
+  custodiaReadTool("khora_custodia_leer_archivo",
     "Lee la transcripción archivada del propietario por folio o UUID, con posibilidad de seleccionar una versión histórica.",
     {
       id: z.string().trim().min(1).max(128),
@@ -553,7 +535,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraLeerVolcado(actor, args, dictadoOnly),
   );
-  custodiaReadTool("khora_custodia_leer_audio", "custodia:content:read",
+  custodiaReadTool("khora_custodia_leer_audio",
     dictadoOnly ? "Lee original por parte/fuente, MP3 o master WAV derivado de Diálogo, por bloques con SHA de continuación." : "Lee bytes reales del audio original o MP3 por bloques Base64; requiere SHA de continuación, valida propietario y verifica longitud/SHA del objeto antes de devolver el bloque.",
     {
       id: z.string().trim().min(1).max(200),
@@ -566,7 +548,7 @@ async function handleMcpRequest(req: NextRequest) {
     },
     async (args: any) => toolKhoraLeerAudio(actor, args, dictadoOnly),
   );
-  custodiaReadTool("khora_custodia_verificar_integridad", "custodia:integrity:verify",
+  custodiaReadTool("khora_custodia_verificar_integridad",
     "Relee objetos originales cifrados desde B2, descifra en memoria y compara bytes/SHA-256 por partes. Devuelve VERIFIED/MISMATCH/MISSING/UNVERIFIABLE con límites de lectura; no expone URLs ni bytes y no modifica el objeto.",
     {
       session_id: z.string().trim().min(1).max(200),
@@ -922,15 +904,15 @@ async function handleMcpRequest(req: NextRequest) {
     }
   );
 
-  // Publish schemas derived from the exact shapes registered above.
+  // Authorization always precedes de-duplication; direct legacy calls keep their original gates.
   mcpServer.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: toolsList.filter((tool) => {
+    tools: preferCanonicalMcpTools(toolsList.filter((tool) => {
       const requiredScopes = tool.securitySchemes.flatMap((scheme) => scheme.scopes ?? []);
       const properties = (tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
       const requiresNormativeTurn = Object.hasOwn(properties, "_norm_turn_token");
       return requiredScopes.every((scope) => scopes.includes(scope)) &&
         (!requiresNormativeTurn || scopes.includes("norm:turn"));
-    }),
+    })),
   }));
 
   const transport = new WebStandardStreamableHTTPServerTransport({

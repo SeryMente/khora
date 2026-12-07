@@ -5,7 +5,8 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { routeFixture } from "./helpers/mcp-route-fixture";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { AjvJsonSchemaValidator } from "@modelcontextprotocol/sdk/validation/ajv-provider.js";
-import { describeMcpTool, MCP_TOOL_SCOPES, type McpToolName } from "../../lib/server/mcp-tool-contract";
+import { describeMcpTool, MCP_TOOL_SCOPES, MCP_DISCOVERY_ALIASES, type McpToolName } from "../../lib/server/mcp-tool-contract";
+import { MCP_RESOURCE_SCOPES } from "../../lib/mcp-access-policy";
 import { isNormativeReceipt, normativeReceiptSchema } from "../../lib/server/normative-receipt-schema";
 import { REQUIRED_OUTPUT_FORMAT_VERSION, REQUIRED_PLATFORM } from "../../lib/server/normative-runtime";
 import { verifyNormativeReceipt } from "../../lib/server/norm-check";
@@ -198,7 +199,7 @@ test("real route: HTTP discovery and all visible scoped tools agree; malformed i
   const fixture = routeFixture(); const client = await connect(fixture);
   try {
     const listed = await client.listTools();
-    const defaultVisibleTools = Object.keys(MCP_TOOL_SCOPES).filter(name => !name.startsWith("khora_custodia_")).sort();
+    const defaultVisibleTools = Object.keys(MCP_TOOL_SCOPES).filter(name => !name.startsWith("khora_custodia_") && name !== "khora_estado_vivo").sort();
     assert.equal(listed.tools.length, defaultVisibleTools.length);
     assert.deepEqual(listed.tools.map(x => x.name).sort(), defaultVisibleTools);
     for (const tool of listed.tools) {
@@ -206,13 +207,13 @@ test("real route: HTTP discovery and all visible scoped tools agree; malformed i
       assert.deepEqual(tool.inputSchema, JSON.parse(JSON.stringify(describeMcpTool(tool.name as McpToolName, contract.description, contract.shape).inputSchema)));
       assert.notEqual((await client.callTool({ name: tool.name, arguments: input(tool.name as McpToolName) })).isError, true, tool.name);
     }
-    assert.equal(fixture.calls.length, 30, "Jules message and approval tools preflight session state");
+    assert.equal(fixture.calls.length, 29, "Jules message and approval tools preflight session state; redundant estado_vivo not advertised");
     for (const call of fixture.calls.filter(x => !x.name.endsWith("NormativeTurn") && x.name !== "applyNormativePrinciple")) {
       for (const field of Object.keys(controls)) assert.equal(Object.hasOwn(call.args ?? {}, field), false, call.name);
     }
     const bad = input("khora_norm_verify_turn"); delete (bad.receipt as Record<string, unknown>).output;
     assert.equal((await client.callTool({ name: "khora_norm_verify_turn", arguments: bad })).isError, true);
-    assert.equal(fixture.calls.length, 30);
+    assert.equal(fixture.calls.length, 29);
   } finally { await client.close(); await fixture.close(); }
 });
 
@@ -543,4 +544,46 @@ test("Jules ACL uses the authenticated OAuth subject, never a caller-supplied id
     assert.notEqual(write.isError, true);
     assert.deepEqual(writeFixture.aclSubjects, ["fixture-actor"]);
   } finally { await writeClient.close(); await writeFixture.close(); }
+});
+
+
+test("full owner credential discovers 28 canonical tools; compatibility aliases retain original invocation gates", async () => {
+  const fixture = routeFixture({ scopes: [...MCP_RESOURCE_SCOPES] });
+  const client = await connect(fixture);
+  try {
+    const names = (await client.listTools()).tools.map(t => t.name).sort();
+    assert.equal(names.length, 28);
+    assert.deepEqual(names, Object.keys(MCP_TOOL_SCOPES).filter(name => !Object.hasOwn(MCP_DISCOVERY_ALIASES, name)).sort());
+    assert.equal(fixture.schemas.size, 31);
+    for (const [oldName, canonical] of Object.entries(MCP_DISCOVERY_ALIASES)) {
+      assert.ok(names.includes(canonical));
+      assert.notEqual((await client.callTool({ name: oldName, arguments: input(oldName as McpToolName) })).isError, true, oldName);
+    }
+  } finally { await client.close(); await fixture.close(); }
+
+  const deniedFixture = routeFixture({ scopes: ["custodia:content:read", "norm:turn"] });
+  const deniedClient = await connect(deniedFixture);
+  try {
+    for (const name of ["khora_leer_volcado", "khora_leer_audio"] as const) {
+      assert.equal((await deniedClient.callTool({ name, arguments: input(name) })).isError, true);
+    }
+    assert.equal(deniedFixture.calls.length, 0);
+  } finally { await deniedClient.close(); await deniedFixture.close(); }
+});
+
+test("legacy restricted scopes retain their callable names and canonical scope never becomes implicit", async () => {
+  const fixture = routeFixture({ scopes: ["volcados:read", "norm:turn"] });
+  const client = await connect(fixture);
+  try {
+    const names = (await client.listTools()).tools.map(t => t.name);
+    for (const name of ["khora_leer_volcado", "khora_leer_audio"] as const) {
+      assert.ok(names.includes(name));
+      assert.notEqual((await client.callTool({ name, arguments: input(name) })).isError, true);
+    }
+    for (const name of ["khora_custodia_leer_archivo", "khora_custodia_leer_audio"] as const) {
+      assert.ok(!names.includes(name));
+      assert.equal((await client.callTool({ name, arguments: input(name) })).isError, true);
+    }
+    assert.equal(fixture.calls.length, 2);
+  } finally { await client.close(); await fixture.close(); }
 });

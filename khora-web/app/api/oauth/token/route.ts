@@ -3,6 +3,7 @@ import { withHttpDiagnostics } from "@/lib/server/mcp-diagnostic-boundary";
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-6
 import { NextRequest, NextResponse } from "next/server";
 import { getMcpConfig, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
+import { MCP_OAUTH_SCOPES } from "@/lib/mcp-access-policy";
 import {
   obtenerCodigoAutorizacionValido,
   marcarCodigoComoUsado,
@@ -13,7 +14,7 @@ import {
 } from "@/lib/server/oauth";
 import { signJwt, verifyPkceS256 } from "@/lib/server/jwt";
 
-const SUPPORTED_SCOPES = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read", "norm:turn", "jules:read", "jules:write", "offline_access"]);
+const SUPPORTED_SCOPES = new Set<string>(MCP_OAUTH_SCOPES);
 const DEFAULT_SCOPE = "volcados:read";
 
 function isChatGptClient(clientId: string) {

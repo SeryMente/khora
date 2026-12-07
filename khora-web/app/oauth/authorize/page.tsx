@@ -1,6 +1,7 @@
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-5
 import { auth } from "@/auth";
 import { getMcpConfig, validateCimdClient, validateDynamicClient } from "@/lib/server/mcp-config";
+import { MCP_OAUTH_SCOPES } from "@/lib/mcp-access-policy";
 import { crearCodigoAutorizacion } from "@/lib/server/oauth";
 import { redirect } from "next/navigation";
 
@@ -60,7 +61,7 @@ export default async function AuthorizePage(props: {
   const allowedRedirect = redirect_uri === "https://chatgpt.com/connector_platform_oauth_redirect" ||
     config.redirectUris.includes(redirect_uri || "") || isDynamicClient;
 
-  const supportedScopes = new Set(["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "volcados:read", "runtime:read", "norm:turn", "jules:read", "jules:write", "offline_access"]);
+  const supportedScopes = new Set<string>(MCP_OAUTH_SCOPES);
   const requestedScopes = requestedScope.split(/\s+/).filter(Boolean);
 
   // 1. Validar client_id

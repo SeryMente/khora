@@ -8,6 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import * as contracts from "../../../lib/server/mcp-tool-contract";
+import * as accessPolicy from "../../../lib/mcp-access-policy";
 import * as receipt from "../../../lib/server/normative-receipt-schema";
 import * as diagnostics from "../../../lib/server/mcp-diagnostics";
 import * as boundary from "../../../lib/server/mcp-diagnostic-boundary";
@@ -81,6 +82,7 @@ export function routeFixture(options: { scopes?: string[]; revoked?: boolean; de
     "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js": { WebStandardStreamableHTTPServerTransport },
     "@modelcontextprotocol/sdk/types.js": { ListToolsRequestSchema },
     "@/lib/server/mcp-tool-contract": contracts,
+    "@/lib/mcp-access-policy": accessPolicy,
     "@/lib/server/normative-receipt-schema": receipt,
     "@/lib/server/normative-runtime": runtime,
     "@/lib/server/mcp-config": { getMcpConfig: () => options.configured === false ? null : config },

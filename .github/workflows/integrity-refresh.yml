@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   refresh:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -37,7 +38,7 @@ jobs:
             "khora-web/playwright.config.ts"
             "khora-web/scripts/check_navigation_contract.ts"
             "khora-web/scripts/check_ui_review.ts"
-            "khora-web/tests/unit/system_navigation.test.ts"
+            "khora-web/tests/unit/system_navigation_hardened.test.ts"
             "khora-web/tests/unit/ui_review.test.ts"
             "khora-web/tests/unit/ui_review_drift.test.ts"
             "khora-web/docs/system-navigation.md"
@@ -45,8 +46,8 @@ jobs:
 
           for path in "${paths[@]}"; do
             test -f "$path" || { echo "Missing integrity target: $path" >&2; exit 1; }
-            if ! grep -qF "  $path" "$manifest"; then
-              sha256sum "$path" >> "${manifest}.tmp"
+            if ! grep -qF "  ./$path" "$manifest" && ! grep -qF "  $path" "$manifest"; then
+              sha256sum "./$path" >> "${manifest}.tmp"
               awk -v p="$path" '{print $0}' "${manifest}.tmp" >/dev/null
             fi
           done

@@ -4,6 +4,7 @@ import * as I from "lucide-react";
 import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
+import { formatearUbicacion, type CronicaLugar } from "@/lib/cronica/lugar";
 import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
 import { manualLevel, isTrackTarget, type FeedbackTarget } from "@/lib/contracts/ingreso-feedback";
@@ -14,6 +15,9 @@ export type IngresoViewState = {
   mode?: ModoIngreso;
   autoPublish?: boolean;
   capturedAt?: string | null;
+  cronicaLugar?: CronicaLugar|null;
+  ubicando?: boolean;
+  ubicacionAviso?: string;
   cronicaChecklist?: CronicaTrack[];
   procesando?: boolean;
   finalizando?: boolean;
@@ -83,6 +87,9 @@ export type IngresoViewActions = {
   onConfirmarEdicion?: () => void;
   onModeChange?: (mode: ModoIngreso) => void;
   onAutoPublishChange?: (enabled: boolean) => void;
+  onNombreLugarChange?: (value:string)=>void;
+  onLocalizarLugar?: ()=>void;
+  onQuitarUbicacion?: ()=>void;
 };
 
 export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:IngresoViewState;actions?:IngresoViewActions;isReviewMode?:boolean}) {
@@ -146,16 +153,17 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
         </span>
         <span aria-label={human===null?(track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"):undefined}>{["Pendiente","Básica","Contextualizada","Detallada"][displayed]}{human===null&&track.provisional&&!track.resolved?" · provisional":""}</span>
        </small>
-      {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:track.evidence}{track.provisional?" · provisional":""}</small>}
+      {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:<>{track.evidence}{track.source==="manual"?" · nombre anotado":track.source==="device"?" · dispositivo":track.source==="ipv4"?" · IPv4 aproximada":""}</>}{track.provisional?" · provisional":""}</small>}
       {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
-      {track.id==="que_pasa"&&!track.evidence&&<small>Hechos, acciones, emociones, sensaciones, observaciones o ideas.</small>}
+      {track.id==="lugar"&&<><input aria-label="Nombre del lugar" placeholder="Nombre del lugar" maxLength={160} value={v.cronicaLugar?.name||""} disabled={locked||!owner} onChange={e=>a.onNombreLugarChange?.(e.currentTarget.value)}/><span className={s.toolgroup}><button type="button" className={s.secondary} disabled={locked||!owner||v.ubicando} onClick={a.onLocalizarLugar}>{v.ubicando?"Localizando…":"Ubicar (dispositivo o IPv4)"}</button>{(v.cronicaLugar?.position||v.ubicando)&&<button type="button" className={s.quiet} disabled={locked} onClick={a.onQuitarUbicacion}>Quitar ubicación</button>}</span>{v.cronicaLugar?.position&&<small>{v.cronicaLugar.position.source==="device"?"Dispositivo (GPS si disponible)":"IPv4 aproximada"}: {formatearUbicacion(v.cronicaLugar.position)} · <time dateTime={v.cronicaLugar.position.observedAt}>{new Date(v.cronicaLugar.position.observedAt).toLocaleString("es-MX")}</time></small>}{v.ubicacionAviso&&<small role="status">{v.ubicacionAviso}</small>}</>}
+       {track.id==="que_pasa"&&!track.evidence&&<small>Hechos, acciones, emociones, sensaciones, observaciones o ideas.</small>}
       </span>
       {fb(track.id)}
     </li>})}
    </ul>
    {owner&&!hasFeedbackSession(session)&&<p role="status">Preparando la sesión de captura para conservar las marcas manuales.</p>}
    {manual.job&&<div className={s.manualStatus} role="status">{manual.sending?"Verificando marca manual…":manual.error||"Marca pendiente de confirmación."}{!manual.sending&&<><button type="button" className={s.quiet} onClick={manual.retry}>Reintentar marca</button><button type="button" className={s.quiet} onClick={manual.discard}>Descartar pendiente</button></>}</div>}
-   <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Lugar indica un espacio mencionado, no una geolocalización. Las marcas provisionales no certifican el texto definitivo.</p>
+   <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Nombre, relato y ubicación de captura son independientes. Ubicar solicita una lectura del dispositivo o, si no está disponible, una aproximación IPv4; no rastrea en segundo plano. Las marcas provisionales no certifican el texto definitivo.</p>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
    <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>

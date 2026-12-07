@@ -1,10 +1,11 @@
 // @l0 L0-002 §4 · @req MCP-REV-01/REQ-2
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, SECONDS_PER_DAY, manualExpiryPolicy, manualExpiryPresets, validManualExpirySeconds, manualScopeLabel, hasCompleteManualAccess, completeManualAccessScopes } from "@/lib/mcp-access-policy";
 import { recuperarLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
-import { Check, Clock3, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Clock3, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 
 interface RevocationInfo {
   generacion: number;
@@ -27,20 +28,48 @@ interface LocalCapture {
   mode: string; localParts: number; declaredParts: number;
 }
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
-const SUPPORTED_SCOPES = ["dictado:read", "custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"] as const;
-const DEFAULT_SCOPES = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"] as const;
+const panelClass = "min-w-0 rounded-xl border border-khora-border bg-khora-surface p-4 sm:p-6";
+const inputClass = "min-h-11 w-full min-w-0 rounded-lg border border-khora-border bg-khora-bg px-3 py-2 text-sm text-khora-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent disabled:opacity-60";
+const buttonClass = "min-h-11 rounded-lg border border-khora-border px-3 py-2 text-sm font-medium transition-colors hover:bg-khora-bg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent disabled:cursor-not-allowed disabled:opacity-50";
 
 function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString("es-MX") : "Nunca";
 }
 
+// The server still decides validity; these deadlines only keep the existing panel honest.
+function expiryDeadline(expiresAt: string, serverNow: string): number {
+  const reported = Date.parse(serverNow);
+  return performance.now() + (Date.parse(expiresAt) - (Number.isFinite(reported) ? reported : Date.now()));
+}
+function atDeadline(deadline: number, onDue: () => void) {
+  let timer: ReturnType<typeof setTimeout>;
+  const arm = () => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) onDue();
+    else timer = setTimeout(arm, Math.min(remaining + 1, 2147483647));
+  };
+  arm();
+  return () => clearTimeout(timer);
+}
+
 export default function PaginaMcpRevocacion() {
   const [info, setInfo] = useState<RevocationInfo | null>(null);
-  const [tokens, setTokens] = useState<ManualToken[]>([]);
-  const [selectedScopes, setSelectedScopes] = useState<string[]>([...DEFAULT_SCOPES]);
-  const [expiresInDays, setExpiresInDays] = useState(90);
+  const [tokens, setTokens] = useState<ManualToken[] | null>(null);
+  const [nextExpiry, setNextExpiry] = useState<number | null>(null);
+  const loadSequence = useRef(0);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>([...CUSTODIA_READ_SCOPES]);
+  const [permissionsExpanded, setPermissionsExpanded] = useState(false);
+  const [expiryPreset, setExpiryPreset] = useState(String(MANUAL_MCP_DEFAULT_EXPIRY_SECONDS));
+  const [customDuration, setCustomDuration] = useState("5");
+  const [durationUnit, setDurationUnit] = useState("60");
+  const dictadoOnly = selectedScopes.includes(DICTADO_MANUAL_SCOPE);
+  const completeAccess = hasCompleteManualAccess(selectedScopes);
+  const scopeSummary = completeAccess ? "Acceso completo" : dictadoOnly ? "Solo registros de voz" : selectedScopes.length === 0 ? "Sin permisos" : "Acceso personalizado";
+  const coreMissing = !dictadoOnly && !selectedScopes.includes("norm:turn") && selectedScopes.some(scope => scope === "runtime:read" || scope === "volcados:read");
+  const expirySeconds = expiryPreset === "custom" ? Number(customDuration) * Number(durationUnit) : Number(expiryPreset);
+  const validExpiry = validManualExpirySeconds(expirySeconds, dictadoOnly);
   const [label, setLabel] = useState("ChatGPT");
-  const [issuedToken, setIssuedToken] = useState<{ token: string; bearer: string; expiresAt: string } | null>(null);
+  const [issuedToken, setIssuedToken] = useState<{ id: string; token: string; bearer: string; expiresAt: string; deadline: number } | null>(null);
   const [cargando, setCargando] = useState(true);
   const [mensaje, setMensaje] = useState("");
   const [procesando, setProcesando] = useState(false);
@@ -166,7 +195,8 @@ export default function PaginaMcpRevocacion() {
     }finally{setLocalBusy(false)}
   }
 
-  async function cargarInfo() {
+  const cargarInfo = useCallback(async () => {
+    const request = ++loadSequence.current;
     setCargando(true);
     try {
       const [revocationRes, tokenRes] = await Promise.all([
@@ -175,37 +205,94 @@ export default function PaginaMcpRevocacion() {
       ]);
       const revocationData = await revocationRes.json();
       const tokenData = await tokenRes.json();
-      setInfo(revocationData);
-      setTokens(Array.isArray(tokenData.tokens) ? tokenData.tokens : []);
-      if (!revocationRes.ok || !tokenRes.ok) {
+      if (request !== loadSequence.current) return;
+      const verifiedInfo = revocationRes.ok && Number.isSafeInteger(revocationData?.generacion) && revocationData.generacion >= 0;
+      setInfo(verifiedInfo ? revocationData : null);
+      if (tokenRes.ok && Array.isArray(tokenData.tokens)) {
+        const active: ManualToken[] = tokenData.tokens;
+        setTokens(active);
+        setIssuedToken(current => current && active.some(t => t.id === current.id) ? current : null);
+        const deadlines = active.map(t => expiryDeadline(t.expira_en, tokenData.server_now)).filter(Number.isFinite);
+        // No periodic polling: refresh only at the next known expiration (minimum delay avoids a clock-skew loop).
+        setNextExpiry(deadlines.length ? Math.max(performance.now() + 1000, Math.min(...deadlines)) : null);
+      } else {
+        setTokens(null);
+        setNextExpiry(null);
+      }
+      if (!verifiedInfo || !tokenRes.ok || !Array.isArray(tokenData.tokens)) {
         setMensaje("Error al cargar el estado MCP.");
       }
     } catch (e) {
-      setInfo({ generacion: 1, ultimoTokenAt: null, error: String(e) });
+      if (request !== loadSequence.current) return;
+      setInfo(null);
+      setTokens(null);
+      setNextExpiry(null);
       setMensaje("Error al cargar el estado MCP: " + String(e));
     } finally {
-      setCargando(false);
+      if (request === loadSequence.current) setCargando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void cargarInfo();
+    const refreshVisible = () => { if (document.visibilityState === "visible") void cargarInfo(); };
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      loadSequence.current++;
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [cargarInfo]);
+
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    return atDeadline(nextExpiry, () => { void cargarInfo(); });
+  }, [nextExpiry, cargarInfo]);
+
+  useEffect(() => {
+    if (!issuedToken) return;
+    return atDeadline(issuedToken.deadline, () => {
+      setIssuedToken(current => current?.id === issuedToken.id ? null : current);
+      setCopiado("");
+    });
+  }, [issuedToken]);
+
+  function adaptExpiryToProfile(nextDictado: boolean) {
+    // Never extend an existing short lifetime when changing scopes.
+    const max = manualExpiryPolicy(nextDictado).max_seconds;
+    if (expirySeconds > max) {
+      setExpiryPreset(String(max));
+      setMensaje("Vigencia ajustada al máximo de 24 horas del acceso restringido a registros de voz.");
+    } else if (expiryPreset !== "custom" && !manualExpiryPresets(nextDictado).some(p => p.seconds === expirySeconds)) {
+      setCustomDuration(String(expirySeconds));
+      setDurationUnit("1");
+      setExpiryPreset("custom");
     }
   }
 
-  useEffect(() => {
-    cargarInfo();
-  }, []);
-
   function toggleScope(scope: string) {
-    if (scope === "dictado:read") {
+    if (scope === DICTADO_MANUAL_SCOPE) {
+      adaptExpiryToProfile(!dictadoOnly);
       setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
-      setExpiresInDays(1);
-      setLabel("Dictado MCP");
       return;
     }
-    if (selectedScopes.includes("dictado:read")) setExpiresInDays(30);
-    setSelectedScopes((current) => current.includes(scope)
+    if (dictadoOnly) adaptExpiryToProfile(false);
+    setSelectedScopes(current => current.includes(scope)
       ? current.filter(item => item !== scope)
-      : [...current.filter(item => item !== "dictado:read"), scope]);
+      : [...current.filter(item => item !== DICTADO_MANUAL_SCOPE), scope]);
+  }
+
+  function seleccionarAccesoCompleto() {
+    if (dictadoOnly) adaptExpiryToProfile(false);
+    setSelectedScopes(completeManualAccessScopes());
+    setPermissionsExpanded(false);
   }
 
   async function copiar(text: string, tipo: string) {
+    if (!issuedToken || performance.now() >= issuedToken.deadline) {
+      setIssuedToken(null);
+      setMensaje("El token ya caducó; no se copió.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiado(tipo);
@@ -217,10 +304,14 @@ export default function PaginaMcpRevocacion() {
 
   async function generarToken() {
     if (selectedScopes.length === 0) {
-      setMensaje("Selecciona al menos un scope.");
+      setMensaje("Selecciona al menos un permiso.");
       return;
     }
 
+    if (!validExpiry) {
+      setMensaje("Introduce una duración válida dentro del límite de este perfil.");
+      return;
+    }
     setProcesando(true);
     setMensaje("Generando Bearer Token manual...");
     setIssuedToken(null);
@@ -230,7 +321,7 @@ export default function PaginaMcpRevocacion() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           scopes: selectedScopes,
-          expires_in_days: selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays),
+          expires_in_seconds: expirySeconds,
           etiqueta: label,
         }),
       });
@@ -238,16 +329,23 @@ export default function PaginaMcpRevocacion() {
       if (!res.ok) {
         setMensaje("Error: " + String(data.error || res.status));
       } else {
+        const deadline = expiryDeadline(data.expires_at, data.server_now);
+        if (typeof data.id !== "string" || !Number.isFinite(deadline)) {
+          throw new Error("Emisión sin comprobante válido");
+        }
         setIssuedToken({
+          id: data.id,
           token: data.token,
           bearer: data.bearer,
           expiresAt: data.expires_at,
+          deadline,
         });
         setMensaje("Token generado. KHORA no conservará el secreto en claro.");
         await cargarInfo();
       }
     } catch (e) {
-      setMensaje("Error al generar token: " + String(e));
+      setMensaje("No se confirmó la emisión. Revisa los tokens activos antes de repetir.");
+      await cargarInfo();
     } finally {
       setProcesando(false);
     }
@@ -268,7 +366,7 @@ export default function PaginaMcpRevocacion() {
         setMensaje("Error al revocar token: " + String(data.error || res.status));
       } else {
         setMensaje("Token manual revocado.");
-        if (issuedToken) setIssuedToken(null);
+        setIssuedToken(current => current?.id === id ? null : current);
         await cargarInfo();
       }
     } catch (e) {
@@ -303,160 +401,189 @@ export default function PaginaMcpRevocacion() {
   }
 
   return (
-    <div
-      style={{
-        backgroundColor: "var(--khora-bg)",
-        color: "var(--khora-ink)",
-        paddingBottom: "6rem",
-      }}
-      className="w-full flex flex-col items-center justify-center p-4 py-12 font-mono"
-    >
-      <div
-        style={{
-          backgroundColor: "var(--khora-surface)",
-          borderColor: "var(--khora-border)",
-          borderWidth: "1px",
-          borderStyle: "solid",
-        }}
-        className="w-full max-w-3xl p-6 space-y-6 shadow-sm rounded-none"
-      >
-        <div className="flex flex-col items-center space-y-2 text-center">
-          <KeyRound size={32} strokeWidth={1.75} style={{ color: "var(--khora-accent)" }} />
-          <h1 style={{ color: "var(--khora-ink)" }} className="text-2xl font-bold uppercase tracking-wider">
-            Control MCP & Revocación
-          </h1>
-          <p className="text-xs opacity-70">
-            Administra OAuth y Bearer Tokens manuales para las capacidades de Cora/KHORA.
-          </p>
-        </div>
-
-        <div
-          style={{
-            backgroundColor: "var(--khora-bg)",
-            borderColor: "var(--khora-border)",
-            borderWidth: "1px",
-            borderStyle: "solid",
-          }}
-          className="p-4 space-y-4"
-        >
-          <div className="flex items-center gap-3">
-            <ShieldAlert size={32} strokeWidth={1.75} style={{ color: "var(--khora-accent)" }} />
-            <div className="flex-1">
-              <span className="text-xs uppercase opacity-60 block">Generación de Seguridad</span>
-              <span className="font-bold text-base">
-                {cargando ? "Cargando..." : `Generación #${info?.generacion ?? 1}`}
-              </span>
+    <div className="w-full min-w-0 bg-khora-bg px-3 pb-28 pt-5 font-sans text-khora-ink sm:px-6 sm:pt-8">
+      <div className="mx-auto w-full max-w-4xl space-y-4 sm:space-y-5">
+        <header className="flex flex-wrap items-start justify-between gap-4 pb-1">
+          <div className="flex min-w-0 items-start gap-3">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-khora-border bg-khora-surface">
+              <KeyRound size={23} strokeWidth={1.75} aria-hidden="true" className="text-khora-accent" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium uppercase tracking-widest opacity-65">Seguridad · Cora</p>
+              <h1 className="mt-1 text-xl font-semibold tracking-tight sm:text-2xl">Control MCP &amp; Revocación</h1>
+              <p className="mt-1 max-w-xl text-sm leading-relaxed opacity-75">Un catálogo común. Administra las credenciales de conexión y los permisos de cada cliente.</p>
             </div>
           </div>
+          <button type="button" onClick={cargarInfo} disabled={cargando || procesando}
+            className={buttonClass + " inline-flex shrink-0 items-center gap-2"}>
+            <RefreshCw size={16} aria-hidden="true" /> Actualizar estado
+          </button>
+        </header>
 
-          <div className="flex items-center gap-3 pt-3 border-t" style={{ borderColor: "var(--khora-border)" }}>
-            <Clock3 size={32} strokeWidth={1.75} style={{ color: "var(--khora-accent)" }} />
-            <div className="flex-1">
-              <span className="text-xs uppercase opacity-60 block">Último Refresh Token OAuth</span>
-              <span className="font-mono text-xs">{cargando ? "Cargando..." : formatDate(info?.ultimoTokenAt ?? null)}</span>
+        <section aria-label="Estado de acceso" className={panelClass + " !p-0"}>
+          <dl className="grid grid-cols-1 divide-y divide-khora-border sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="min-w-0 px-4 py-4">
+              <dt className="text-xs font-medium opacity-70">Generación de seguridad</dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums">{cargando ? "Consultando…" : info ? "#" + info.generacion : "Sin confirmar"}</dd>
             </div>
-          </div>
-        </div>
+            <div className="min-w-0 px-4 py-4">
+              <dt className="text-xs font-medium opacity-70">Tokens manuales activos</dt>
+              <dd className="mt-1 text-sm font-semibold tabular-nums">{cargando ? "Consultando…" : tokens === null ? "Sin confirmar" : tokens.length}</dd>
+            </div>
+            <div className="min-w-0 px-4 py-4">
+              <dt className="text-xs font-medium opacity-70">Último refresh OAuth</dt>
+              <dd className="mt-1 break-words text-sm font-medium">{cargando ? "Consultando…" : info ? formatDate(info.ultimoTokenAt) : "Sin confirmar"}</dd>
+            </div>
+          </dl>
+        </section>
 
-        <section className="space-y-4 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
+        {mensaje && (
+          <div role="status" className="flex items-start gap-3 rounded-lg border border-khora-border bg-khora-surface p-3 text-sm leading-relaxed">
+            <span className="min-w-0 break-words">{mensaje}</span>
+          </div>
+        )}
+
+        <section aria-labelledby="mcp-issue-heading" className={panelClass + " space-y-5"}>
           <div>
-            <h2 className="text-sm font-bold uppercase tracking-wider">Bearer Token manual</h2>
-            <p className="text-xs opacity-70 mt-1">
-              Alternativa opcional a OAuth. KHORA genera el secreto, conserva únicamente su hash y lo revoca por token o por generación global.
-            </p>
+            <h2 id="mcp-issue-heading" className="text-lg font-semibold">Generar token manual</h2>
+            <p className="mt-1 text-sm leading-relaxed opacity-75">Alternativa a OAuth. El secreto se muestra una sola vez; Cora solo conserva su hash.</p>
+          </div>
+          <div className="rounded-lg border border-khora-border bg-khora-bg px-3 py-3">
+            <div className="text-xs font-medium opacity-75">Endpoint MCP</div>
+            <code className="mt-1 block break-all text-xs sm:text-sm">{MCP_ENDPOINT}</code>
           </div>
 
-          <div className="grid gap-3 md:grid-cols-[1fr_auto]">
-            <input
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-              maxLength={80}
-              placeholder="Etiqueta (p. ej. ChatGPT)"
-              className="w-full p-3 text-sm border bg-transparent"
-              style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
-            />
-            <select
-              value={selectedScopes.includes("dictado:read") ? 1 : (expiresInDays === 1 ? 30 : expiresInDays)}
-              onChange={(event) => setExpiresInDays(Number(event.target.value))}
-              className="p-3 text-sm border bg-transparent"
-              style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
-            >
-              {selectedScopes.includes("dictado:read")
-                ? <option value={1}>24 horas — solo Dictado</option>
-                : <><option value={30}>30 días</option><option value={90}>90 días</option><option value={365}>365 días</option></>}
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="min-w-0 space-y-1.5">
+              <span className="block text-sm font-medium">Etiqueta del cliente</span>
+              <input value={label} disabled={procesando || cargando}
+                onChange={(event) => setLabel(event.target.value)} maxLength={80}
+                placeholder="P. ej. ChatGPT" className={inputClass} />
+            </label>
+            <label className="min-w-0 space-y-1.5">
+              <span className="block text-sm font-medium">Vigencia del token</span>
+              <select aria-label="Vigencia del token" value={expiryPreset} disabled={procesando || cargando}
+                onChange={(event) => setExpiryPreset(event.target.value)} className={inputClass}>
+                {manualExpiryPresets(dictadoOnly).map(preset => <option key={preset.seconds} value={String(preset.seconds)}>{preset.label}</option>)}
+                <option value="custom">Personalizada</option>
+              </select>
+            </label>
           </div>
-
-          <div className="space-y-2">
-            <span className="text-xs uppercase opacity-60">Scopes del token</span>
-            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {SUPPORTED_SCOPES.map((scope) => (
-                <label
-                  key={scope}
-                  className="flex items-center gap-2 p-3 border text-xs cursor-pointer"
-                  style={{ borderColor: "var(--khora-border)" }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedScopes.includes(scope)}
-                    onChange={() => toggleScope(scope)}
-                  />
-                  <code>{scope}</code>
+          {expiryPreset === "custom" && (
+            <div className="space-y-2 rounded-lg border border-khora-border bg-khora-bg p-3 sm:p-4">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="min-w-0 space-y-1.5">
+                  <span className="block text-sm font-medium">Duración</span>
+                  <input aria-label="Duración personalizada" type="number" min={1} step={1} disabled={procesando || cargando}
+                    value={customDuration} onChange={event => setCustomDuration(event.target.value)}
+                    aria-invalid={!validExpiry} aria-describedby="mcp-duration-help" className={inputClass} />
                 </label>
-              ))}
+                <label className="min-w-0 space-y-1.5">
+                  <span className="block text-sm font-medium">Unidad</span>
+                  <select aria-label="Unidad de duración" disabled={procesando || cargando} value={durationUnit}
+                    onChange={event => setDurationUnit(event.target.value)} className={inputClass}>
+                    <option value="1">Segundos</option><option value="60">Minutos</option>
+                    <option value="3600">Horas</option><option value={String(SECONDS_PER_DAY)}>Días</option>
+                  </select>
+                </label>
+              </div>
+              <p id="mcp-duration-help" className="text-xs leading-relaxed opacity-80" role={validExpiry ? undefined : "alert"}>
+                {validExpiry ? "Duración exacta: " + expirySeconds + " s." : "Duración no válida. Máximo: " + (dictadoOnly ? "24 horas." : "365 días.")}
+              </p>
             </div>
-          </div>
+          )}
 
-          <button
-            onClick={generarToken}
-            disabled={procesando || cargando || selectedScopes.length === 0}
-            className="w-full p-3 font-bold uppercase text-sm tracking-widest text-white border transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ backgroundColor: "var(--khora-accent)", borderColor: "var(--khora-accent)" }}
-          >
-            {procesando ? "Generando..." : "Generar Bearer Token Manual"}
+          <fieldset className="min-w-0 space-y-3">
+            <legend className="mb-2 text-sm font-semibold">Acceso al catálogo común</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button type="button" onClick={seleccionarAccesoCompleto} aria-pressed={completeAccess}
+                disabled={procesando || cargando || completeAccess}
+                className={"min-h-24 min-w-0 rounded-lg border p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent disabled:cursor-default " + (completeAccess ? "border-khora-accent bg-khora-bg" : "border-khora-border hover:bg-khora-bg")}>
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                  Acceso completo {completeAccess && <Check size={18} aria-hidden="true" className="shrink-0" />}
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed opacity-80">Todas las capacidades generales del propietario, incluida la operación de agentes externos.</span>
+              </button>
+              <button type="button" onClick={() => setPermissionsExpanded(value => !value)}
+                aria-expanded={permissionsExpanded} aria-controls="mcp-custom-permissions" disabled={procesando || cargando}
+                className={"min-h-24 min-w-0 rounded-lg border p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent disabled:opacity-60 " + (!completeAccess ? "border-khora-accent bg-khora-bg" : "border-khora-border hover:bg-khora-bg")}>
+                <span className="flex items-center justify-between gap-2 text-sm font-semibold">
+                  Personalizar permisos <ChevronDown size={18} aria-hidden="true" className={"shrink-0 transition-transform " + (permissionsExpanded ? "rotate-180" : "")} />
+                </span>
+                <span className="mt-1 block text-xs leading-relaxed opacity-80">Limita el acceso a las capacidades que necesita el cliente.</span>
+              </button>
+            </div>
+            <div id="mcp-custom-permissions" hidden={!permissionsExpanded} className="space-y-3 rounded-lg border border-khora-border bg-khora-bg p-3 sm:p-4">
+              <div className="grid gap-2 sm:grid-cols-2">
+                {MANUAL_MCP_SCOPES.filter(scope => scope !== DICTADO_MANUAL_SCOPE).map((scope) => (
+                  <label key={scope} className={"flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm " + (selectedScopes.includes(scope) ? "border-khora-accent" : "border-khora-border")}>
+                    <input type="checkbox" checked={selectedScopes.includes(scope)} disabled={procesando || cargando}
+                      onChange={() => toggleScope(scope)} className="size-4 shrink-0 accent-khora-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent" />
+                    <span className="min-w-0 break-words">{manualScopeLabel(scope)}</span>
+                  </label>
+                ))}
+              </div>
+              <label className={"flex min-h-12 min-w-0 cursor-pointer items-center gap-3 rounded-md border px-3 py-2 text-sm " + (dictadoOnly ? "border-khora-accent" : "border-khora-border")}>
+                <input type="checkbox" checked={dictadoOnly} disabled={procesando || cargando} onChange={() => toggleScope(DICTADO_MANUAL_SCOPE)}
+                  className="size-4 shrink-0 accent-khora-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent" />
+                <span className="min-w-0"><span className="block font-medium">{manualScopeLabel(DICTADO_MANUAL_SCOPE)}</span><span className="block text-xs opacity-75">Exclusivo, no combinable. Hasta 24 horas.</span></span>
+              </label>
+              <p className="text-xs leading-relaxed opacity-75">Consulta integral incluye extractos, texto, audio y revisión de interfaz. Estado y consulta integral necesitan también el ciclo de verificación.</p>
+            </div>
+            <div role="status" aria-label="Resumen de permisos" className="space-y-1 rounded-lg border border-khora-border px-3 py-3 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <span className="font-semibold">{scopeSummary}</span>
+                <span className="text-xs tabular-nums opacity-80">{dictadoOnly ? "1 permiso exclusivo" : selectedScopes.length + " de " + completeManualAccessScopes().length + " capacidades generales"}</span>
+              </div>
+              {!completeAccess && selectedScopes.length > 0 && <p className="break-words text-xs leading-relaxed opacity-80">{selectedScopes.map(manualScopeLabel).join(" · ")}</p>}
+              {coreMissing && <p className="text-xs leading-relaxed">Falta el ciclo de verificación para utilizar estado y consulta integral. No se añadirá automáticamente.</p>}
+              {completeAccess && <p className="text-xs leading-relaxed opacity-80">Incluye escritura de agentes externos y aprobación de planes; se mantienen las comprobaciones de identidad y acceso a recursos.</p>}
+            </div>
+          </fieldset>
+
+          <button type="button" onClick={generarToken}
+            disabled={procesando || cargando || selectedScopes.length === 0 || !validExpiry}
+            className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-khora-accent px-4 py-3 text-sm font-semibold text-black transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent disabled:cursor-not-allowed disabled:opacity-50">
+            <KeyRound size={17} aria-hidden="true" /> {procesando ? "Procesando…" : "Generar Bearer Token Manual"}
           </button>
 
           {issuedToken && (
             <div
-              className="space-y-3 p-4 border"
-              style={{ borderColor: "var(--khora-accent)", backgroundColor: "var(--khora-bg)" }}
+              className="min-w-0 space-y-3 rounded-lg border border-khora-accent bg-khora-bg p-4"
             >
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="text-xs uppercase opacity-60">Secreto recién generado</div>
-                  <div className="text-xs mt-1 text-amber-300">
+                  <div className="text-sm font-semibold">Secreto recién generado</div>
+                  <div className="mt-1 text-xs leading-relaxed opacity-85">
                     Se muestra ahora y no volverá a mostrarse desde KHORA.
                   </div>
                 </div>
-                <Check size={20} className="text-emerald-400" />
+                <Check size={20} aria-hidden="true" className="shrink-0 text-khora-ink" />
               </div>
 
-              <code className="block p-3 text-xs break-all border" style={{ borderColor: "var(--khora-border)" }}>
+              <code className="block break-all rounded-md border border-khora-border p-3 text-xs">
                 {issuedToken.token}
               </code>
 
               <div className="grid gap-2 sm:grid-cols-2">
                 <button
                   onClick={() => copiar(issuedToken.token, "token")}
-                  className="p-3 border text-xs font-bold uppercase flex items-center justify-center gap-2"
-                  style={{ borderColor: "var(--khora-border)" }}
+                  type="button"
+                  className={buttonClass + " flex items-center justify-center gap-2"}
                 >
                   <Copy size={15} /> {copiado === "token" ? "Copiado" : "Copiar token"}
                 </button>
                 <button
                   onClick={() => copiar(issuedToken.bearer, "bearer")}
-                  className="p-3 border text-xs font-bold uppercase flex items-center justify-center gap-2"
-                  style={{ borderColor: "var(--khora-border)" }}
+                  type="button"
+                  className={buttonClass + " flex items-center justify-center gap-2"}
                 >
                   <Copy size={15} /> {copiado === "bearer" ? "Copiado" : "Copiar Bearer"}
                 </button>
               </div>
 
-              <div className="text-xs opacity-70">
-                <div>Endpoint MCP:</div>
-                <code className="break-all">{MCP_ENDPOINT}</code>
-                <div className="mt-1">Caduca: {formatDate(issuedToken.expiresAt)}</div>
+              <div className="space-y-1 text-xs leading-relaxed opacity-85">
+                <div className="flex flex-wrap items-center gap-1.5"><Clock3 size={14} aria-hidden="true" /> Caduca: {formatDate(issuedToken.expiresAt)}</div>
                 <div className="mt-1">
                   En una plataforma que tenga un campo específico &quot;Bearer Token&quot;, pega <strong>solo el token</strong>. Usa &quot;Bearer ...&quot; cuando pida la cabecera completa.
                 </div>
@@ -465,40 +592,44 @@ export default function PaginaMcpRevocacion() {
           )}
         </section>
 
-        <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
-          <h2 className="text-sm font-bold uppercase tracking-wider">Dictado · Recuperación local</h2>
-          <p className="text-xs opacity-70">El MCP remoto no puede abrir IndexedDB. Consulta el inventario de este navegador bajo consentimiento. La sincronización es una acción independiente del usuario autenticado, por el contrato de Custodia; el token Dictado sigue siendo solo lectura.</p>
-          <button type="button" onClick={cargarInventarioLocal} disabled={localBusy||cargando} className="p-3 border text-xs font-bold uppercase">
+        <section className={panelClass + " space-y-3"}>
+          <h2 className="text-base font-semibold">Recuperación local</h2>
+          <p className="text-sm leading-relaxed opacity-75">El MCP remoto no puede abrir IndexedDB. Consulta el inventario de este navegador bajo consentimiento. La sincronización es una acción independiente del usuario autenticado; el acceso MCP a registros de voz sigue siendo solo lectura.</p>
+          <button type="button" onClick={cargarInventarioLocal} disabled={localBusy||cargando} className={buttonClass}>
             {localBusy?"Procesando…":"Consultar inventario local"}
           </button>
           {localStatus&&<p role="status" className="text-xs">{localStatus}</p>}
           {localRows.length>0&&<>
             <p className="text-xs opacity-70">{localRows.length} revisiones o sesiones con audio local. No se muestran textos ni claves.</p>
             <div className="space-y-2">
-              {localRows.slice(localPage*20,localPage*20+20).map(item=><div key={item.sessionId+":"+item.revisionId} className="border p-3 space-y-1 text-xs">
+              {localRows.slice(localPage*20,localPage*20+20).map(item=><div key={item.sessionId+":"+item.revisionId} className="min-w-0 space-y-2 rounded-md border border-khora-border p-3 text-xs">
                 <div>{item.mode} · {item.at===null?"Fecha local no registrada":formatDate(new Date(item.at).toISOString())} · {item.localParts} partes locales</div>
                 {item.revisionId===null&&<p>Audio independiente de una revisión textual; sincroniza partes de la sesión, no modifica el texto.</p>}
                 <code className="block break-all">Sesión: {item.sessionId}</code>
                 <code className="block break-all">Revisión: {item.revisionId??"Sin checkpoint textual"}</code>
-                <button type="button" className="border p-2" disabled={localBusy} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>
+                <button type="button" className={buttonClass} disabled={localBusy} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>
               </div>)}
             </div>
-            <div className="flex gap-2 items-center">
-              <button type="button" className="border p-2 text-xs" disabled={localBusy||localPage===0} onClick={()=>setLocalPage(n=>n-1)}>Anterior</button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="button" className={buttonClass} disabled={localBusy||localPage===0} onClick={()=>setLocalPage(n=>n-1)}>Anterior</button>
               <span className="text-xs">{localPage+1} / {Math.ceil(localRows.length/20)}</span>
-              <button type="button" className="border p-2 text-xs" disabled={localBusy||(localPage+1)*20>=localRows.length} onClick={()=>setLocalPage(n=>n+1)}>Siguiente</button>
-              <button type="button" className="border p-2 text-xs" disabled={localBusy} onClick={()=>{setLocalRows([]);setLocalOwner("");setLocalStatus("");}}>Cerrar inventario</button>
+              <button type="button" className={buttonClass} disabled={localBusy||(localPage+1)*20>=localRows.length} onClick={()=>setLocalPage(n=>n+1)}>Siguiente</button>
+              <button type="button" className={buttonClass} disabled={localBusy} onClick={()=>{setLocalRows([]);setLocalOwner("");setLocalStatus("");}}>Cerrar inventario</button>
             </div>
           </>}
         </section>
-        <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold uppercase tracking-wider">Tokens manuales activos</h2>
-            <span className="text-xs opacity-60">{tokens.length} activos</span>
+        <section aria-labelledby="mcp-active-heading" className={panelClass + " space-y-3"}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 id="mcp-active-heading" className="text-base font-semibold">Tokens manuales activos</h2>
+            <span className="text-xs opacity-60">{cargando ? "Consultando..." : tokens === null ? "Sin confirmar" : `${tokens.length} activos`}</span>
           </div>
 
-          {tokens.length === 0 ? (
-            <div className="p-4 border text-xs opacity-60" style={{ borderColor: "var(--khora-border)" }}>
+          {tokens === null ? (
+            <div className="rounded-lg border border-khora-border bg-khora-bg p-4 text-sm opacity-80">
+              {cargando ? "Consultando tokens..." : "No se pudo confirmar qué tokens siguen activos."}
+            </div>
+          ) : tokens.length === 0 ? (
+            <div className="rounded-lg border border-khora-border bg-khora-bg p-4 text-sm opacity-80">
               No hay tokens manuales activos en la generación actual.
             </div>
           ) : (
@@ -506,21 +637,19 @@ export default function PaginaMcpRevocacion() {
               {tokens.map((token) => (
                 <div
                   key={token.id}
-                  className="p-3 border flex flex-col gap-3 md:flex-row md:items-center"
-                  style={{ borderColor: "var(--khora-border)" }}
+                  className="flex min-w-0 flex-col gap-3 rounded-lg border border-khora-border bg-khora-bg p-3 sm:flex-row sm:items-start"
                 >
                   <div className="flex-1 min-w-0">
-                    <div className="text-xs font-bold">{token.etiqueta}</div>
-                    <code className="text-xs opacity-70">{token.token_prefix}…</code>
-                    <div className="text-[11px] opacity-60 break-all">
-                      {token.scope} · expira {formatDate(token.expira_en)} · último uso {formatDate(token.ultimo_uso_en)}
-                    </div>
+                    <div className="break-words text-sm font-semibold">{token.etiqueta}</div>
+                    <code className="block break-all text-xs opacity-75">{token.token_prefix}…</code>
+                    <p className="mt-2 break-words text-xs leading-relaxed opacity-85">{hasCompleteManualAccess(token.scope.split(/\s+/).filter(Boolean)) ? "Acceso completo" : token.scope.split(/\s+/).filter(Boolean).map(manualScopeLabel).join(" · ")}</p>
+                    <p className="mt-1 text-xs leading-relaxed opacity-75">Caduca: {formatDate(token.expira_en)} · Último uso: {formatDate(token.ultimo_uso_en)}</p>
                   </div>
                   <button
                     onClick={() => revocarToken(token.id)}
-                    disabled={procesando}
-                    className="p-2 border text-red-400 flex items-center justify-center gap-2 text-xs uppercase font-bold disabled:opacity-50"
-                    style={{ borderColor: "var(--khora-border)" }}
+                    disabled={procesando || cargando}
+                    type="button" aria-label={"Revocar token " + token.etiqueta}
+                    className={buttonClass + " flex shrink-0 items-center justify-center gap-2"}
                   >
                     <Trash2 size={14} /> Revocar
                   </button>
@@ -530,42 +659,22 @@ export default function PaginaMcpRevocacion() {
           )}
         </section>
 
-        <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
-          <p className="text-xs opacity-80 leading-relaxed">
-            Revocación global: incrementa la generación de seguridad y deja inválidos de inmediato los access tokens OAuth, refresh tokens y Bearer Tokens manuales de esta cuenta.
-          </p>
+        <section aria-labelledby="mcp-revoke-heading" className={panelClass + " space-y-3"}>
+          <div className="flex items-center gap-2"><ShieldAlert size={20} aria-hidden="true" /><h2 id="mcp-revoke-heading" className="text-base font-semibold">Revocación global</h2></div>
+          <p className="text-sm leading-relaxed opacity-80">Invalida todos los tokens OAuth y Bearer manuales de esta cuenta. Esta acción es independiente de la revocación individual.</p>
 
           <button
             onClick={revocarAcceso}
             disabled={procesando || cargando}
-            className="w-full p-3 font-bold uppercase text-sm tracking-widest bg-red-700 text-white border border-red-600 transition-all cursor-pointer hover:bg-red-800 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+            type="button" className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-red-500 px-4 py-3 text-sm font-semibold text-khora-ink transition-colors hover:bg-red-700 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-500 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto"
           >
             <ShieldAlert size={20} strokeWidth={1.75} />
-            <span>{procesando ? "Revocando..." : "Revocar Todo el Acceso MCP"}</span>
+            <span>Revocar todo el acceso MCP</span>
           </button>
         </section>
 
-        {mensaje && (
-          <div
-            style={{
-              backgroundColor: "var(--khora-bg)",
-              borderColor: "var(--khora-border)",
-              borderWidth: "1px",
-              borderStyle: "solid",
-            }}
-            className="p-3 text-xs flex items-center gap-3 font-mono"
-          >
-            {mensaje.includes("Error") ? <ShieldAlert size={24} className="text-red-400" /> : <Check size={24} className="text-emerald-400" />}
-            <span className="break-all">{mensaje}</span>
-          </div>
-        )}
-
-        <div className="text-center pt-2 flex items-center justify-between text-xs">
-          <button onClick={cargarInfo} className="text-gray-400 hover:text-white flex items-center gap-1">
-            <RefreshCw size={14} />
-            <span>Actualizar estado</span>
-          </button>
-          <a href="/sistema/custodia" style={{ color: "var(--khora-accent)" }} className="uppercase tracking-wider hover:underline">
+        <div className="flex flex-wrap items-center justify-end gap-3 py-2">
+          <a href="/sistema/custodia" className="inline-flex min-h-11 items-center text-sm font-medium text-khora-ink underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-khora-accent">
             Volver a Registros de Custodia
           </a>
         </div>
