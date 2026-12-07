@@ -1,4 +1,9 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "npm run prebuild && next build --webpack"
+  "buildCommand": "npm run prebuild && next build --webpack",
+  "git": {
+    "deploymentEnabled": {
+      "custodia-certificacion-60": false
+    }
+  }
 }
