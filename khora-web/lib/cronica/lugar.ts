@@ -7,7 +7,8 @@ export const CronicaUbicacionSchema=z.discriminatedUnion("source",[
   z.object({source:z.literal("ipv4"),observedAt:timestamp,city:z.string().trim().min(1).max(120),region:z.string().trim().max(20).nullable(),country:z.string().regex(/^[A-Z]{2}$/)}).strict(),
 ]);
 export const CronicaDireccionSchema=z.object({value:z.string().trim().min(1).max(300),source:z.enum(["manual","catalogo"])}).strict();
-export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable(),address:CronicaDireccionSchema.optional(),knownPlaceId:z.string().uuid().optional(),addressOmitted:z.boolean().optional()}).strict();
+export const CronicaSugerenciaSchema=z.object({value:z.string().trim().min(1).max(300),source:z.literal("geoapify"),positionAt:timestamp}).strict();
+export const CronicaLugarSchema=z.object({name:z.string().trim().max(160),position:CronicaUbicacionSchema.nullable(),address:CronicaDireccionSchema.optional(),knownPlaceId:z.string().uuid().optional(),addressOmitted:z.boolean().optional(),suggestedAddress:CronicaSugerenciaSchema.optional()}).strict();
 const AnclaSchema=z.object({latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative()}).strict();
 export const LugarConocidoSchema=z.object({id:z.string().uuid(),name:z.string().trim().min(1).max(160),anchor:AnclaSchema.nullable(),address:z.string().trim().min(1).max(300).optional()}).strict();
 export const CatalogoLugaresSchema=z.array(LugarConocidoSchema).max(500);
@@ -32,7 +33,7 @@ export function reconocerLugar(position:CronicaUbicacion|null|undefined,places:L
 }
 export function aplicarLugarConocido(current:CronicaLugar,p:LugarConocido):CronicaLugar{
   const address=current.address?.source==="manual"?current.address:p.address?{value:p.address,source:"catalogo" as const}:undefined;
-  return {...current,name:p.name,knownPlaceId:p.id,address,addressOmitted:false};
+  return {...current,name:p.name,knownPlaceId:p.id,address,addressOmitted:false,...(address?{suggestedAddress:undefined}:{})};
 }
 export function recordarCandidato(current:CronicaLugar,id:string):LugarConocido|null{
   const anchor=anclaLugar(current.position),address=current.address?.value;
@@ -43,6 +44,8 @@ export function recordarCandidato(current:CronicaLugar,id:string):LugarConocido|
 }
 export type CronicaUbicacion=z.infer<typeof CronicaUbicacionSchema>;
 export type CronicaLugar=z.infer<typeof CronicaLugarSchema>;
+export type CronicaSugerencia=z.infer<typeof CronicaSugerenciaSchema>;
+export type PosicionDispositivo=Extract<CronicaUbicacion,{source:"device"}>;
 export function formatearUbicacion(p:CronicaUbicacion):string{
   return p.source==="device"
     ? p.latitude.toFixed(5)+", "+p.longitude.toFixed(5)+" · precisión estimada "+Math.ceil(p.accuracyM)+" m"
