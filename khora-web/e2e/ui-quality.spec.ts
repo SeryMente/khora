@@ -250,6 +250,87 @@ for (const viewport of [
       await expect(page.getByRole("tab", { name: "Entorno Persistente", exact: true })).toBeFocused();
     });
 
+    test("Control MCP: elección explícita, permisos, vigencia y emisión sin ampliar el perfil", async ({ page }) => {
+      const scopes = ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify", "runtime:read", "volcados:read", "norm:turn", "jules:read", "jules:write"];
+      const synthetic = "synthetic-mcp-ui-fixture";
+      const issued: Array<{ scopes: string[]; expires_in_seconds: number; etiqueta: string }> = [];
+      let active: Array<Record<string, unknown>> = [];
+      await page.route("**/api/mcp/revocacion", async route => {
+        expect(route.request().method()).toBe("GET");
+        await route.fulfill({ json: { generacion: 9, ultimoTokenAt: null } });
+      });
+      await page.route("**/api/mcp/manual-token", async route => {
+        if (route.request().method() === "POST") {
+          const body = route.request().postDataJSON();
+          issued.push(body);
+          const now = new Date(), expires = new Date(now.getTime() + body.expires_in_seconds * 1000).toISOString();
+          active = [{ id: "fixture-id", etiqueta: body.etiqueta, scope: body.scopes.join(" "), token_prefix: "synthetic", emitido_en: now.toISOString(), expira_en: expires, ultimo_uso_en: null }];
+          await route.fulfill({ json: { id: "fixture-id", token: synthetic, bearer: "Bearer " + synthetic, expires_at: expires, server_now: now.toISOString() } });
+        } else {
+          expect(route.request().method()).toBe("GET");
+          await route.fulfill({ json: { tokens: active, server_now: new Date().toISOString() } });
+        }
+      });
+      await page.goto("/sistema/mcp", { waitUntil: "domcontentloaded" });
+      await expect(page.locator('[data-testid="khora-splash"]')).toHaveCount(0, { timeout: 3000 });
+      await expect(page.getByRole("heading", { name: "Control MCP & Revocación" })).toBeVisible();
+      const summary = page.getByRole("status", { name: "Resumen de permisos" });
+      const generate = page.getByRole("button", { name: "Generar Bearer Token Manual" });
+      const full = page.getByRole("button", { name: /^Acceso completo/ });
+      const custom = page.getByRole("button", { name: /^Personalizar permisos/ });
+      const voice = page.getByRole("checkbox", { name: /Solo registros de voz/ });
+      const expiry = page.getByLabel("Vigencia del token");
+      await expect(generate).toBeEnabled();
+      await expect(summary).toContainText("3 de 8");
+      await expect(full).toHaveAttribute("aria-pressed", "false");
+      await expect(custom).toHaveAttribute("aria-expanded", "false");
+      await custom.click();
+      await expect(page.getByRole("checkbox")).toHaveCount(9);
+      await expect(page.getByRole("checkbox", { name: "Metadatos e inventarios", exact: true })).toBeChecked();
+      await expect(page.getByRole("checkbox", { name: "Agentes externos: operación", exact: true })).not.toBeChecked();
+      await voice.check();
+      await expect(summary).toContainText("1 permiso exclusivo");
+      await expect(expiry).toHaveValue("86400");
+      await expect(page.getByRole("checkbox", { name: "Metadatos e inventarios", exact: true })).not.toBeChecked();
+      await expiry.selectOption("custom");
+      await page.getByLabel("Duración personalizada").fill("2");
+      await page.getByLabel("Unidad de duración").selectOption("60");
+      await full.click();
+      await expect(full).toHaveAttribute("aria-pressed", "true");
+      await expect(summary).toContainText("8 de 8");
+      await expect(custom).toHaveAttribute("aria-expanded", "false");
+      await expect(expiry).toHaveValue("custom");
+      await expect(page.getByLabel("Duración personalizada")).toHaveValue("2");
+      await expect(page.getByLabel("Unidad de duración")).toHaveValue("60");
+      await expect(summary).toContainText("aprobación de planes");
+      expect(issued).toHaveLength(0);
+      await assertBasicAccessibility(page);
+      await test.info().attach("control-mcp-" + viewport.name, { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
+      await generate.click();
+      await expect.poll(() => issued.length).toBe(1);
+      expect(issued[0].scopes).toEqual(scopes);
+      expect(issued[0].expires_in_seconds).toBe(120);
+      await expect(page.getByText("Secreto recién generado", { exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Copiar token", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Revocar token ChatGPT", exact: true })).toBeVisible();
+      page.once("dialog", async dialog => { expect(dialog.message()).toContain("Todos los tokens MCP"); await dialog.dismiss(); });
+      await page.getByRole("button", { name: "Revocar todo el acceso MCP", exact: true }).click();
+      expect(issued).toHaveLength(1);
+      await assertBasicAccessibility(page);
+    });
+
+    test("Control MCP: estado no confirmado no se presenta como generación válida", async ({ page }) => {
+      await page.route("**/api/mcp/revocacion", route => route.fulfill({ status: 503, json: { error: "fixture" } }));
+      await page.route("**/api/mcp/manual-token", route => route.fulfill({ status: 503, json: { error: "fixture" } }));
+      await page.goto("/sistema/mcp", { waitUntil: "domcontentloaded" });
+      await expect(page.locator('[data-testid="khora-splash"]')).toHaveCount(0, { timeout: 3000 });
+      const status = page.getByRole("region", { name: "Estado de acceso" });
+      await expect(status.getByText("Sin confirmar", { exact: true })).toHaveCount(3);
+      await expect(page.getByText("Error al cargar el estado MCP.", { exact: true })).toBeVisible();
+      await expect(page.getByText("No se pudo confirmar qué tokens siguen activos.", { exact: true })).toBeVisible();
+      await assertBasicAccessibility(page);
+    });
+
     test("el grafo mantiene interacción accesible por teclado", async ({ page }) => {
       const nodeFixture={id:"node-ui-001",summary:"Nodo sintético accesible",community:1,communityId:"synthetic-community",communityRevision:"synthetic-revision",level:2,centrality:3,origen:"fixture-ui",timestamp:"2026-10-06T00:00:00Z",verificacion:"VERIFIED"};
       let served=0;
