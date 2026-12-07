@@ -77,18 +77,21 @@ jobs:
       - name: Verify exact main provenance
         shell: bash
         run: |
-          PROOF_URL="${DEPLOY_URL%/}/ep-main-live.json?sha=${GITHUB_SHA}"
+          set -euo pipefail
+          # The immutable deployment was already inspected with Vercel auth.
+          # Only the public canonical alias proves which SHA actually serves users.
           for attempt in {1..30}; do
-            PROOF_FILE=$(mktemp)
-            if npx vercel curl "$PROOF_URL" -fsS -o "$PROOF_FILE" >/dev/null 2>&1 &&
-               jq -e --arg sha "${GITHUB_SHA}" '.branch=="main" and .commitSha==$sha' "$PROOF_FILE" >/dev/null 2>&1; then
-              rm -f "$PROOF_FILE"
+            remote="$(git ls-remote origin refs/heads/main | cut -f1)"
+            if [ "$remote" != "$GITHUB_SHA" ]; then
+              echo "Main advanced; this deployment is obsolete."
+              exit 1
+            fi
+            if node .github/scripts/verify-khora-live.mjs "$GITHUB_SHA" --proof-only; then
               exit 0
             fi
-            rm -f "$PROOF_FILE"
             sleep 2
           done
-          echo "Vercel no acredita el SHA exacto del deployment: ${DEPLOY_URL} (main ${GITHUB_SHA})"
+          echo "Canonical production alias did not establish the exact main SHA."
           exit 1
 
       - name: Post-deploy smoke check
