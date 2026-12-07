@@ -217,3 +217,16 @@ test("private instructions failures name the repository without claiming that ev
   assert.doesNotMatch(denied.message, /falta la credencial|no existe|fue borrad/);
   assert.match(diagnose("MCP_INTERNAL_ERROR", context).message, /todavía no sabe explicar/);
 });
+
+
+test("manual token errors explain current duration and preserve owner denial without leaking identity", async () => {
+  const expiry = diagnose("MANUAL_TOKEN_EXPIRY_INVALID",context);
+  assert.match(expiry.recovery,/1 segundo y 365 días/);
+  assert.match(expiry.recovery,/hasta 24 horas/);
+  const response=await withHttpDiagnostics("mcp.manual-token.POST",async()=>Response.json({error:"MCP_GLOBAL_READ_OWNER_REQUIRED"},{status:403}))();
+  assert.equal(response.status,403);
+  const body=await response.json();
+  assert.equal(body.diagnostic.code,"MCP_GLOBAL_READ_OWNER_REQUIRED");
+  assert.doesNotMatch(JSON.stringify(body),/@|MCP_ALLOWED_EMAIL/);
+  assert.equal(response.headers.get("cache-control"),"no-store");
+});

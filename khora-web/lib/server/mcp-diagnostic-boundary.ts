@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
 import { diagnose, diagnosticFailure, McpDiagnosticError, type DiagnosticContext } from "./mcp-diagnostics";
+import { MCP_TOOL_SCOPES } from "./mcp-tool-contract";
 type Audit = (event: any) => Promise<unknown>;
 const noAudit: Audit = async () => false;
 async function safeAudit(audit: Audit, event: any): Promise<boolean> {
@@ -18,7 +19,8 @@ export function installMcpDiagnostics(server: Server, correlationId: string, reg
     const method = schema.shape?.method?.value;
     return register(schema, async (request: any, extra: any) => {
       if (method !== "tools/call") return handler(request, extra);
-      const operation = /^khora_[a-z_]{1,60}$/.test(request.params?.name || "") ? request.params.name : "tools/call";
+      const name = request.params?.name;
+      const operation = typeof name === "string" && Object.hasOwn(MCP_TOOL_SCOPES, name) ? name : "tools/call";
       const context = { operation, correlation_id: correlationId };
       let result: any;
       try { result = normalizeToolResult(await handler(request, extra), context); }
@@ -78,7 +80,7 @@ export function withHttpDiagnostics<T extends unknown[]>(operation: string, work
       "PKCE public clients using authorization_code are required": "MCP_OAUTH_METADATA_INVALID",
     };
     const safeReason = [body.error_description, body.error].filter(value => typeof value === "string" && Object.hasOwn(fixedReasons, value)).map(value => fixedReasons[value])[0];
-    const manualReason = typeof body.error === "string" && /^MANUAL_TOKEN_(SCOPE_INVALID|SCOPE_REQUIRED|EXPIRY_INVALID|ACTOR_INVALID|ID_REQUIRED|ID_INVALID)$/.test(body.error) ? body.error : null;
+    const manualReason = typeof body.error === "string" && /^(MANUAL_TOKEN_(SCOPE_INVALID|SCOPE_REQUIRED|EXPIRY_INVALID|ACTOR_INVALID|ID_REQUIRED|ID_INVALID)|MCP_GLOBAL_READ_OWNER_REQUIRED)$/.test(body.error) ? body.error : null;
     const code = response.status === 401 ? "MCP_ACCESS_DENIED" : safeReason || manualReason || (standard === "invalid_grant" ? "MCP_OAUTH_GRANT_INVALID" : standard === "invalid_scope" ? "MCP_OAUTH_SCOPE_INVALID" : standard === "unsupported_grant_type" ? "MCP_OAUTH_GRANT_UNSUPPORTED" : response.status === 503 ? "MCP_CONFIG_MISSING" : response.status < 500 ? "MCP_PROTOCOL_INVALID" : "MCP_INTERNAL_ERROR");
     const diagnostic = diagnose(code, { operation, correlation_id });
     const internal = typeof body._diagnostic_code === "string" ? diagnose(body._diagnostic_code, { operation, correlation_id }) : diagnostic;
