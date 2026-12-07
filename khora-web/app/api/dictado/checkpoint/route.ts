@@ -8,6 +8,7 @@ import { z } from "zod";
 import { catalogoRecuperacion, recuperarCheckpoint } from "@/lib/server/custodia-recuperacion";
 import { evaluarCustodiaAudio } from "@/lib/audio/custodia";
 import { CronicaSnapshotMetadataSchema } from "@/lib/cronica/contrato";
+import { ubicacionIPv4 } from "@/lib/cronica/lugar";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const Dialogo = z.object({ version:z.literal(1), organizarComoDialogo:z.boolean().optional(), estado:z.enum(["preparando","grabando","detenido","interrumpido"]), etiquetas:z.object({microphone:z.string().min(1).max(80),chrome_tab:z.string().min(1).max(80)}), partesEsperadas:z.number().int().nonnegative().max(10000), turnos:z.array(z.object({fuente:z.enum(["microphone","chrome_tab"]),start_ms:z.number().nonnegative(),end_ms:z.number().nonnegative(),texto:z.string().max(100000),solapado:z.boolean().optional()})).max(10000), segmentosRaw:z.array(z.object({fuente:z.enum(["microphone","chrome_tab"]),sequence:z.number().int().positive().max(10000),start_ms:z.number().nonnegative(),end_ms:z.number().nonnegative(),texto:z.string().max(10000)})).max(10000).optional() });
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!email) return NextResponse.json({ error: "no_autenticado" }, { status: 401 });
   if(req.nextUrl.searchParams.get("recover")==="1"){await asegurarCustodiaContinua();return recuperarCheckpoint(req,email);}
   const parsed = Snapshot.safeParse(await req.json().catch(() => null));
-  if (!parsed.success) return NextResponse.json({ error: "checkpoint_invalido" }, { status: 400 });
+  if (!parsed.success || (parsed.data.cronicaLugar!==undefined&&parsed.data.mode!=="cronica")) return NextResponse.json({ error: "checkpoint_invalido" }, { status: 400 });
   const s = { ...parsed.data, revisionId: parsed.data.revisionId || randomUUID(), clientAt: parsed.data.clientAt ?? Date.now() };
   const text = s.texto + (s.parcial ? "\n\n" + s.parcial : "");
   const sha = createHash("sha256").update(text).digest("hex");
@@ -48,6 +49,7 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const email = (await auth())?.user?.email;
   if (!email) return NextResponse.json({error:"no_autenticado"},{status:401});
+  if(req.nextUrl.searchParams.get("ubicacion")==="1")return NextResponse.json({position:ubicacionIPv4(req.headers,process.env.VERCEL==="1",new Date().toISOString())},{headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
   try {
     await asegurarCustodiaContinua();
     if(req.nextUrl.searchParams.get("bootstrap")==="1")return NextResponse.json({owner:email},{headers:{"Cache-Control":"private, no-store","Vary":"Cookie"}});
