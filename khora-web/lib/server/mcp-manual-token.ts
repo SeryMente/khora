@@ -1,6 +1,6 @@
 import { generateRandomToken, hashString, obtenerGeneracionRevocacion } from "./oauth";
 import { getDb } from "./neon";
-import { getMcpConfig } from "./mcp-config";
+import { canonicalMcpActor, getMcpConfig } from "./mcp-config";
 import { DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, hasOwnerReadScope, resolveManualExpirySeconds, type ManualMcpScope } from "../mcp-access-policy";
 export { DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_DAYS } from "../mcp-access-policy";
 
@@ -20,8 +20,11 @@ export interface ManualMcpTokenRecord {
 }
 
 function normalizeScopes(scopes: unknown): string[] {
-  if (!Array.isArray(scopes) || scopes.length === 0) return [];
-  const requested = scopes.map((scope) => String(scope).trim()).filter(Boolean);
+  if (scopes === undefined || scopes === null || (Array.isArray(scopes) && scopes.length === 0)) return [];
+  if (!Array.isArray(scopes) || scopes.some(scope => typeof scope !== "string" || !scope.trim())) {
+    throw new Error("MANUAL_TOKEN_SCOPE_INVALID");
+  }
+  const requested = scopes.map((scope: string) => scope.trim());
   const unique = new Set(requested);
   if (unique.size !== requested.length) throw new Error("MANUAL_TOKEN_SCOPE_INVALID");
   if (requested.some((scope) => !MANUAL_MCP_SCOPES.includes(scope as ManualMcpScope))) {
@@ -61,7 +64,7 @@ export async function createManualMcpToken(params: {
   if (hasOwnerReadScope(scopes) && !isOwner) {
     throw new Error("MCP_GLOBAL_READ_OWNER_REQUIRED");
   }
-  const canonicalActor = isOwner ? config.allowedEmail : params.usuario.trim();
+  const canonicalActor = canonicalMcpActor(params.usuario, config.allowedEmail);
 
   const rawToken = MANUAL_MCP_TOKEN_PREFIX + generateRandomToken(32);
   const tokenHash = hashString(rawToken);
@@ -112,26 +115,27 @@ export async function authenticateManualMcpToken(rawToken: string): Promise<Manu
 
 export async function listManualMcpTokens(usuario: string): Promise<ManualMcpTokenRecord[]> {
   if (!validActor(usuario)) throw new Error("MANUAL_TOKEN_ACTOR_INVALID");
-  const generacion = await obtenerGeneracionRevocacion(usuario);
+  const actor = canonicalMcpActor(usuario);
+  const generacion = await obtenerGeneracionRevocacion(actor);
   const db = getDb();
   const result = await db.query<ManualMcpTokenRecord>(
     "SELECT id::text AS id, token_prefix, usuario, resource, scope, generacion, etiqueta, emitido_en, expira_en, ultimo_uso_en, revocado_en " +
       "FROM mcp_manual_tokens " +
       "WHERE usuario = $1 AND revocado_en IS NULL AND expira_en > NOW() AND generacion = $2 " +
       "ORDER BY emitido_en DESC",
-    [usuario, generacion]
+    [actor, generacion]
   );
   return result.rows;
 }
 
 export async function revokeManualMcpToken(usuario: string, id: string): Promise<boolean> {
   if (!validActor(usuario)) throw new Error("MANUAL_TOKEN_ACTOR_INVALID");
-  if (typeof id !== "string" || !/^[0-9a-fA-F-]{36}$/.test(id)) throw new Error("MANUAL_TOKEN_ID_INVALID");
+  if (typeof id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error("MANUAL_TOKEN_ID_INVALID");
 
   const db = getDb();
   const result = await db.query(
     "UPDATE mcp_manual_tokens SET revocado_en = NOW() WHERE id = $1::uuid AND usuario = $2 AND revocado_en IS NULL",
-    [id, usuario]
+    [id, canonicalMcpActor(usuario)]
   );
   return result.rowCount === 1;
 }

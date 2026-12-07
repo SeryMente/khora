@@ -1,5 +1,6 @@
 // @l0 L0-002 §4 · @req MCP-OAUTH-01/REQ-2
 import { getDb } from "./neon";
+import { canonicalMcpActor } from "./mcp-config";
 import { createHash, randomBytes } from "node:crypto";
 
 export function hashString(input: string): string {
@@ -182,28 +183,33 @@ export async function obtenerGeneracionRevocacion(usuario: string): Promise<numb
 export async function revocarAccesoUsuario(usuario: string): Promise<{ generacion: number }> {
   const db = getDb();
   const client = await db.connect();
+  const actor = canonicalMcpActor(usuario);
+  // Preserve the legacy session subject as well as the canonical owner in one transaction.
+  const subjects = [...new Set([actor, usuario])].sort();
 
   try {
     await client.query("BEGIN");
 
     // Incrementar o insertar generacion
-    const res = await client.query<{ generacion: number }>(
+    const res = await client.query<{ usuario: string; generacion: number }>(
       `INSERT INTO mcp_revocacion (usuario, generacion, actualizado_en)
-       VALUES ($1, 2, NOW())
+       SELECT subject, 2, NOW() FROM unnest($1::text[]) AS subject ORDER BY subject
        ON CONFLICT (usuario)
        DO UPDATE SET generacion = mcp_revocacion.generacion + 1, actualizado_en = NOW()
-       RETURNING generacion`,
-      [usuario]
+       RETURNING usuario, generacion`,
+      [subjects]
     );
+    const generation = res.rows.find(row => row.usuario === actor)?.generacion;
+    if (!Number.isSafeInteger(generation)) throw new Error("MCP_REVOCATION_UNCONFIRMED");
 
-    // Borrar todos sus refresh tokens
+    // Borrar todos sus refresh tokens, incluidas las credenciales anteriores del mismo sujeto.
     await client.query(
-      `DELETE FROM oauth_refresh_tokens WHERE usuario = $1`,
-      [usuario]
+      `DELETE FROM oauth_refresh_tokens WHERE usuario = ANY($1::text[])`,
+      [subjects]
     );
 
     await client.query("COMMIT");
-    return { generacion: res.rows[0].generacion };
+    return { generacion: generation! };
   } catch (e) {
     await client.query("ROLLBACK");
     throw e;
@@ -213,17 +219,18 @@ export async function revocarAccesoUsuario(usuario: string): Promise<{ generacio
 }
 
 export async function obtenerInfoRevocacionUsuario(usuario: string): Promise<{ generacion: number; ultimoTokenAt: Date | null }> {
+  const actor = canonicalMcpActor(usuario);
   const db = getDb();
   const genRes = await db.query<{ generacion: number }>(
     `SELECT generacion FROM mcp_revocacion WHERE usuario = $1`,
-    [usuario]
+    [actor]
   );
 
   const gen = genRes.rowCount && genRes.rows[0] ? genRes.rows[0].generacion : 1;
 
   const tokenRes = await db.query<{ emitido_en: Date }>(
-    `SELECT emitido_en FROM oauth_refresh_tokens WHERE usuario = $1 ORDER BY emitido_en DESC LIMIT 1`,
-    [usuario]
+    `SELECT emitido_en FROM oauth_refresh_tokens WHERE usuario = ANY($1::text[]) ORDER BY emitido_en DESC LIMIT 1`,
+    [[...new Set([actor, usuario])]]
   );
 
   const ultimoTokenAt = tokenRes.rowCount && tokenRes.rows[0] ? tokenRes.rows[0].emitido_en : null;

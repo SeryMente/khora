@@ -2,9 +2,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
-import { getProtectedResourceMetadata } from "../../lib/server/mcp-config.js";
+import { canonicalMcpActor, getProtectedResourceMetadata } from "../../lib/server/mcp-config.js";
 import { resolveManualExpirySeconds, manualExpiryPolicy, manualExpiryPresets, MANUAL_MCP_MAX_EXPIRY_SECONDS } from "../../lib/mcp-access-policy.js";
-import { createManualMcpToken, authenticateManualMcpToken } from "../../lib/server/mcp-manual-token.js";
+import { createManualMcpToken, authenticateManualMcpToken, listManualMcpTokens, revokeManualMcpToken } from "../../lib/server/mcp-manual-token.js";
+import { revocarAccesoUsuario, obtenerInfoRevocacionUsuario } from "../../lib/server/oauth.js";
 import { setDbForTesting, resetDbForTesting } from "../../lib/server/neon.js";
 import { GET as getMcpRoute, POST as postMcpRoute } from "../../app/api/mcp/route.js";
 
@@ -83,6 +84,9 @@ test("manual Bearer token is high-entropy, scoped, expiring and stored by hash",
     await assert.rejects(createManualMcpToken({usuario:"operador@khora.app", scopes:["dictado:read"], expiresInDays:30}), /MANUAL_TOKEN_EXPIRY_INVALID/);
     await assert.rejects(createManualMcpToken({usuario:"intruso@example.invalid", scopes:["dictado:read"]}), /MCP_GLOBAL_READ_OWNER_REQUIRED/);
 
+    for (const scopes of [[["norm:turn"]], ["runtime:read", ""], ["runtime:read", 1], ["runtime:read", " runtime:read "], { scope: "runtime:read" }]) {
+      await assert.rejects(createManualMcpToken({usuario:"operador@khora.app", scopes, expiresInSeconds:300}), /MANUAL_TOKEN_SCOPE_INVALID/);
+    }
     const custodyToken = await createManualMcpToken({
       usuario: "operador@khora.app",
       scopes: ["custodia:metadata:read", "custodia:content:read", "custodia:integrity:verify"],
@@ -359,5 +363,40 @@ test("short Bearer is denied at the expiration boundary and after expiry, includ
     now=expires; assert.equal(await authenticateManualMcpToken(token),null);
     now=expires+1; assert.equal(await authenticateManualMcpToken(token),null);
     now=expires-1; expireDuringUse=true; assert.equal(await authenticateManualMcpToken(token),null);
+  } finally { resetDbForTesting(); }
+});
+
+
+test("manual management and global revocation use the same owner as issuance", async () => {
+  const alias = "OPERADOR@khora.app", owner = "operador@khora.app";
+  const id = "33333333-3333-3333-3333-333333333333";
+  assert.equal(canonicalMcpActor(alias), owner);
+  assert.equal(canonicalMcpActor(" Other@example.test "), "Other@example.test");
+  const seen: Array<{sql:string;params:unknown[]}> = [];
+  let released = false;
+  const query = async (sql: string, params: unknown[] = []) => {
+    seen.push({sql,params});
+    if (sql.includes("INSERT INTO mcp_revocacion")) return {rowCount:2,rows:[{usuario:alias,generacion:3},{usuario:owner,generacion:8}]};
+    if (sql.includes("SELECT generacion FROM mcp_revocacion")) return {rowCount:1,rows:[{generacion:7}]};
+    if (sql.includes("FROM mcp_manual_tokens")) return {rowCount:1,rows:[{id}]};
+    if (sql.includes("UPDATE mcp_manual_tokens")) return {rowCount:1,rows:[]};
+    return {rowCount:0,rows:[]};
+  };
+  setDbForTesting({query,connect:async()=>({query,release:()=>{released=true}})});
+  try {
+    assert.equal((await listManualMcpTokens(alias))[0].id,id);
+    assert.deepEqual(seen.find(x=>x.sql.includes("FROM mcp_manual_tokens"))?.params,[owner,7]);
+    assert.equal(await revokeManualMcpToken(alias,id),true);
+    assert.deepEqual(seen.find(x=>x.sql.includes("UPDATE mcp_manual_tokens"))?.params,[id,owner]);
+    const before = seen.length;
+    await assert.rejects(revokeManualMcpToken(alias,"-".repeat(36)),/MANUAL_TOKEN_ID_INVALID/);
+    assert.equal(seen.length,before);
+    assert.equal((await obtenerInfoRevocacionUsuario(alias)).generacion,7);
+    assert.deepEqual(await revocarAccesoUsuario(alias),{generacion:8});
+    const subjects = [alias,owner].sort();
+    assert.deepEqual(seen.find(x=>x.sql.includes("INSERT INTO mcp_revocacion"))?.params,[subjects]);
+    assert.deepEqual(seen.find(x=>x.sql.includes("DELETE FROM oauth_refresh_tokens"))?.params,[subjects]);
+    assert.equal(seen.at(-1)?.sql,"COMMIT");
+    assert.equal(released,true);
   } finally { resetDbForTesting(); }
 });

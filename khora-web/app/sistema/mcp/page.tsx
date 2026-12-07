@@ -1,7 +1,7 @@
 // @l0 L0-002 §4 · @req MCP-REV-01/REQ-2
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, SECONDS_PER_DAY, manualExpiryPolicy, manualExpiryPresets, validManualExpirySeconds } from "@/lib/mcp-access-policy";
 import { recuperarLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
@@ -33,9 +33,27 @@ function formatDate(value: string | null) {
   return value ? new Date(value).toLocaleString("es-MX") : "Nunca";
 }
 
+// The server still decides validity; these deadlines only keep the existing panel honest.
+function expiryDeadline(expiresAt: string, serverNow: string): number {
+  const reported = Date.parse(serverNow);
+  return performance.now() + (Date.parse(expiresAt) - (Number.isFinite(reported) ? reported : Date.now()));
+}
+function atDeadline(deadline: number, onDue: () => void) {
+  let timer: ReturnType<typeof setTimeout>;
+  const arm = () => {
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) onDue();
+    else timer = setTimeout(arm, Math.min(remaining + 1, 2147483647));
+  };
+  arm();
+  return () => clearTimeout(timer);
+}
+
 export default function PaginaMcpRevocacion() {
   const [info, setInfo] = useState<RevocationInfo | null>(null);
-  const [tokens, setTokens] = useState<ManualToken[]>([]);
+  const [tokens, setTokens] = useState<ManualToken[] | null>(null);
+  const [nextExpiry, setNextExpiry] = useState<number | null>(null);
+  const loadSequence = useRef(0);
   const [selectedScopes, setSelectedScopes] = useState<string[]>([...CUSTODIA_READ_SCOPES]);
   const [expiryPreset, setExpiryPreset] = useState(String(MANUAL_MCP_DEFAULT_EXPIRY_SECONDS));
   const [customDuration, setCustomDuration] = useState("5");
@@ -44,7 +62,7 @@ export default function PaginaMcpRevocacion() {
   const expirySeconds = expiryPreset === "custom" ? Number(customDuration) * Number(durationUnit) : Number(expiryPreset);
   const validExpiry = validManualExpirySeconds(expirySeconds, dictadoOnly);
   const [label, setLabel] = useState("ChatGPT");
-  const [issuedToken, setIssuedToken] = useState<{ token: string; bearer: string; expiresAt: string } | null>(null);
+  const [issuedToken, setIssuedToken] = useState<{ id: string; token: string; bearer: string; expiresAt: string; deadline: number } | null>(null);
   const [cargando, setCargando] = useState(true);
   const [mensaje, setMensaje] = useState("");
   const [procesando, setProcesando] = useState(false);
@@ -170,7 +188,8 @@ export default function PaginaMcpRevocacion() {
     }finally{setLocalBusy(false)}
   }
 
-  async function cargarInfo() {
+  const cargarInfo = useCallback(async () => {
+    const request = ++loadSequence.current;
     setCargando(true);
     try {
       const [revocationRes, tokenRes] = await Promise.all([
@@ -179,22 +198,55 @@ export default function PaginaMcpRevocacion() {
       ]);
       const revocationData = await revocationRes.json();
       const tokenData = await tokenRes.json();
+      if (request !== loadSequence.current) return;
       setInfo(revocationData);
-      setTokens(Array.isArray(tokenData.tokens) ? tokenData.tokens : []);
-      if (!revocationRes.ok || !tokenRes.ok) {
+      if (tokenRes.ok && Array.isArray(tokenData.tokens)) {
+        const active: ManualToken[] = tokenData.tokens;
+        setTokens(active);
+        setIssuedToken(current => current && active.some(t => t.id === current.id) ? current : null);
+        const deadlines = active.map(t => expiryDeadline(t.expira_en, tokenData.server_now)).filter(Number.isFinite);
+        // No periodic polling: refresh only at the next known expiration (minimum delay avoids a clock-skew loop).
+        setNextExpiry(deadlines.length ? Math.max(performance.now() + 1000, Math.min(...deadlines)) : null);
+      } else {
+        setTokens(null);
+        setNextExpiry(null);
+      }
+      if (!revocationRes.ok || !tokenRes.ok || !Array.isArray(tokenData.tokens)) {
         setMensaje("Error al cargar el estado MCP.");
       }
     } catch (e) {
+      if (request !== loadSequence.current) return;
       setInfo({ generacion: 1, ultimoTokenAt: null, error: String(e) });
+      setTokens(null);
+      setNextExpiry(null);
       setMensaje("Error al cargar el estado MCP: " + String(e));
     } finally {
-      setCargando(false);
+      if (request === loadSequence.current) setCargando(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    cargarInfo();
-  }, []);
+    void cargarInfo();
+    const refreshVisible = () => { if (document.visibilityState === "visible") void cargarInfo(); };
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      loadSequence.current++;
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [cargarInfo]);
+
+  useEffect(() => {
+    if (nextExpiry === null) return;
+    return atDeadline(nextExpiry, () => { void cargarInfo(); });
+  }, [nextExpiry, cargarInfo]);
+
+  useEffect(() => {
+    if (!issuedToken) return;
+    return atDeadline(issuedToken.deadline, () => {
+      setIssuedToken(current => current?.id === issuedToken.id ? null : current);
+      setCopiado("");
+    });
+  }, [issuedToken]);
 
   function adaptExpiryToProfile(nextDictado: boolean) {
     // Never extend an existing short lifetime when changing scopes.
@@ -223,6 +275,11 @@ export default function PaginaMcpRevocacion() {
   }
 
   async function copiar(text: string, tipo: string) {
+    if (!issuedToken || performance.now() >= issuedToken.deadline) {
+      setIssuedToken(null);
+      setMensaje("El token ya caducó; no se copió.");
+      return;
+    }
     try {
       await navigator.clipboard.writeText(text);
       setCopiado(tipo);
@@ -259,16 +316,23 @@ export default function PaginaMcpRevocacion() {
       if (!res.ok) {
         setMensaje("Error: " + String(data.error || res.status));
       } else {
+        const deadline = expiryDeadline(data.expires_at, data.server_now);
+        if (typeof data.id !== "string" || !Number.isFinite(deadline)) {
+          throw new Error("Emisión sin comprobante válido");
+        }
         setIssuedToken({
+          id: data.id,
           token: data.token,
           bearer: data.bearer,
           expiresAt: data.expires_at,
+          deadline,
         });
         setMensaje("Token generado. KHORA no conservará el secreto en claro.");
         await cargarInfo();
       }
     } catch (e) {
-      setMensaje("Error al generar token: " + String(e));
+      setMensaje("No se confirmó la emisión. Revisa los tokens activos antes de repetir.");
+      await cargarInfo();
     } finally {
       setProcesando(false);
     }
@@ -289,7 +353,7 @@ export default function PaginaMcpRevocacion() {
         setMensaje("Error al revocar token: " + String(data.error || res.status));
       } else {
         setMensaje("Token manual revocado.");
-        if (issuedToken) setIssuedToken(null);
+        setIssuedToken(current => current?.id === id ? null : current);
         await cargarInfo();
       }
     } catch (e) {
@@ -390,6 +454,7 @@ export default function PaginaMcpRevocacion() {
           <div className="grid gap-3 md:grid-cols-[1fr_auto]">
             <input
               value={label}
+              disabled={procesando || cargando}
               onChange={(event) => setLabel(event.target.value)}
               maxLength={80}
               placeholder="Etiqueta (p. ej. ChatGPT)"
@@ -399,6 +464,7 @@ export default function PaginaMcpRevocacion() {
             <select
               aria-label="Vigencia del token"
               value={expiryPreset}
+              disabled={procesando || cargando}
               onChange={(event) => setExpiryPreset(event.target.value)}
               className="p-3 text-sm border bg-transparent"
               style={{ borderColor: "var(--khora-border)", color: "var(--khora-ink)" }}
@@ -410,10 +476,10 @@ export default function PaginaMcpRevocacion() {
           {expiryPreset === "custom" && (
             <div className="space-y-1">
               <div className="grid grid-cols-[1fr_auto] gap-2">
-                <input aria-label="Duración personalizada" type="number" min={1} step={1}
+                <input aria-label="Duración personalizada" type="number" min={1} step={1} disabled={procesando || cargando}
                   value={customDuration} onChange={event => setCustomDuration(event.target.value)}
                   className="w-full p-3 text-sm border bg-transparent" style={{ borderColor: "var(--khora-border)" }} />
-                <select aria-label="Unidad de duración" value={durationUnit} onChange={event => setDurationUnit(event.target.value)}
+                <select aria-label="Unidad de duración" disabled={procesando || cargando} value={durationUnit} onChange={event => setDurationUnit(event.target.value)}
                   className="p-3 text-sm border bg-transparent" style={{ borderColor: "var(--khora-border)" }}>
                   <option value="1">Segundos</option><option value="60">Minutos</option>
                   <option value="3600">Horas</option><option value={String(SECONDS_PER_DAY)}>Días</option>
@@ -438,6 +504,7 @@ export default function PaginaMcpRevocacion() {
                   <input
                     type="checkbox"
                     checked={selectedScopes.includes(scope)}
+                    disabled={procesando || cargando}
                     onChange={() => toggleScope(scope)}
                   />
                   <code>{scope}</code>
@@ -532,10 +599,14 @@ export default function PaginaMcpRevocacion() {
         <section className="space-y-3 border-t pt-5" style={{ borderColor: "var(--khora-border)" }}>
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold uppercase tracking-wider">Tokens manuales activos</h2>
-            <span className="text-xs opacity-60">{tokens.length} activos</span>
+            <span className="text-xs opacity-60">{cargando ? "Consultando..." : tokens === null ? "Sin confirmar" : `${tokens.length} activos`}</span>
           </div>
 
-          {tokens.length === 0 ? (
+          {tokens === null ? (
+            <div className="p-4 border text-xs opacity-60" style={{ borderColor: "var(--khora-border)" }}>
+              {cargando ? "Consultando tokens..." : "No se pudo confirmar qué tokens siguen activos."}
+            </div>
+          ) : tokens.length === 0 ? (
             <div className="p-4 border text-xs opacity-60" style={{ borderColor: "var(--khora-border)" }}>
               No hay tokens manuales activos en la generación actual.
             </div>

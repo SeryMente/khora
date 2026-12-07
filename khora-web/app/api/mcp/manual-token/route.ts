@@ -42,6 +42,7 @@ async function handleGET() {
       default_expiry_days: MANUAL_MCP_DEFAULT_EXPIRY_DAYS,
       expiry_policy: { general: manualExpiryPolicy(false), dictado: manualExpiryPolicy(true) },
       tokens,
+      server_now: new Date().toISOString(),
     },
     { headers: noStore() },
   );
@@ -80,16 +81,21 @@ async function handlePOST(req: NextRequest) {
         ok: true,
         token: result.token,
         bearer: result.bearer,
+        id: result.record.id,
         token_prefix: result.record.token_prefix,
         scopes: result.record.scope.split(/\s+/).filter(Boolean),
         expires_at: result.record.expira_en,
+        server_now: new Date().toISOString(),
         warning: "Este secreto se muestra una sola vez. KHORA solo conserva su hash.",
       },
       { headers: noStore() },
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "MANUAL_TOKEN_CREATE_FAILED";
-    const status = message.endsWith("_INVALID") || message.endsWith("_REQUIRED") ? 400 : 500;
+    const message = error instanceof Error ? error.message : "";
+    const status = message === "MCP_GLOBAL_READ_OWNER_REQUIRED" ? 403
+      : message === "MCP_CONFIG_MISSING" ? 503
+      : /^MANUAL_TOKEN_(SCOPE_INVALID|SCOPE_REQUIRED|EXPIRY_INVALID|ACTOR_INVALID)$/.test(message) ? 400 : null;
+    if (status === null) throw error; // The common diagnostic boundary sanitizes unexpected failures.
     return NextResponse.json({ error: message }, { status, headers: noStore() });
   }
 }
@@ -124,7 +130,8 @@ async function handleDELETE(req: NextRequest) {
       { status: revoked ? 200 : 404, headers: noStore() },
     );
   } catch (error) {
-    const message = error instanceof Error ? error.message : "MANUAL_TOKEN_REVOKE_FAILED";
+    const message = error instanceof Error ? error.message : "";
+    if (!/^MANUAL_TOKEN_(ID_INVALID|ACTOR_INVALID)$/.test(message)) throw error;
     return NextResponse.json({ error: message }, { status: 400, headers: noStore() });
   }
 }

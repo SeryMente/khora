@@ -66,6 +66,13 @@ const rawCanonicalUrl =
   };
 }
 
+// The configured owner is the only case-insensitive identity already admitted by MCP.
+// Management must use the same subject as issuance; other identities keep their spelling.
+export function canonicalMcpActor(usuario: string, allowedEmail = getMcpConfig()?.allowedEmail ?? process.env.MCP_ALLOWED_EMAIL): string {
+  const actor = usuario.trim();
+  return allowedEmail && actor.toLowerCase() === allowedEmail.trim().toLowerCase() ? allowedEmail : actor;
+}
+
 export function getProtectedResourceMetadata(config = getMcpConfig()) {
   if (!config) return null;
   return {
