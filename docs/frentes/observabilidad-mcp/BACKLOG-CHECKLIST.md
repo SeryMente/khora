@@ -2,7 +2,7 @@
 
 **Tipo:** documento vivo de seguimiento del backlog; no crea tareas, frentes, módulos, controles, responsables ni folios nuevos.  
 **Corte técnico del backlog:** 2026-11-01 · America/Mexico_City (los resultados de ejecución listados conservan esa fecha).  
-**OCP padre:** [OBJETO-CANONICO.md](./OBJETO-CANONICO.md), versión v0.3.13.  
+**OCP padre:** [OCP.md](./OCP.md) (entrada normalizada candidata R49); [expediente histórico v0.3.13](./OBJETO-CANONICO.md).  
 **Control de responsabilidad vigente al 2026-11-09:** [CONTROL-RESPONSABILIDAD.json](./CONTROL-RESPONSABILIDAD.json), generación 10; blob leído de vuelta `fc6432f884a8adeea59326adeabd38bc67242797`.  
 **Índice de tareas formales:** [Tareas provisionales](./📁%20🧭%20-%20Tareas%20provisionales/README.md).  
 **Titular global vigente:** `chatgpt-khora-mcp-01a1c17f-ca60-73bb-8045-48eeff29141d`.  
@@ -241,3 +241,8 @@ Los estados se aplican a cada punto, no al conjunto de una tarea. No se cierran 
 - No aplicar migraciones, conceder ACL, desplegar, fusionar ramas o alterar Production por inferencia.
 - No reescribir ni fusionar la rama Jules divergente sin coordinar con su responsable arquitectónico.
 - Toda actualización de este documento debe conservar la procedencia, registrar estado observado y realizar lectura de vuelta del archivo actualizado.
+
+
+## Continuidad de incorporación — 2026-12-07 (R49)
+
+Inscripción KHORA-MCP y fuentes de origen cotejadas 3/3. Normalización documental candidata; conservar los estados de TASK-001, TASK-002, TASK-003 y Custodia hasta nuevas pruebas. Prioridad inmediata: TASK-002 acceso y observabilidad, diagnóstico y aceptación autenticada del servidor MCP, precisamente objeto de este frente. No convertir falta de autenticación en bloqueo general de trabajo documental o diagnóstico. Las escrituras de producto siguen sujetas a autorización. No crear otro backlog, tarea numerada ni control. Ver [OCP](OCP.md) y [CDD](CORPUS-DIRECTRICES.md).

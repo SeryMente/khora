@@ -1,3 +1,5 @@
+> **Nota de normalización R49 (07-12-2026; candidata en rama documental):** [OCP.md](OCP.md) es la entrada operativa normalizada propuesta para el mismo `KHORA-MCP`; [CDD](CORPUS-DIRECTRICES.md) recupera sus directrices. Este archivo conserva íntegro el expediente v0.3.13 por procedencia, incluidos enunciados de vigencia de sus cortes históricos. No constituye un segundo OCP, control ni backlog. Mientras no se reconcilie la incorporación, la revisión viva de main sigue siendo la fuente de origen; no activar 1.n ni transferir titularidad.
+
 # Khora MCP — interfaz de capacidades, observabilidad e integración Jules
 
 ## 1. Identidad y control

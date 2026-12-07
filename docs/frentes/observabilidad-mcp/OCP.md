@@ -1,0 +1,46 @@
+# OCP · Khora MCP
+
+## 1. Control e identidad
+- ID exacto inscrito: `KHORA-MCP`. Alias históricos: Cora MSP, Core MSP, KHORA MCP, Cora MCP, Observabilidad MCP, OBSERVABILIDAD-MCP. No nuevo ID ni alta.
+- Repositorio: SeryMente/khora. Localizador preservado: `docs/frentes/observabilidad-mcp/`. Este OCP.md es la entrada normalizada **candidata** del mismo frente; su expediente anterior [OBJETO-CANONICO.md](OBJETO-CANONICO.md) se conserva íntegro como antecedente y fuente de decisiones particulares, no como otro frente.
+- Inscripción [R49-20261207](https://github.com/SeryMente/metodologia/blob/9dbc212c20e17345509dd0f4a38ed278cd19154e/DIRECTORIO-WORKSPACE.json), blob `09770d8ca499a2576c266686657f408f9b389209`, una coincidencia exacta. Madre: `null` en registro; no inferir filiación.
+- Revisión documental de origen v0.3.13; normalización R49, patrón documental v0.1.0 recuperado de frentes existentes (no release 1.x, no renumeración de la versión heredada).
+- [Control único](CONTROL-RESPONSABILIDAD.json), generación 10, blob `fc6432f884a8adeea59326adeabd38bc67242797`; evento KHORA-MCP-TRANSFER-20261109-29141D; titular operativo `chatgpt-khora-mcp-01a1c17f-ca60-73bb-8045-48eeff29141d`. Se preserva la autoridad modular Jules. No transferencia, nueva adjudicación, expiración, folio ni grant. El alias no es ID conversacional nativo; owner_thread sigue null.
+
+## 2. Leer primero
+1. [Directorio central vivo](https://github.com/SeryMente/metodologia/blob/main/DIRECTORIO-WORKSPACE.json): resolver identidad exacta, revisión y autoridad.
+2. [CDD propio](CORPUS-DIRECTRICES.md), [control](CONTROL-RESPONSABILIDAD.json), [estado vivo](#8-estado-vivo-y-proximo-paso) y [backlog único](BACKLOG-CHECKLIST.md).
+3. [Expediente heredado](OBJETO-CANONICO.md), en particular §§4–9, 22–29; [manifiesto documental](documentos/MANIFIESTO-DOCUMENTAL.json), [tareas existentes](BACKLOG-CHECKLIST.md).
+4. [AGENTS del repositorio](../../../AGENTS.md) y [contrato técnico MCP](../../../khora-web/docs/normative-check.md); para Custodia, su contrato y autorización propios. Los enlaces históricos de conversación no acreditan un enlace activo nuevo.
+
+## 3. Referencia metodológica
+Metodología es fuente preponderante. R49 acredita localización y recuperación, no el universo completo ni propagación 1.n. [Barril](https://github.com/SeryMente/metodologia/blob/main/BARRIL-OPERATIVO.json) es puntero transitorio, no Barril íntegro. Se aplica la instrucción expresa PAO (Protocolo de Agotamiento Operativo), IF01 y Frugalidad en los términos disponibles: ejecutar directamente lo suficiente y autorizado, descomponer cuando haga falta, detener sólo acción dependiente de precondición material; no escalar a Codex sin T expresa. IPZ, OCP y CDD ancestrales vivos no recuperados: no simular vigencia integral. El [corte R28](https://github.com/SeryMente/metodologia/blob/6ca4f8b005a3200ef61b3dc8730260489c5d0547/ENTREGABLES/OCP-ALCANCE-INMEDIATO-1N-R28-20261206.md) delimita horizonte 1.n sin activarlo; no introducir SAM, BOO completo, CI-LAB ni OCP Ejecutivos por anticipación. El CDD explícito propio recupera decisiones acreditadas; no sustituye las fuentes ancestrales no recuperadas.
+
+## 4. Propósito y alcance
+Administrar la interfaz programática única de Cora/Khora para que clientes, modelos y agentes compatibles y autorizados descubran y utilicen sus capacidades: host, transporte, recursos, herramientas, prompts, instrucciones, catálogo, interoperabilidad, identidad, autorización, privacidad, seguridad, trazabilidad, observabilidad y evolución. El caso originario es permitir diagnóstico de Dictado con observabilidad suficientemente rica. Verificar la operabilidad de extremo a extremo de MCP es trabajo constitutivo del frente, no precondición para toda actividad de diagnóstico o preparación. Las capacidades reales requieren descubrimiento autenticado y pruebas; no equivalen a la intención del alcance.
+
+Fronteras: Dictado, Custodia, Harmonia y demás frentes conservan su autoridad; consumir interfaces no transfiere funciones ni autoriza acceso indiscriminado a contenido. Jules conserva autoridad arquitectónica modular y las decisiones/compuertas heredadas. El servidor MCP de producto no es MCP normativo de Metodología; no activar este último.
+
+## 5. Roles y colaboración
+Interprete autoriza y acepta. Se preservan la titularidad global y la corresponsabilidad Jules del control generación 10; esta intervención documental delimitada no es nueva F ni altera el control. ChatGPT Business conversacional; no Work; Codex solo T expresa. Integridad es escritor del directorio central para reconciliar este retorno. No atribuir titularidad a una conversación por su título o enlace histórico.
+
+## 6. Autoridad
+Ver [CDD](CORPUS-DIRECTRICES.md) para literales, alcance, decisiones y excepciones; leer siempre el control único. El mandato del 07-12-2026 autoriza la incorporación documental y el trabajo para resolver MCP, no concede secretos, grants, escritura productiva, gasto, merge o despliegue por inferencia. La redirección histórica Jules/local-only y sus límites se mantienen como decisión pendiente de reconciliar, no se revocan unilateralmente. Aplicar INT-62/63, preservar control e historia; no cambiar enlace activo sin prueba positiva de identidad/continuidad.
+
+## 7. Entorno y persistencia
+Vía autorizada GitHub nube, sin depender de FILA4. Base de Khora `2c33690adc87f9d59860dac7bd6afcebe3ad4796`. Fuente heredada v0.3.13 `d148a25ec1bd5abedd6c957144ccbcb172f3c9ff`; control `fc6432f884a8adeea59326adeabd38bc67242797`; backlog original `45e64a0ab7fdee8defe0b1f2d2bbaa23c4c81d94`: los tres coinciden con R49 y el main leído el 07-12. Rama documental aislada `ocp/khora-mcp/incorporacion-r49-20261207`; main tiene workflow de despliegue automático, por lo que no se fuerza push/merge productivo en este encargo. Conservar el repositorio, ruta, datos y control; no crear clon o infraestructura paralela. Sincronización física posterior no es dependencia de la recuperación cloud.
+
+## 8. Estado vivo y proximo paso
+**DG:** resolver la operabilidad real, segura y trazable de Khora MCP, preservando alcance y responsabilidades. **NI:** normalizar entrada/continuidad y resolver conexión autenticada del cliente MCP mediante el contrato existente.
+- Inscripción R49 y fuentes de origen cotejadas 3/3; control generación 10 y titularidad intactos. CDD propio materializado a partir de decisiones acreditadas y mandato expreso; las fuentes ancestrales vivas y el contrato IPZ completo siguen sin acreditarse, retoma condicionada R4.
+- TASK-001: cierre histórico de continuidad y workspace, no certificar su entorno local como actual.
+- TASK-002: General/acceso y observabilidad, activo. Prioridad: diagnóstico de endpoint, OAuth, cliente nativo Business y descubrimiento; una lectura mínima autorizada, pruebas negativas de scopes y aislamiento, evidencia sin contenido sensible.
+- Custodia: bloque del backlog pendiente de reconciliación; código actual contempla siete herramientas read-only, no declarar tres o siete operativas sin descubrimiento real. Coordinar con Custodia, no alterar datos ni grants.
+- TASK-003: Jules, activo según backlog. Mantener autoridad modular, restricciones de lectura/escritura, residual T22 y obligación de consentimiento real. No realizar escrituras Jules en el smoke de lectura.
+- El corte técnico anterior documentó Vercel READY en `dpl_BSg4jVNUTjkwYtgdf5B9XU4LkjWN` para `46235d5edd12f920247a72c0c84f7f1cb31b638e`. Handler de main/ese despliegue: blob `f8e275a89bd3cf899b6a1649772290e7b4e63c26`. Es evidencia anterior, no prueba de servicio efectivo actual; no se acredita autenticación real ni tool call en esta normalización.
+- Conversaciones históricas verificadas en encabezados de exports: [30-10](https://chatgpt.com/c/6ae4c231-1fc0-83e8-9959-302302bd595f), [31-10](https://chatgpt.com/c/6ae53cbb-e628-83e8-9e9b-d9d7eeee34da), [01-11](https://chatgpt.com/c/6ae68c0e-384c-83e8-8829-8239cdd535cc). Enlace nativo actual no expuesto; no activar ninguno como si fuera este hilo.
+- Criterios de cierre de la incorporación: una identidad central sin cambio de autoridad; una entrada normalizada y CDD único, backlog existente, fuentes/huellas cotejadas; commit privado y lectura de vuelta exacta; retorno al escritor Integridad; inscripción reconciliada y vínculo actual sólo con prueba positiva. No equivale a cierre funcional TASK-002/003 ni a adopción 1.n.
+- Estado de este texto: candidato documental. No se declara merge, actualización central, persistencia verificada ni cierre antes de obtener los recibos correspondientes. Próximo paso tras persistir y releer: remitir a Integridad la revisión y localizador exactos para reconciliación; continuar diagnóstico técnico autorizado sin convertir el trabajo constitutivo en un bloqueo general.
+
+## 9. Ciclo operativo
+PAO: ejecutar objetivos concretos con criterios y evidencias; agotar requisitos autorizados y viables, o registrar límites y saldo preciso. Al cierre: resultado y evidencia, pendientes/bloqueos, siguiente acción, DG/NI. No se afirma implementación del formato BOO/checklist 1.n no ratificado. Registrar y releer delta de OCP/CDD cuando haya cambio; preservar antecedentes y control. Para brechas externas, retorno autosuficiente a Integridad conforme OCP-44/INT-35, sin cambiar titularidad.
