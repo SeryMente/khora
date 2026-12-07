@@ -74,3 +74,7 @@ Mandato de producto dentro de TASK-002. Conservar duraciones anteriores, tokens 
 > Busca sin hacer bluring y sin salirte del alcance. Endurece, pule, alisa los bordes.
 
 Mandato de este ciclo TASK-002: buscar y corregir bordes verificables de la expiración y consolidación ya aprobadas; no ampliar alcance ni incorporar funciones nuevas. Preservar perfiles, límites máximos, tokens existentes, permisos, fronteras y compatibilidad. Verificar por diff, pruebas y relectura; la integración y el despliegue conservan su autorización específica. Interpretación de «bluring»: evitar bloating y deriva; no convertir esta adenda en una regla nueva ajena al encargo.
+
+
+### 07-12-2026 — Continuación PAO
+Mandato: continuar agotando los requerimientos disponibles y presentar los pendientes al cierre. Aplicación: verificaciones no productivas del mismo encargo, preservar DG/NI, no ampliar funciones ni conceder permisos por inferencia. La rama de evidencia aislada no es candidato de publicación. No reabrir certificación sin cambio material.
