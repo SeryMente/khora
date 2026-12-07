@@ -401,7 +401,7 @@ export default function PaginaMcpRevocacion() {
   }
 
   return (
-    <div className="w-full min-w-0 bg-khora-bg px-3 pb-28 pt-5 text-khora-ink sm:px-6 sm:pt-8">
+    <div className="w-full min-w-0 bg-khora-bg px-3 pb-28 pt-5 font-sans text-khora-ink sm:px-6 sm:pt-8">
       <div className="mx-auto w-full max-w-4xl space-y-4 sm:space-y-5">
         <header className="flex flex-wrap items-start justify-between gap-4 pb-1">
           <div className="flex min-w-0 items-start gap-3">
