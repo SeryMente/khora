@@ -49,3 +49,13 @@ test("workflow guard contracts: exact SHA, trusted automatic event, no force",()
   assert.doesNotMatch(r,/git push .*--force|LAST_SHA/);
   assert.match(r,/--proof-only/);
 });
+
+test("deployment verifies exact canonical provenance after remote build without bypassing protection",()=>{
+  const d=readFileSync(new URL("../workflows/deploy-production.yml",import.meta.url),"utf8");
+  assert.ok(d.indexOf("Wait for Vercel remote build")<d.indexOf("Verify exact main provenance"));
+  assert.ok(d.indexOf("Verify exact main provenance")<d.indexOf("Post-deploy smoke check"));
+  assert.match(d,/git ls-remote origin refs\/heads\/main/);
+  assert.match(d,/for attempt in \{1\.\.30\}/);
+  assert.match(d,/verify-khora-live\.mjs "\$GITHUB_SHA" --proof-only/);
+  assert.doesNotMatch(d,/vercel curl|VERCEL_AUTOMATION_BYPASS_SECRET/);
+});
