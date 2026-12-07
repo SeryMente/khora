@@ -33,6 +33,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
       }),
     });
   });
+  await page.route("**/api/dictado/lugares",async (route:any)=>route.fulfill({json:{places:[]}}));
   await page.goto("/sistema/ingreso?modo=dictado");
   await expect(page.getByRole("heading", { name: "Ingreso", exact: true })).toBeVisible();
 }
@@ -353,4 +354,37 @@ test("Crónica: si ubicación del dispositivo falla, consulta aproximación IPv4
   await expect.poll(()=>snapshots.some(s=>s.cronicaLugar?.position?.source==="ipv4")).toBe(true);
   expect(requests).toBe(1);
   await expect(page.getByRole("textbox",{name:"Nombre del lugar"})).toHaveValue("");
+});
+test("Crónica: inicio del dictado reconoce nombre y dirección sin copiar coordenadas históricas",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.geolocation,"getCurrentPosition",{configurable:true,value:(ok:PositionCallback)=>ok({timestamp:Date.now(),coords:{latitude:20,longitude:-100,accuracy:10}} as GeolocationPosition)});
+    const w=window as any;class Recognition{onstart?:()=>void;onend?:()=>void;start(){this.onstart?.();}stop(){this.onend?.();}abort(){this.stop();}}w.SpeechRecognition=w.webkitSpeechRecognition=Recognition;
+  });
+  await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
+  const snapshots:any[]=[];await openIngreso(page,[],snapshots);
+  await page.route("**/api/dictado/lugares",async route=>route.fulfill({json:{places:[{id:"e88c02c1-e013-4c59-a9ee-c4b4e486a832",name:"Biblioteca sintética",anchor:{latitude:20,longitude:-100,accuracyM:9},address:"Calle sintética 12"}]}}));
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
+  await expect(page.getByRole("textbox",{name:"Nombre del lugar"})).toHaveValue("Biblioteca sintética");
+  await expect(page.getByRole("textbox",{name:"Dirección exacta"})).toHaveValue("Calle sintética 12");
+  await expect.poll(()=>snapshots.some(s=>s.cronicaLugar?.address?.source==="catalogo"&&s.cronicaLugar?.position?.accuracyM===10)).toBe(true);
+});
+test("Crónica: pregunta dirección antes de archivar; cancelar no bloquea ni inventa dato",async({page})=>{
+  const requests:any[]=[],snapshots:any[]=[];await openIngreso(page,requests,snapshots);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await fillAndConfirm(page,"Crónica sintética de prueba.");
+  let asked=false;page.once("dialog",async d=>{asked=true;expect(d.message()).toContain("dirección exacta");expect(requests.length).toBe(0);await d.dismiss();});
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await expect.poll(()=>requests.length).toBe(1);
+  expect(asked).toBe(true);expect(requests[0].cronicaLugar.addressOmitted).toBe(true);expect(requests[0].cronicaLugar.address).toBeUndefined();
+});
+test("Crónica: dirección aportada al archivar se conserva en checkpoint y payload privado",async({page})=>{
+  const requests:any[]=[],snapshots:any[]=[];await openIngreso(page,requests,snapshots);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await fillAndConfirm(page,"Crónica sintética de prueba.");
+  page.once("dialog",async d=>d.accept("Calle sintética 44, localidad"));
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await expect.poll(()=>requests.length).toBe(1);
+  expect(requests[0].cronicaLugar.address).toEqual({value:"Calle sintética 44, localidad",source:"manual"});
+  expect(snapshots.some(s=>s.cronicaLugar?.address?.value==="Calle sintética 44, localidad")).toBe(true);
 });
