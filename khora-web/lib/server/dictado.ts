@@ -9,6 +9,7 @@ import { cifrarTexto, descifrarTexto } from "./cripto";
 import { registrarEvento } from "./eventos";
 import { evaluarCustodiaAudio } from "../audio/custodia";
 import { persistirHandoffIntegracion, type HandoffIntegracionReceipt } from "./handoff-integracion";
+import { lugarConfirmado, type CronicaLugar } from "../cronica/lugar";
 
 const ALTERS = [
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS audio_url TEXT",
@@ -132,6 +133,7 @@ export type EntradaDictado = {
   publicationIntentId?: string;
   eventTime?: string | null;
   capturedAt?: string;
+  cronicaLugar?: CronicaLugar;
 };
 
 export async function registrarParteAudio(params: {
@@ -371,6 +373,12 @@ async function guardarDictadoConSesion(
       throw new Error("Custodia rota: las partes presentadas no coinciden con el manifiesto verificado de la sesión.");
     }
 
+    if(entrada.mode==="cronica"&&entrada.cronicaLugar!==undefined){
+      const cp=await client.query("SELECT snapshot FROM dictado_checkpoint WHERE session_id=$1 AND usuario=$2 ORDER BY client_at DESC,creado_en DESC LIMIT 1",[sessionId,entrada.usuario]);
+      const saved=cp.rows[0]?.snapshot?JSON.parse(descifrarTexto(cp.rows[0].snapshot)):null;
+      const declared=lugarConfirmado(entrada.cronicaLugar),confirmed=lugarConfirmado(saved?.cronicaLugar);
+      if(!declared||!confirmed||saved?.mode!=="cronica"||JSON.stringify(declared)!==JSON.stringify(confirmed))throw Error("cronica_lugar_checkpoint_pendiente");
+    }
     const volcadoVinculado = sesionRes.rows[0].volcado_id as string | null;
     if (volcadoVinculado) {
       const existenteRes = await client.query(

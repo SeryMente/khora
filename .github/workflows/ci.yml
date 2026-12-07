@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 492d87d5eb4c89e568c64228ec8bdb44e55b6aac
+          ref: d9c8496736128bef74e251c1dc71d214b03c542a
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -17,7 +17,7 @@ jobs:
       - name: Verify exact candidate, guard tests and YAML syntax
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = "492d87d5eb4c89e568c64228ec8bdb44e55b6aac"
+          test "$(git rev-parse HEAD)" = "d9c8496736128bef74e251c1dc71d214b03c542a"
           node --test .github/scripts/verify-khora-live.test.mjs
           ruby -e 'require "yaml"; ARGV.each { |f| YAML.parse_file(f); puts "YAML_PASS "+f }' .github/workflows/{ci,deploy-production,post-deploy-smoke,auto-revert-on-smoke-fail,integrity-refresh}.yml
       - name: Regenerate existing declared manifest with exact checked out bytes
@@ -25,6 +25,6 @@ jobs:
           set -euo pipefail
           bash scripts/generar_manifiesto_integridad.sh
           sha256sum -c ep-integrity-manifest.sha256 --quiet
+          git diff --exit-code -- ep-integrity-manifest.sha256
           printf 'MANIFEST_COUNT %s\n' "$(wc -l < ep-integrity-manifest.sha256)"
-          sed 's/^/MANIFEST_LINE /' ep-integrity-manifest.sha256
           echo MANIFEST_VERIFIED
