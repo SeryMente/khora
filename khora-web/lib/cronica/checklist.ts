@@ -1,4 +1,5 @@
 import { extractEvidence, hasPhaseDeclaration, countCoordinatedAffects } from "./evidencia";
+import { formatearUbicacion, lugarConfirmado, type CronicaLugar } from "./lugar";
 
 export type CronicaTrackId = "fecha_hora" | "lugar" | "momento" | "que_pasa";
 
@@ -11,7 +12,7 @@ export type CronicaTrack = {
   resolved: boolean;
   evidence: string | null;
   /** Capture metadata is never a reported event. */
-  source?: "captura" | "relato";
+  source?: "captura" | "relato" | "manual" | "device" | "ipv4";
   provisional?: boolean;
   reportedEvidence?: string;
   reportedProvisional?: boolean;
@@ -29,6 +30,8 @@ export function nivelSuficienciaCronica(track: CronicaTrack): CronicaSufficiency
     return year&&minute?3:year||minute?2:1;
   }
   if(track.id==="lugar"){
+    if(track.source==="manual"||track.source==="device")return 2;
+    if(track.source==="ipv4")return 1;
     const address=/\b(?:calle|avenida|carretera|numero|fila|piso|local|kilometro)\s+[\p{L}\p{N}]+/u.test(v);
     const apposition=/\b(?:es|se trata de)\s+(?:un|una|el|la)\s+[\p{L}]+/u.test(v);
     const locality=/\b(?:aqui|ahi|alla)\s+en\s+[\p{L}]+/u.test(v);
@@ -72,7 +75,7 @@ function validCaptureTime(value: string | null): string | null {
 /** All transcript evidence is revision-scoped. System metadata remains
  * valid during ASR, edits, and retraction. Historical missing metadata is
  * never reconstructed from the current wall clock. */
-export function analizarChecklistCronica(text: string, provisionalTail = "", revisionCoherent = true, capturedAt: string | null = null): CronicaChecklist {
+export function analizarChecklistCronica(text: string, provisionalTail = "", revisionCoherent = true, capturedAt: string | null = null, lugar:CronicaLugar|null=null): CronicaChecklist {
   const captureTime=validCaptureTime(capturedAt);
   const full=extractEvidence(text);
   const tail=provisionalTail.trim(),visible=text.trimEnd(),boundary=visible.length-tail.length;
@@ -81,21 +84,24 @@ export function analizarChecklistCronica(text: string, provisionalTail = "", rev
   const eligible=revisionCoherent&&(!tail||hasVisibleTail);
   const agree=(key:keyof typeof full)=>eligible&&full[key]!==null&&stable[key]===full[key]?full[key]:null;
   const eventTime=agree("eventTime"),place=agree("place"),moment=agree("moment"),what=agree("what");
+  const explicit=lugarConfirmado(lugar),name=explicit?.name||null,position=explicit?.position;
+  const placeEvidence=name||place||(position?formatearUbicacion(position):null);
+  const placeSource:CronicaTrack["source"]=name?"manual":place?"relato":position?.source;
   const tracks:CronicaTrack[]=[
     {id:"fecha_hora",label:"Fecha y hora",resolved:Boolean(captureTime||eventTime),evidence:captureTime||eventTime,
       ...(captureTime?{source:"captura" as const,...(eventTime?{reportedEvidence:eventTime}:{})}:eventTime?{source:"relato" as const}:{})},
-    {id:"lugar",label:"Lugar",resolved:Boolean(place),evidence:place,...(place?{source:"relato" as const}:{})},
+    {id:"lugar",label:"Lugar",resolved:Boolean(placeEvidence),evidence:placeEvidence,...(placeSource?{source:placeSource}:{}),...(name&&place&&name!==place?{reportedEvidence:place}:{})},
     {id:"momento",label:"Momento",resolved:Boolean(moment),evidence:moment,...(moment?{source:"relato" as const}:{})},
     {id:"que_pasa",label:"Contenido del relato",resolved:Boolean(what),evidence:what,...(what?{source:"relato" as const}:{})},
   ];
   return {eventTime,tracks:tracks.map(t=>({...t,sufficiency:nivelSuficienciaCronica(t)})),completeCount:tracks.filter(t=>t.resolved).length};
 }
 
-export function previsualizarChecklistCronica(text:string,provisionalTail="",revisionCoherent=true,capturedAt:string|null=null):CronicaChecklist {
-  const confirmed=analizarChecklistCronica(text,provisionalTail,revisionCoherent,capturedAt);
+export function previsualizarChecklistCronica(text:string,provisionalTail="",revisionCoherent=true,capturedAt:string|null=null,lugar:CronicaLugar|null=null):CronicaChecklist {
+  const confirmed=analizarChecklistCronica(text,provisionalTail,revisionCoherent,capturedAt,lugar);
   const tail=provisionalTail.trim(),visible=text.trimEnd(),boundary=visible.length-tail.length;
   if(!revisionCoherent||!tail||boundary<0||!visible.endsWith(tail)||(boundary>0&&!/\s/u.test(visible[boundary-1])))return confirmed;
-  const preview=analizarChecklistCronica(text,"",true,capturedAt);
+  const preview=analizarChecklistCronica(text,"",true,capturedAt,lugar);
   return {...confirmed,tracks:confirmed.tracks.map((track,index)=>{
     const candidate=preview.tracks[index];
     if(track.id==="fecha_hora"&&track.source==="captura"&&preview.eventTime&&!confirmed.eventTime)

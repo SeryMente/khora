@@ -36,6 +36,7 @@ export type CapturaSnapshot = {
   publicationIntentId?: string;
   eventTime?: string | null;
   capturedAt?: string;
+  cronicaLugar?: import("../cronica/lugar").CronicaLugar;
 };
 export function nuevaRevision(): Pick<CapturaSnapshot, "revisionId" | "clientAt"> {
   return { revisionId: crypto.randomUUID(), clientAt: Date.now() };
