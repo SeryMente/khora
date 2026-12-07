@@ -184,7 +184,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
 
     {v.dialogoChrome&&<label><input data-ui-id="ingreso.organizar-dialogo" type="checkbox" checked disabled aria-disabled="true"/> Organizar como diálogo</label>}
 
-    {v.dialogoChrome&&<p className={s.notice}>Comparte el audio de la pestaña y permite el micrófono. Al detener se transcribe aquí. Usa audífonos; no son subtítulos en vivo.</p>}
+    {v.dialogoChrome&&<><div className={s.toolgroup}><a className={s.secondary} href="https://app.sesame.com/" target="_blank" rel="noopener noreferrer">Abrir Maya</a></div><p className={s.notice}>Si Maya ya está abierta, usa esa pestaña. Inicia dictado, selecciona la pestaña de Maya con Compartir audio y permite el micrófono. Usa audífonos. El diálogo se transcribe conforme llegan las ventanas de audio y se completa al detener; la cuota gratuita la administra Sesame.</p></>}
     {v.chromeExtra}
    </div>}
    {v.dialogoChrome&&recording&&<div className={s.options} role="group" aria-label="Audio de ambas fuentes">

@@ -21,4 +21,12 @@ test("Escuchar a Chrome abre diálogo en vivo con micrófono implícito y organi
   await expect(page.getByRole("button",{name:"Iniciar dictado",exact:true})).toBeVisible();
   await expect(page.getByLabel("Texto de la captura")).toBeEditable();
   await expect(page.getByRole("checkbox")).toHaveCount(1);
+  const maya=page.getByRole("link",{name:"Abrir Maya",exact:true});
+  await expect(maya).toBeVisible();
+  await expect(maya).toHaveAttribute("href","https://app.sesame.com/");
+  await expect(maya).toHaveAttribute("target","_blank");
+  await expect(maya).toHaveAttribute("rel","noopener noreferrer");
+  await expect(page.getByRole("link",{name:"Abrir Maya",exact:true})).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Iniciar dictado",exact:true})).toBeEnabled();
+  await expect(page.getByRole("group",{name:"Audio de ambas fuentes"})).toHaveCount(0);
 });
