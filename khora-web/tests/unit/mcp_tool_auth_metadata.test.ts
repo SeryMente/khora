@@ -4,8 +4,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { REQUIRED_OUTPUT_FORMAT_VERSION } from "../../lib/server/normative-runtime";
-import { describeMcpTool, MCP_TOOL_SCOPES, type McpToolName } from "../../lib/server/mcp-tool-contract";
-import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MCP_RESOURCE_SCOPES, MCP_OAUTH_SCOPES, MANUAL_MCP_SCOPES, hasOwnerReadScope } from "../../lib/mcp-access-policy";
+import { describeMcpTool, MCP_TOOL_SCOPES, MCP_DISCOVERY_ALIASES, preferCanonicalMcpTools, type McpToolName } from "../../lib/server/mcp-tool-contract";
+import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MCP_RESOURCE_SCOPES, MCP_OAUTH_SCOPES, MANUAL_MCP_SCOPES, hasOwnerReadScope, manualScopeLabel, hasCompleteManualAccess, completeManualAccessScopes } from "../../lib/mcp-access-policy";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeTools = ["khora_observacion_instantanea", "khora_eventos_desde", "khora_estado_vivo", "khora_eventos_recientes"] as const;
@@ -108,4 +108,40 @@ test("local synchronization separates unbound session audio from historical revi
   assert.ok(page.includes('receipt.revisionId!==revision.revisionId'));
   assert.ok(page.includes('selected.has(p.part)'));
   assert.ok(page.includes('sessionId+":audio"'));
+});
+
+
+test("complete access is an explicit selection of all existing general scopes, never the exclusive profile", () => {
+  const complete = completeManualAccessScopes();
+  assert.deepEqual(complete, MCP_RESOURCE_SCOPES);
+  assert.equal(hasCompleteManualAccess(complete), true);
+  assert.equal(hasCompleteManualAccess(CUSTODIA_READ_SCOPES), false);
+  assert.equal(hasCompleteManualAccess([...complete, DICTADO_MANUAL_SCOPE]), false);
+  assert.equal(hasCompleteManualAccess([...complete.slice(1), complete[1]]), false);
+  assert.equal(complete.includes(DICTADO_MANUAL_SCOPE as never), false);
+  assert.equal(hasOwnerReadScope(complete), true);
+  assert.equal(new Set(MANUAL_MCP_SCOPES.map(manualScopeLabel)).size, MANUAL_MCP_SCOPES.length);
+  complete.pop();
+  assert.equal(completeManualAccessScopes().length, 8);
+  const page = fs.readFileSync(path.join(root, "app/sistema/mcp/page.tsx"), "utf8");
+  assert.match(page, /onClick=\{seleccionarAccesoCompleto\}/);
+  assert.match(page, /setSelectedScopes\(completeManualAccessScopes\(\)\)/);
+  assert.match(page, /manualScopeLabel\(scope\)/);
+  assert.ok(page.includes("useState<string[]>([...CUSTODIA_READ_SCOPES])"));
+});
+
+test("canonical discovery removes only redundant names when replacement is already authorized", () => {
+  const allNames = Object.keys(MCP_TOOL_SCOPES) as McpToolName[];
+  assert.equal(Object.keys(MCP_DISCOVERY_ALIASES).length, 3);
+  for (let mask = 0; mask < 2 ** MCP_RESOURCE_SCOPES.length; mask++) {
+    const granted = new Set<string>(MCP_RESOURCE_SCOPES.filter((_, i) => (mask & (1 << i)) !== 0));
+    const authorized = allNames.filter(name => MCP_TOOL_SCOPES[name].every(scope => granted.has(scope)));
+    const result = preferCanonicalMcpTools(authorized.map(name => ({ name }))).map(t => t.name);
+    for (const name of authorized) {
+      const replacement = (MCP_DISCOVERY_ALIASES as Partial<Record<McpToolName, McpToolName>>)[name];
+      assert.equal(result.includes(name), !replacement || !authorized.includes(replacement), name + "/" + mask);
+    }
+    assert.ok(result.every(name => authorized.includes(name)));
+  }
+  assert.equal(preferCanonicalMcpTools(allNames.map(name => ({ name }))).length, 28);
 });

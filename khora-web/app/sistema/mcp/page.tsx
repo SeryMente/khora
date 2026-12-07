@@ -2,7 +2,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, SECONDS_PER_DAY, manualExpiryPolicy, manualExpiryPresets, validManualExpirySeconds } from "@/lib/mcp-access-policy";
+import { CUSTODIA_READ_SCOPES, DICTADO_MANUAL_SCOPE, MANUAL_MCP_SCOPES, MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, SECONDS_PER_DAY, manualExpiryPolicy, manualExpiryPresets, validManualExpirySeconds, manualScopeLabel, hasCompleteManualAccess, completeManualAccessScopes } from "@/lib/mcp-access-policy";
 import { recuperarLocal } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { Check, Clock3, Copy, KeyRound, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
@@ -59,6 +59,7 @@ export default function PaginaMcpRevocacion() {
   const [customDuration, setCustomDuration] = useState("5");
   const [durationUnit, setDurationUnit] = useState("60");
   const dictadoOnly = selectedScopes.includes(DICTADO_MANUAL_SCOPE);
+  const completeAccess = hasCompleteManualAccess(selectedScopes);
   const expirySeconds = expiryPreset === "custom" ? Number(customDuration) * Number(durationUnit) : Number(expiryPreset);
   const validExpiry = validManualExpirySeconds(expirySeconds, dictadoOnly);
   const [label, setLabel] = useState("ChatGPT");
@@ -253,7 +254,7 @@ export default function PaginaMcpRevocacion() {
     const max = manualExpiryPolicy(nextDictado).max_seconds;
     if (expirySeconds > max) {
       setExpiryPreset(String(max));
-      setMensaje("Vigencia ajustada al máximo de 24 horas del perfil Dictado.");
+      setMensaje("Vigencia ajustada al máximo de 24 horas del acceso restringido a registros de voz.");
     } else if (expiryPreset !== "custom" && !manualExpiryPresets(nextDictado).some(p => p.seconds === expirySeconds)) {
       setCustomDuration(String(expirySeconds));
       setDurationUnit("1");
@@ -265,13 +266,17 @@ export default function PaginaMcpRevocacion() {
     if (scope === DICTADO_MANUAL_SCOPE) {
       adaptExpiryToProfile(!dictadoOnly);
       setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
-      if (!dictadoOnly) setLabel("Dictado MCP");
       return;
     }
     if (dictadoOnly) adaptExpiryToProfile(false);
     setSelectedScopes(current => current.includes(scope)
       ? current.filter(item => item !== scope)
       : [...current.filter(item => item !== DICTADO_MANUAL_SCOPE), scope]);
+  }
+
+  function seleccionarAccesoCompleto() {
+    if (dictadoOnly) adaptExpiryToProfile(false);
+    setSelectedScopes(completeManualAccessScopes());
   }
 
   async function copiar(text: string, tipo: string) {
@@ -491,26 +496,39 @@ export default function PaginaMcpRevocacion() {
             </div>
           )}
 
-          <div className="space-y-2">
-            <span className="text-xs uppercase opacity-60">Scopes del token</span>
-            <p className="text-xs opacity-70">Dictado: permiso exclusivo de lectura, hasta 24 horas, sin acceso a otros ingresos ni acciones de escritura.</p>
-            <div className="grid gap-2 sm:grid-cols-3">
-              {MANUAL_MCP_SCOPES.map((scope) => (
-                <label
-                  key={scope}
-                  className="flex items-center gap-2 p-3 border text-xs cursor-pointer"
-                  style={{ borderColor: "var(--khora-border)" }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={selectedScopes.includes(scope)}
-                    disabled={procesando || cargando}
-                    onChange={() => toggleScope(scope)}
-                  />
-                  <code>{scope}</code>
-                </label>
-              ))}
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs uppercase opacity-60">Acceso al catálogo común</span>
+              <span className="text-xs" role="status">{completeAccess ? "Acceso completo seleccionado" : selectedScopes.length === 0 ? "Sin permisos" : "Acceso personalizado"}</span>
             </div>
+            <button type="button" onClick={seleccionarAccesoCompleto}
+              disabled={procesando || cargando || completeAccess}
+              className="w-full p-3 border text-sm font-bold text-left disabled:opacity-60"
+              style={{ borderColor: "var(--khora-border)" }}>
+              Seleccionar acceso completo
+            </button>
+            <p className="text-xs opacity-70">Solicita todas las capacidades generales del propietario, incluidas operaciones de agentes externos y aprobación de planes. No omite controles de identidad, permisos sobre recursos ni revocación.</p>
+            <details className="space-y-2">
+              <summary className="text-xs font-bold cursor-pointer">Personalizar permisos</summary>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {MANUAL_MCP_SCOPES.map((scope) => (
+                  <label
+                    key={scope}
+                    className="flex items-center gap-2 p-3 border text-xs cursor-pointer"
+                    style={{ borderColor: "var(--khora-border)" }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedScopes.includes(scope)}
+                      disabled={procesando || cargando}
+                      onChange={() => toggleScope(scope)}
+                    />
+                    <span>{manualScopeLabel(scope)}</span>
+                  </label>
+                ))}
+              </div>
+              <p className="text-xs opacity-70">El acceso exclusivo a registros de voz no es combinable y caduca en un máximo de 24 horas. Consulta integral de registros incluye extractos, texto, audio y revisión de interfaz. Estado y consulta integral requieren también el ciclo de verificación.</p>
+            </details>
           </div>
 
           <button
@@ -622,7 +640,7 @@ export default function PaginaMcpRevocacion() {
                     <div className="text-xs font-bold">{token.etiqueta}</div>
                     <code className="text-xs opacity-70">{token.token_prefix}…</code>
                     <div className="text-[11px] opacity-60 break-all">
-                      {token.scope} · expira {formatDate(token.expira_en)} · último uso {formatDate(token.ultimo_uso_en)}
+                      {hasCompleteManualAccess(token.scope.split(/\s+/).filter(Boolean)) ? "Acceso completo" : token.scope.split(/\s+/).filter(Boolean).map(manualScopeLabel).join(" · ")} · expira {formatDate(token.expira_en)} · último uso {formatDate(token.ultimo_uso_en)}
                     </div>
                   </div>
                   <button

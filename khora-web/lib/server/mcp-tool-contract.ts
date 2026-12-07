@@ -38,6 +38,24 @@ export const MCP_TOOL_SCOPES = {
 } as const satisfies Record<string, readonly McpResourceScope[]>;
 
 export type McpToolName = keyof typeof MCP_TOOL_SCOPES;
+
+// These are historical names for the same business operation, with their original
+// schemas and authorization preserved. Only suppress an alias from discovery
+// when its preferred counterpart is ALREADY visible to the same credential.
+export const MCP_DISCOVERY_ALIASES = {
+  khora_leer_volcado: "khora_custodia_leer_archivo",
+  khora_leer_audio: "khora_custodia_leer_audio",
+  khora_estado_vivo: "khora_observacion_instantanea",
+} as const satisfies Partial<Record<McpToolName, McpToolName>>;
+
+export function preferCanonicalMcpTools<T extends { name: string }>(visible: readonly T[]): T[] {
+  const names = new Set(visible.map(tool => tool.name));
+  return visible.filter(tool => {
+    const canonical = Object.hasOwn(MCP_DISCOVERY_ALIASES, tool.name)
+      ? MCP_DISCOVERY_ALIASES[tool.name as keyof typeof MCP_DISCOVERY_ALIASES] : undefined;
+    return canonical === undefined || !names.has(canonical);
+  });
+}
 // Deliberate allowlist; future Custodia tools cannot silently inherit Dictado access.
 export const DICTADO_MCP_TOOLS: readonly McpToolName[] = [
   "khora_custodia_catalogo", "khora_custodia_archivos", "khora_custodia_revisiones",
