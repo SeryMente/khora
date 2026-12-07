@@ -590,3 +590,8 @@ Migración `035_ingreso_modalidad.sql`: aditiva y repetible, primero se aplica a
 
 ### DICTADO-FEEDBACK-UI-007 — ganchos secundarios
 Los ganchos de feedback se representan con una anotación marginal, no con un botón de acción primaria: microanillo en escritorio, glifo pequeño al interactuar y siempre visible en móvil/táctil. El área pulsable y la accesibilidad por teclado permanecen independientes de la huella del glifo. La tarjeta no modal está anclada a su control y preserva el borrador si el ancla queda fuera de vista. No se altera el corpus, el número de anclas (13), la corrección directa ni la semántica de la revisión. Los artefactos de QA visual contienen exclusivamente la fixture sintética E2E, no datos del operador.
+
+
+### Concordancia de normalización del catálogo MCP (candidata · 2026-12-07)
+
+El catálogo general prefiere `khora_custodia_leer_archivo` y `khora_custodia_leer_audio` frente a los nombres históricos `khora_leer_volcado` y `khora_leer_audio`, sólo cuando ambos nombres ya resultan visibles por los permisos efectivos. Se mantienen las llamadas históricas, los predicados de propietario, los scopes de lectura y el ciclo normativo de los alias; un token antiguo no gana nuevos scopes. La selección «acceso completo» sólo solicita los ocho scopes generales existentes y no cambia el perfil exclusivo `dictado:read`, sus filtros, sus esquemas especializados (fuente/diálogo), límite de 24 h, ni el consentimiento de recuperación local. No se modifica captura, archivo, persistencia ni datos. El contrato canónico y las pruebas de concordancia distinguen 28 nombres de descubrimiento completo de 31 invocables. La certificación productiva requiere publicación autorizada y pruebas reales; este candidato no las presupone.
