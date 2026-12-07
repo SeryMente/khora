@@ -104,6 +104,8 @@ La ruta estática `ep-main-live.json` es una prueba técnica de procedencia del 
 
 Esta publicación es parte constitutiva de la instanciación, no una acción opcional ni un despliegue del trabajo WIP.
 
+El flujo productivo GitHub Actions reutiliza la prueba de procedencia de EP-IN-080 en el alias canónico y una comprobación común de salud. Sólo un fallo confirmado y reproducido del mismo SHA de Deployment Production que sigue siendo main permite reversión automática exacta no forzada. Eventos manuales, despliegues obsoletos, identidad no acreditada, fallos de transporte y cambios de guardas requieren diagnóstico/recuperación revisados; no revierten trabajo ajeno.
+
 ### 3.3 Flujo streamlined y comando sin secreto en el historial
 
 La interfaz entrega el comando de PowerShell libre de secretos. El flujo operativo es el siguiente:

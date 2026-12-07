@@ -1,13 +1,5 @@
 # Post-Deploy Smoke Test
 
-Este workflow se encarga de verificar que la aplicación web (Khora) está respondiendo correctamente de forma pública en `https://khora-ten.vercel.app/` después de un despliegue exitoso (o de forma manual).
+El smoke adicional y el despliegue principal reutilizan `.github/scripts/verify-khora-live.mjs`. Dominio único: `https://khora-web.vercel.app`. El recibo público `ep-main-live.json` debe acreditar rama main, esquema y SHA exacto antes y después de verificar la raíz. HTTP 200 con marcador Khora/VER-1 o redirección local esperada a autenticación es saludable. Tres respuestas 404/5xx atribuibles al mismo SHA constituyen fallo confirmado. Transporte, 401/403/429, respuesta inesperada o procedencia ausente/cambiada son indeterminados: nunca justifican reversión automática. Ejecución manual diagnóstica; eventos Production obsoletos omitidos. No registrar cuerpos, cookies ni secretos.
 
-## Qué verifica
-1. Que la URL pública devuelva un código HTTP **200 OK**.
-2. Que el HTML en la respuesta contenga el marcador de versión (`VER-1`) o bien la cadena básica `Khora`.
-
-## Cómo leer un fallo
-Si el pipeline falla (job en ROJO), verás el fallo en los logs de GitHub Actions. Para diagnosticar el problema:
-- Busca la línea `Received HTTP status:`. Si el código no es `200` (por ejemplo, `500`, `404`, `502`), el servidor o Vercel tuvo un error en la capa de red/servidor.
-- Si el código es `200` pero el error dice `Error: Marker (VER-1 or Khora) not found in response body.`, significa que se cargó la web, pero el contenido HTML es incorrecto (puede ser una pantalla de error blanca, configuración incorrecta o regresión visual del pie de página).
-- Revisa la sección `=== Response body ===` al final del log para ver exactamente qué devolvió el servidor en la última petición y así ayudar en el análisis root-cause.
+CI prueba la comprobación común. Reversión independiente: [README-auto-merge-revert.md](README-auto-merge-revert.md).

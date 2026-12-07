@@ -1,39 +1,75 @@
 name: Auto-Revert on Smoke Fail
-
 on:
   workflow_run:
-    workflows: ["Post-Deploy Smoke Test"]
-    types:
-      - completed
-
+    workflows: ["Post-Deploy Smoke Test", "Deploy to Production (Vercel)"]
+    types: [completed]
 permissions:
   contents: write
-  pull-requests: write
-
+  actions: write
+  deployments: read
+concurrency:
+  group: khora-attributed-revert
+  cancel-in-progress: false
 jobs:
   auto-revert:
     runs-on: ubuntu-latest
-    if: github.event.workflow_run.conclusion == 'failure'
+    timeout-minutes: 5
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      ((github.event.workflow_run.workflow_id == 311370794 && github.event.workflow_run.event == 'deployment_status') ||
+       (github.event.workflow_run.workflow_id == 311457671 && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'))
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      REPO: ${{ github.repository }}
+      EXPECTED_SHA: ${{ github.event.workflow_run.head_sha }}
+      SOURCE_WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
     steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
+      - name: Establish trusted failure and current main
+        id: guard
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "eligible=false" >> "$GITHUB_OUTPUT"
+          [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || exit 0
+          main="$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)"
+          [ "$main" = "$EXPECTED_SHA" ] || { echo "Main advanced; no revert."; exit 0; }
+          deployment="$(gh api --method GET "repos/$REPO/deployments" -f sha="$EXPECTED_SHA" -f environment=Production --jq '[.[] | select(.production_environment == true)][0].id // empty')"
+          [[ "$deployment" =~ ^[0-9]+$ ]] || { echo "No production deployment for SHA."; exit 0; }
+          state="$(gh api "repos/$REPO/deployments/$deployment/statuses" --jq '.[0].state // empty')"
+          if [ "$SOURCE_WORKFLOW" = 311370794 ]; then
+            [ "$state" = success ] || { echo "Deployment is not successful."; exit 0; }
+          else
+            [[ "$state" = failure || "$state" = error ]] || { echo "Deployment failure not recorded."; exit 0; }
+          fi
+          echo "eligible=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: steps.guard.outputs.eligible == 'true'
         with:
-          ref: main
+          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
-
-      - name: Configure Git
+      - name: Recheck live attribution and revert only the exact failed commit
+        if: steps.guard.outputs.eligible == 'true'
+        shell: bash
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "github-actions[bot]@users.noreply.github.com"
-
-      - name: Revert last commit
-        run: |
-          # Obtenemos el último SHA en main
-          LAST_SHA=$(git log -1 --format=%H)
-          echo "Reverting commit: $LAST_SHA due to Post-Deploy Smoke Test failure in run ID: ${{ github.event.workflow_run.id }}"
-
-          # Intentamos el revert, sin modificar mensaje y sin forzar si hay conflictos
-          git revert $LAST_SHA --no-edit
-
-          # Push a main
-          git push origin main
+          set -euo pipefail
+          [ "$(git rev-parse HEAD)" = "$EXPECTED_SHA" ] || exit 1
+          changed="$(git diff-tree --no-commit-id --name-only -r "$EXPECTED_SHA")"
+          if [ "$(git rev-list --parents -n 1 "$EXPECTED_SHA" | wc -w)" -ne 2 ] ||
+             grep -Eq '^(\.github/workflows/(auto-revert-on-smoke-fail|post-deploy-smoke|deploy-production|integrity-refresh)\.yml|\.github/scripts/verify-khora-live\.)' <<< "$changed" ||
+             [[ "$(git log -1 --format=%s)" = Revert\ * ]]; then
+            echo "Merge/root, revert or safety-control commit; reviewed recovery required."
+            exit 0
+          fi
+          result=0
+          node .github/scripts/verify-khora-live.mjs "$EXPECTED_SHA" || result=$?
+          [ "$result" -eq 2 ] || { echo "Failure no longer proven; no revert."; exit 0; }
+          [ "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$EXPECTED_SHA" ] || { echo "Main advanced; no revert."; exit 0; }
+          node .github/scripts/verify-khora-live.mjs "$EXPECTED_SHA" --proof-only || { echo "Live changed; no revert."; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git revert --no-edit "$EXPECTED_SHA"
+          git push origin HEAD:refs/heads/main
+          revert_sha="$(git rev-parse HEAD)"
+          [ "$(gh api "repos/$REPO/git/ref/heads/main" --jq .object.sha)" = "$revert_sha" ] || { echo "Main advanced after revert; no dispatch."; exit 0; }
+          gh workflow run deploy-production.yml --repo "$REPO" --ref main

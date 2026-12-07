@@ -50,6 +50,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Verify production attribution and rollback guards
+        working-directory: .
+        run: node --test .github/scripts/verify-khora-live.test.mjs
       - run: npm ci
       - run: npm run typecheck
       - run: npm run ui-review:check

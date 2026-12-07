@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { McpResourceScope } from "../mcp-access-policy";
 
 // Preserve the existing per-tool OAuth metadata. Effective dependencies are
 // documented separately: substantive tools also need a norm:turn cycle.
@@ -34,7 +35,7 @@ export const MCP_TOOL_SCOPES = {
   jules_create_session: ["jules:write"],
   jules_send_message: ["jules:write"],
   jules_approve_plan: ["jules:write"],
-} as const;
+} as const satisfies Record<string, readonly McpResourceScope[]>;
 
 export type McpToolName = keyof typeof MCP_TOOL_SCOPES;
 // Deliberate allowlist; future Custodia tools cannot silently inherit Dictado access.
