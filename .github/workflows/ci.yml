@@ -99,7 +99,7 @@ jobs:
         with:
           node-version: "22"
       - run: npm ci
-      - name: Apply exact three existing migrations and execute real module/transport tests
+      - name: Apply existing schema migrations and execute real module/transport tests
         shell: bash
         run: |
           set -euo pipefail
@@ -135,7 +135,7 @@ jobs:
             assert.equal(process.env.DATABASE_URL, "postgres://mcp_fixture:mcp_fixture_only@localhost:5432/mcp_fixture");
             const db = getDb();
             try {
-              for (const f of ["011_oauth.sql","024_oauth_scopes.sql","027_manual_mcp_tokens.sql"]) {
+              for (const f of ["011_oauth.sql","022_reparacion_registro_eventos.sql","023_runtime_state.sql","024_oauth_scopes.sql","027_manual_mcp_tokens.sql"]) {
                 await db.query(readFileSync("db/migrations/" + f, "utf8"));
               }
               pass("schema: exact existing migrations");
@@ -216,27 +216,27 @@ jobs:
         env:
           NODE_ENV: development
           AUTH_SECRET: fixture-auth-secret-never-used-in-production-00000000
-          AUTH_URL: http://127.0.0.1:3000
+          AUTH_URL: http://localhost:3000
           MCP_ALLOWED_EMAIL: browser@example.invalid
-          MCP_CANONICAL_URL: http://127.0.0.1:3000/api/mcp
+          MCP_CANONICAL_URL: http://localhost:3000/api/mcp
           NEXT_PUBLIC_API_URL: http://127.0.0.1:3999
           PLAYWRIGHT_TEST_BYPASS: "true"
         run: |
           set -euo pipefail
-          ./node_modules/.bin/next dev --webpack -H 127.0.0.1 -p 3000 > /tmp/mcp-browser-server.log 2>&1 &
+          ./node_modules/.bin/next dev --webpack -H localhost -p 3000 > /tmp/mcp-browser-server.log 2>&1 &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true; rm -f .mcp-browser-proof.ts' EXIT
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3000/.well-known/oauth-protected-resource >/dev/null 2>&1; then break; fi
+            if curl -fsS http://localhost:3000/.well-known/oauth-protected-resource >/dev/null 2>&1; then break; fi
             sleep 2
           done
-          curl -fsS http://127.0.0.1:3000/.well-known/oauth-protected-resource >/dev/null
+          curl -fsS http://localhost:3000/.well-known/oauth-protected-resource >/dev/null
           cat > .mcp-browser-proof.ts <<'TS'
           import assert from "node:assert/strict";
           import { chromium, expect } from "@playwright/test";
           import { encode } from "next-auth/jwt";
           import { getDb } from "./lib/server/neon";
-          const origin = "http://127.0.0.1:3000";
+          const origin = "http://localhost:3000";
           const owner = "browser@example.invalid";
           const management = origin + "/api/mcp/manual-token";
           let checks = 0;
@@ -261,6 +261,7 @@ jobs:
               assert.equal(noSession.status,401);
               const cross = await context.request.post(management,{headers:{origin:"https://untrusted.example.invalid"},data:{scopes:["dictado:read"],expires_in_seconds:300}});
               assert.equal(cross.status(),403);
+              assert.equal((await cross.json()).diagnostic?.code,"MCP_ORIGIN_DENIED");
               assert.equal((await db.query("SELECT count(*)::int AS n FROM mcp_manual_tokens WHERE usuario=$1",[owner])).rows[0].n,0);
               pass("HTTP authentication and same-origin enforcement");
               const page = await context.newPage();
@@ -305,9 +306,12 @@ jobs:
                 const responsePromise = page.waitForResponse(r=>r.url()===management&&r.request().method()==="POST");
                 await submit.click();
                 const res = await responsePromise;
-                assert.equal(res.status(),200);
-                assert.equal(res.headers()["cache-control"],"no-store");
                 const body = await res.json();
+                if (res.status() !== 200) {
+                  const code = typeof body.diagnostic?.code === "string" && /^[A-Z_]+$/.test(body.diagnostic.code) ? body.diagnostic.code : "UNCLASSIFIED";
+                  throw new Error("Browser issue HTTP "+res.status()+" diagnostic "+code);
+                }
+                assert.equal(res.headers()["cache-control"],"no-store");
                 assert.ok(typeof body.token==="string" && body.token.startsWith("khora_mcp_v1_"));
                 const request = res.request().postDataJSON();
                 assert.equal(request.expires_in_seconds,seconds);
@@ -326,7 +330,12 @@ jobs:
                 const response = page.waitForResponse(r=>r.url()===management&&r.request().method()==="DELETE");
                 page.once("dialog",dialog=>dialog.accept());
                 await button.click();
-                assert.equal((await response).status(),200);
+                const revoked = await response;
+                if (revoked.status() !== 200) {
+                  const body = await revoked.json();
+                  const code = typeof body.diagnostic?.code === "string" && /^[A-Z_]+$/.test(body.diagnostic.code) ? body.diagnostic.code : "UNCLASSIFIED";
+                  throw new Error("Browser revoke HTTP "+revoked.status()+" diagnostic "+code);
+                }
                 await expect(page.getByText(tag,{exact:true})).toHaveCount(0);
               }
               const custom=await issue(73,"fixture-custom-73");
