@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analizarChecklistCronica, previsualizarChecklistCronica } from "../../lib/cronica/checklist.js";
 import { CronicaSnapshotMetadataSchema } from "../../lib/cronica/contrato.js";
+import { CronicaLugarSchema,esIPv4Publica,ubicacionIPv4 } from "../../lib/cronica/lugar.js";
 
 const example = "Hoy a las 09:30, en el parque, al llegar, observé que estaba lloviendo y me sentí tranquila.";
 
@@ -464,4 +465,31 @@ test("Crónica 005: multiple compatible feelings, not repetition or third-party 
 test("Verbatim OCP metadata survives checkpoint validation independently of Crónica",()=>{
   assert.deepEqual(CronicaSnapshotMetadataSchema.parse({mode:"verbatim_ocp"}),{mode:"verbatim_ocp"});
   assert.equal(CronicaSnapshotMetadataSchema.safeParse({mode:"other"}).success,false);
+});
+
+test("Crónica: nombre manual, relato y geolocalización tienen procedencias independientes",()=>{
+  const position={source:"device" as const,observedAt:"2026-12-07T10:00:00Z",latitude:20,longitude:-100,accuracyM:12};
+  const location={name:"Biblioteca de prueba",position};
+  const r=analizarChecklistCronica("Estoy en casa.","",true,null,location);
+  const place=r.tracks.find(t=>t.id==="lugar")!;
+  assert.equal(place.source,"manual");assert.equal(place.evidence,"Biblioteca de prueba");assert.equal(place.reportedEvidence,"en casa");
+  assert.deepEqual(CronicaSnapshotMetadataSchema.parse({mode:"cronica",cronicaLugar:location}).cronicaLugar,location);
+  const device=analizarChecklistCronica("","",true,null,{name:"",position}).tracks[1];
+  assert.equal(device.source,"device");assert.equal(device.sufficiency,2);
+  assert.equal(analizarChecklistCronica("","",true,null,{name:"",position:null}).tracks[1].resolved,false);
+  assert.equal(CronicaLugarSchema.safeParse({name:"",position:{...position,latitude:91}}).success,false);
+  assert.equal(CronicaLugarSchema.safeParse({name:"",position:{...position,ipv4:"8.8.8.8"}}).success,false);
+});
+test("Crónica: IPv4 aproximada solo con cabeceras Vercel de IP pública y sin exponer dirección",()=>{
+  const now="2026-12-07T10:00:00Z";
+  const headers=new Headers({"x-vercel-forwarded-for":"8.8.8.8","x-vercel-ip-city":"Ciudad%20de%20prueba","x-vercel-ip-country-region":"QUE","x-vercel-ip-country":"MX"});
+  const result=ubicacionIPv4(headers,true,now);
+  assert.deepEqual(result,{source:"ipv4",observedAt:now,city:"Ciudad de prueba",region:"QUE",country:"MX"});
+  assert.equal(ubicacionIPv4(headers,false,now),null);
+  assert.equal(JSON.stringify(result).includes("8.8.8.8"),false);
+  const r=analizarChecklistCronica("","",true,null,{name:"",position:result}).tracks[1];
+  assert.equal(r.source,"ipv4");assert.equal(r.sufficiency,1);
+  for(const ip of ["127.0.0.1","192.168.1.1","10.0.0.1","172.16.0.1","100.64.0.1","169.254.0.1","192.0.2.1","198.51.100.1","203.0.113.1","224.1.1.1","::1","8.8.8.8, 1.1.1.1","01.2.3.4"]){
+    assert.equal(esIPv4Publica(ip),false,ip);headers.set("x-vercel-forwarded-for",ip);assert.equal(ubicacionIPv4(headers,true,now),null,ip);
+  }
 });

@@ -4,6 +4,7 @@ import { auth } from "@/auth";
 import { guardarDictado } from "../../../lib/server/dictado";
 import { reconciliarCustodia } from "@/lib/server/custodia-trabajos";
 import { reclamarSesion } from "@/lib/server/custodia-schema";
+import { CronicaLugarSchema } from "@/lib/cronica/lugar";
 import { generarTituloConGarantia, generarTituloFallback, generarTituloDeUltimoRecurso } from "../../../lib/server/titulos";
 
 export const runtime = "nodejs";
@@ -26,6 +27,8 @@ export async function POST(req: Request) {
       (c?.eventTime !== null && typeof c?.eventTime !== "string") ||
       String(c?.eventTime ?? "").length > 180
     )) return NextResponse.json({ detail: "handoff_cronica_invalido" }, { status: 400 });
+    const lugar=c?.cronicaLugar===undefined?undefined:CronicaLugarSchema.safeParse(c.cronicaLugar);
+    if(lugar&&(!lugar.success||mode!=="cronica"))return NextResponse.json({detail:"cronica_lugar_invalido"},{status:400});
     const texto = typeof c?.texto === "string" ? c.texto : "";
     const fuenteEntrada =
       c?.fuenteEntrada === "dialogo" ? "dialogo" :
@@ -78,6 +81,7 @@ export async function POST(req: Request) {
         publicationIntentId: c.publicationIntentId,
         eventTime: c.eventTime ?? null,
         capturedAt: c.capturedAt,
+        ...(lugar?.success?{cronicaLugar:lugar.data}:{}),
       } : mode !== undefined ? { mode } : {}),
     });
 
