@@ -78,3 +78,9 @@ Mandato de este ciclo TASK-002: buscar y corregir bordes verificables de la expi
 
 ### 07-12-2026 — Continuación PAO
 Mandato: continuar agotando los requerimientos disponibles y presentar los pendientes al cierre. Aplicación: verificaciones no productivas del mismo encargo, preservar DG/NI, no ampliar funciones ni conceder permisos por inferencia. La rama de evidencia aislada no es candidato de publicación. No reabrir certificación sin cambio material.
+
+
+### 07-12-2026 — Autorización acotada de publicación
+> Resuelvelo COnsdierate autorizado
+
+Respuesta a solicitud explícita de corregir smoke/reversión del pipeline compartido e integrar y publicar PR #399 una vez aprobadas las compuertas. Mandato temporal específico; conserva generación 10 y DG/NI. Permite reconciliar manifiesto y base concurrente preservando deltas ajenos, aprobar/fusionar tras las pruebas y certificar despliegue. No amplía funciones ni autoriza accesos, secretos, revocación global, datos ajenos o transferencia de titularidad. Condición de seguridad: verificar SHA exacto y detener acción dependiente si falta evidencia; no revertir guardas a estado inseguro.
