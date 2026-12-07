@@ -228,7 +228,7 @@ test.describe('Dictado por partes contract test', () => {
         return;
       }
       const checkpoint = JSON.parse(route.request().postData() || '{}');
-      const texto = String(checkpoint.texto || '');
+      const texto = String(checkpoint.texto || '') + (checkpoint.parcial ? '\n\n' + checkpoint.parcial : '');
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -294,7 +294,7 @@ test.describe('Dictado por partes contract test', () => {
         body: JSON.stringify({
           id: 'retry-verified-archive',
           sessionId: archivedPayload.sessionId,
-          sha256: 'b'.repeat(64),
+          sha256: createHash('sha256').update(archivedPayload.texto, 'utf8').digest('hex'),
           chars: archivedPayload.texto.length,
           estado: 'archivado',
         }),

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {test,expect} from '@playwright/test';
 const owner='recovery@example.invalid',session='30000000-0000-4000-8000-000000000001',revision='40000000-0000-4000-8000-000000000001';
 const parts=[1,2].map(parte=>({parte,url:'https://synthetic.invalid/part-'+parte,bytes:2048,sha256:'a'.repeat(64),verificado:true,fuenteAudio:'microphone',start_ms:(parte-1)*5000,end_ms:parte*5000,duracion_ms:5000}));
@@ -9,7 +10,7 @@ test.beforeEach(async({page})=>{
  await page.route('**/api/dictado/checkpoint**',async route=>{const request=route.request(),u=new URL(request.url());
   if(request.method()==='POST'){
    const body=request.postDataJSON();if(u.searchParams.get('recover')==='1')return route.fulfill({json:{owner,recovery:{...snapshot,sessionId:body.sessionId,revisionId:'40000000-0000-4000-8000-000000000002',recuperadaDe:{sessionId:session,revisionId:body.revisionId}}}});
-   return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId}});
+   return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId,sha256:createHash("sha256").update(body.texto+(body.parcial?"\n\n"+body.parcial:""),"utf8").digest("hex")}});
   }
   if(u.searchParams.get('catalog')==='1'||u.searchParams.get('revisions')==='1')return route.fulfill({json:{owner,items:[item],nextCursor:null}});
   return route.fulfill({json:{owner,recovery:snapshot,sealed:false}});
@@ -17,7 +18,7 @@ test.beforeEach(async({page})=>{
  await page.route('**/api/audio',route=>route.fulfill({status:400,json:{error:'synthetic_unavailable_audio_server'}}));
  await page.route('**/api/dictado-experience',route=>route.fulfill({json:{records:[],profileKey:owner,summary:{},truncated:false,retentionDays:90}}));
  await page.route('**/api/dictado/reconciliar',route=>route.fulfill({json:{ok:true}}));
- await page.route('**/api/dictado',route=>{const p=route.request().postDataJSON();return route.fulfill({json:{id:'50000000-0000-4000-8000-000000000001',sha256:'b'.repeat(64),chars:p.texto.length,estado:'archivado',sessionId:p.sessionId}});});
+ await page.route('**/api/dictado',route=>{const p=route.request().postDataJSON();return route.fulfill({json:{id:'50000000-0000-4000-8000-000000000001',sha256:createHash('sha256').update(p.texto,'utf8').digest('hex'),chars:p.texto.length,estado:'archivado',sessionId:p.sessionId}});});
  await page.goto('/sistema/ingreso?modo=dictado');await expect(page.locator('[data-testid="khora-splash"]')).toHaveCount(0);await expect(page.locator('[data-ui-id="ingreso.custodia-status"]')).toContainText('Salvaguarda preparada');
 });
 const field=(page:any)=>page.locator('[data-ui-id="ingreso.textarea"]');
