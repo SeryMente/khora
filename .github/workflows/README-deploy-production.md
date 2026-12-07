@@ -23,3 +23,7 @@ The existing `khora-web/scripts/migrate-runtime.mjs` remains available for a con
 ## Race conditions
 
 If a manual deployment via the Vercel CLI (`npx vercel --prod`) runs simultaneously with this GitHub Action, both deployments can coexist because Vercel does not enforce a shared lock. Prefer the automated GitHub Actions deployment. A manual deployment does not automatically trigger the post-deploy smoke tests unless a corresponding GitHub Deployment status is also created.
+
+## Exactitud del alias y reversión
+
+Después de acreditar el recibo del deployment inmutable se usa la comprobación compartida del SHA y salud del alias canónico. El workflow sólo ejecuta en main, también al despacharse manualmente. Auto-revert revalida el mismo SHA productivo y no revierte commits distintos, merge/root, reversión previa o cambios de sus propias guardas. El manifiesto preserva alcance y evita duplicar rutas por prefijo ./; verificarlo antes de publicar.

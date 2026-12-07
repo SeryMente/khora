@@ -17,6 +17,7 @@ env:
 
 jobs:
   deploy-and-notify:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       deployments: write
@@ -91,7 +92,7 @@ jobs:
           exit 1
 
       - name: Post-deploy smoke check
-        run: npx vercel curl https://khora-web.vercel.app/ -fsS -o /dev/null
+        run: node .github/scripts/verify-khora-live.mjs "$GITHUB_SHA"
 
       - name: Set Deployment Status (Success)
         if: success()
