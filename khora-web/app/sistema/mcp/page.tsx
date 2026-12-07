@@ -196,14 +196,27 @@ export default function PaginaMcpRevocacion() {
     cargarInfo();
   }, []);
 
+  function adaptExpiryToProfile(nextDictado: boolean) {
+    // Never extend an existing short lifetime when changing scopes.
+    const max = manualExpiryPolicy(nextDictado).max_seconds;
+    if (expirySeconds > max) {
+      setExpiryPreset(String(max));
+      setMensaje("Vigencia ajustada al máximo de 24 horas del perfil Dictado.");
+    } else if (expiryPreset !== "custom" && !manualExpiryPresets(nextDictado).some(p => p.seconds === expirySeconds)) {
+      setCustomDuration(String(expirySeconds));
+      setDurationUnit("1");
+      setExpiryPreset("custom");
+    }
+  }
+
   function toggleScope(scope: string) {
     if (scope === DICTADO_MANUAL_SCOPE) {
+      adaptExpiryToProfile(!dictadoOnly);
       setSelectedScopes(current => current.includes(scope) ? [] : [scope]);
-      setExpiryPreset(String(dictadoOnly ? 30 * SECONDS_PER_DAY : manualExpiryPolicy(true).default_seconds));
-      setLabel("Dictado MCP");
+      if (!dictadoOnly) setLabel("Dictado MCP");
       return;
     }
-    if (dictadoOnly) setExpiryPreset(String(30 * SECONDS_PER_DAY));
+    if (dictadoOnly) adaptExpiryToProfile(false);
     setSelectedScopes(current => current.includes(scope)
       ? current.filter(item => item !== scope)
       : [...current.filter(item => item !== DICTADO_MANUAL_SCOPE), scope]);

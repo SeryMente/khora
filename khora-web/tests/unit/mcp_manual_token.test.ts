@@ -332,3 +332,32 @@ test("flexible manual lifetime preserves old presets and strict input", () => {
     assert.throws(()=>resolveManualExpirySeconds({expiresInDays:30,expiresInSeconds:300},profile),/MANUAL_TOKEN_EXPIRY_INVALID/);
   }
 });
+
+
+test("short Bearer is denied at the expiration boundary and after expiry, including a lookup/use race", async () => {
+  let now = 0;
+  const expires = 300000;
+  let expireDuringUse = false;
+  const token = "khora_mcp_v1_" + "e".repeat(64);
+  const db = {
+    query: async (sql: string) => {
+      if (sql.includes("FROM mcp_manual_tokens")) {
+        assert.match(sql,/expira_en > NOW\(\)/);
+        return {rowCount:now<expires?1:0,rows:now<expires?[{id:"33333333-3333-3333-3333-333333333333",scope:"dictado:read",expira_en:new Date(expires)}]:[]};
+      }
+      if (sql.includes("UPDATE mcp_manual_tokens")) {
+        assert.match(sql,/expira_en > NOW\(\)/);
+        if (expireDuringUse) now = expires;
+        return {rowCount:now<expires?1:0,rows:[]};
+      }
+      throw new Error("Unexpected query");
+    },
+  };
+  setDbForTesting(db);
+  try {
+    now=expires-1; assert.ok(await authenticateManualMcpToken(token));
+    now=expires; assert.equal(await authenticateManualMcpToken(token),null);
+    now=expires+1; assert.equal(await authenticateManualMcpToken(token),null);
+    now=expires-1; expireDuringUse=true; assert.equal(await authenticateManualMcpToken(token),null);
+  } finally { resetDbForTesting(); }
+});

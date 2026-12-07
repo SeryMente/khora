@@ -6,7 +6,9 @@ export const MCP_OAUTH_SCOPES = [...MCP_RESOURCE_SCOPES, "offline_access"] as co
 export const MANUAL_MCP_SCOPES = [DICTADO_MANUAL_SCOPE, ...MCP_RESOURCE_SCOPES] as const;
 export type McpResourceScope = (typeof MCP_RESOURCE_SCOPES)[number];
 export type ManualMcpScope = (typeof MANUAL_MCP_SCOPES)[number];
-const OWNER_READ_SCOPES = new Set<string>([DICTADO_MANUAL_SCOPE, ...CUSTODIA_READ_SCOPES, "runtime:read", "volcados:read"]);
+// Additional identities retain only these existing grants; future scopes default to owner-only.
+const ADDITIONAL_SUBJECT_SCOPES = new Set<string>(["norm:turn", "jules:read", "jules:write"]);
+const OWNER_READ_SCOPES = new Set<string>(MANUAL_MCP_SCOPES.filter(scope => !ADDITIONAL_SUBJECT_SCOPES.has(scope)));
 export const hasOwnerReadScope = (scopes: readonly string[]) => scopes.some(scope => OWNER_READ_SCOPES.has(scope));
 
 export const SECONDS_PER_DAY = 86400;

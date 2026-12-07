@@ -76,7 +76,7 @@ export function getProtectedResourceMetadata(config = getMcpConfig()) {
       profiles: [{scope:DICTADO_MANUAL_SCOPE, exclusive:true, expires_in_seconds:manualExpiryPolicy(true).default_seconds, min_expires_in_seconds:manualExpiryPolicy(true).min_seconds, max_expires_in_seconds:manualExpiryPolicy(true).max_seconds, read_only:true}],
       control_path:"/sistema/mcp",
     },
-    scopes_supported: MCP_RESOURCE_SCOPES,
+    scopes_supported: [...MCP_RESOURCE_SCOPES] as string[],
   };
 }
 
