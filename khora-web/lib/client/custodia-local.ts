@@ -205,6 +205,41 @@ export async function confirmarAudioLocal(owner: string, sessionId: string, part
     if (await changeRecordIfUnchanged(db, recordKey, original, null) === "changed") throw Error("local_audio_changed");
   } finally { db.close(); }
 }
-export async function cerrarSnapshotLocal(owner: string, sessionId: string): Promise<void> {
-  const db = await open(); try { await new Promise<void>((resolve, reject) => { const t = db.transaction("records", "readwrite"); t.objectStore("records").delete(owner + ":snapshot:" + sessionId); t.oncomplete = () => resolve(); t.onabort = () => reject(t.error); }); } finally { db.close(); }
+/** Exact checkpoint request and authenticated receipt, retained only for local cleanup. */
+export type CheckpointLocalConfirmado = { owner: string; sessionId: string; revisionId: string; snapshotJson: string; sha256: string };
+type CierreLocalConfirmado = { checkpoint: CheckpointLocalConfirmado; archive: {id: string; sessionId: string; sha256: string}; archiveText: string };
+export async function sha256TextoLocal(text: string): Promise<string> {
+  const bytes=new TextEncoder().encode(text);
+  try { return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)), b=>b.toString(16).padStart(2,"0")).join(""); }
+  finally { bytes.fill(0); }
+}
+export async function cerrarSnapshotLocal(owner: string, sessionId: string, proof?: CierreLocalConfirmado): Promise<boolean> {
+  // A seal alone says nothing about an unsubmitted or newer local revision.
+  // Require the exact checkpoint committed by the server and the archive receipt.
+  if(!owner||!proof||proof.checkpoint.owner!==owner||proof.checkpoint.sessionId!==sessionId||
+    !proof.archive.id||proof.archive.sessionId!==sessionId||typeof proof.archiveText!=="string")return false;
+  const checkpoint=proof.checkpoint;
+  let snap: CapturaSnapshot;
+  try { snap=JSON.parse(checkpoint.snapshotJson); } catch { return false; }
+  if(!snap||snap.sessionId!==sessionId||!checkpoint.revisionId||snap.revisionId!==checkpoint.revisionId||
+    typeof snap.texto!=="string"||typeof snap.parcial!=="string")return false;
+  // The POST checkpoint route hashes these exact bytes, including a partial-only leading separator.
+  const text=snap.texto+(snap.parcial?"\n\n"+snap.parcial:"");
+  if(await sha256TextoLocal(text)!==checkpoint.sha256||await sha256TextoLocal(proof.archiveText)!==proof.archive.sha256)return false;
+  const id="snapshot:"+sessionId, recordKey=owner+":"+id, db=await open();
+  try {
+    const original=await read(db,"records",recordKey);
+    if(!original)return true;
+    if(original.owner!==owner||original.id!==id||original.kind!=="snapshot")return false;
+    const key=await read(db,"keys",owner);if(!key)return false;
+    const expected=new TextEncoder().encode(checkpoint.snapshotJson);
+    let clear:ArrayBuffer|undefined;
+    try {
+      clear=await crypto.subtle.decrypt({name:"AES-GCM",iv:original.iv,additionalData:new TextEncoder().encode(recordKey)},key,original.data);
+      if(!equalBytes(clear,expected))return false;
+    } catch { return false; }
+    finally { expected.fill(0);if(clear)new Uint8Array(clear).fill(0); }
+    // A concurrent replacement after decryption must survive this cleanup.
+    return await changeRecordIfUnchanged(db,recordKey,original,null)!=="changed";
+  } finally { db.close(); }
 }

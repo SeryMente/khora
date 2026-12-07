@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 
 const owner = "synthetic-cronica-owner@example.invalid";
 const textComplete = "Hoy a las 09:30, en el parque, al llegar, observé que estaba lloviendo y me sentí tranquila.";
-const sha = "a".repeat(64);
+const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
 async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshots: any[]) {
   await page.route("**/api/dictado/checkpoint**", async (route: any) => {
@@ -13,7 +14,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
     }
     const body = request.postDataJSON();
     checkpointSnapshots.push(body);
-    return route.fulfill({ json: { ok: true, sessionId: body.sessionId, revisionId: body.revisionId, sha256: sha } });
+    return route.fulfill({ json: { ok: true, sessionId: body.sessionId, revisionId: body.revisionId, sha256: sha(body.texto+(body.parcial?"\n\n"+body.parcial:"")) } });
   });
   await page.route("**/api/dictado", async (route: any) => {
     if (route.request().method() !== "POST" || new URL(route.request().url()).pathname !== "/api/dictado") return route.fallback();
@@ -25,7 +26,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
       body: JSON.stringify({
         id: "8ac26f30-df72-45c9-8d9a-e34f7c45d75a",
         sessionId: body.sessionId,
-        sha256: sha,
+        sha256: sha(body.texto),
         chars: body.texto.length,
         idempotent: false,
         ...(body.mode === "verbatim_ocp" ? { mode: body.mode } : {}),
@@ -317,4 +318,40 @@ test("Ingreso Verbatim OCP: exclusive selection, exact text, distinct checkpoint
   expect(archiveRequests[0]).toMatchObject({mode:"verbatim_ocp",texto:literal});
   for(const key of ["autoPublish","publicationIntentId","eventTime"])expect(archiveRequests[0]).not.toHaveProperty(key);
   await expect(page.getByText("Captura archivada",{exact:true})).toBeVisible();
+});
+
+test("Crónica: editar nombre y localizar dispositivo conserva metadato privado sin alterar relato",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.geolocation,"getCurrentPosition",{configurable:true,value:(ok:PositionCallback)=>ok({timestamp:Date.now(),coords:{latitude:20,longitude:-100,accuracy:12}} as GeolocationPosition)});
+  });
+  const archiveRequests:any[]=[],snapshots:any[]=[];
+  await openIngreso(page,archiveRequests,snapshots);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const name=page.getByRole("textbox",{name:"Nombre del lugar"});
+  await name.fill("Biblioteca sintética");
+  await page.getByRole("button",{name:"Ubicar (dispositivo o IPv4)",exact:true}).click();
+  await expect(page.getByText("Ubicación del dispositivo obtenida.",{exact:true})).toBeVisible();
+  await expect.poll(()=>snapshots.some(s=>s.cronicaLugar?.name==="Biblioteca sintética"&&s.cronicaLugar?.position?.source==="device")).toBe(true);
+  await expect(page.getByLabel("Texto de la captura")).toHaveValue("");
+  await page.getByRole("button",{name:"Quitar ubicación",exact:true}).click();
+  await expect.poll(()=>snapshots.at(-1)?.cronicaLugar?.position===null).toBe(true);
+  await expect(name).toHaveValue("Biblioteca sintética");
+  await name.fill("");
+  await expect.poll(()=>snapshots.at(-1)?.cronicaLugar?.name==="").toBe(true);
+});
+test("Crónica: si ubicación del dispositivo falla, consulta aproximación IPv4 una vez",async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator.geolocation,"getCurrentPosition",{configurable:true,value:(_ok:PositionCallback,fail:PositionErrorCallback)=>fail({code:1,message:"Denied"} as GeolocationPositionError)});
+  });
+  const snapshots:any[]=[];await openIngreso(page,[],snapshots);
+  let requests=0;
+  await page.route("**/api/dictado/checkpoint?ubicacion=1",async route=>{
+    requests++;await route.fulfill({json:{position:{source:"ipv4",observedAt:"2026-12-07T10:00:00Z",city:"Ciudad sintética",region:"QUE",country:"MX"}}});
+  });
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.getByRole("button",{name:"Ubicar (dispositivo o IPv4)",exact:true}).click();
+  await expect(page.getByText("Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.",{exact:true})).toBeVisible();
+  await expect.poll(()=>snapshots.some(s=>s.cronicaLugar?.position?.source==="ipv4")).toBe(true);
+  expect(requests).toBe(1);
+  await expect(page.getByRole("textbox",{name:"Nombre del lugar"})).toHaveValue("");
 });

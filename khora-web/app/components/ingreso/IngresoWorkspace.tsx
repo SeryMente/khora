@@ -8,7 +8,7 @@ import { verificarCierreCaptura } from "@/lib/audio/custodia";
 
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { guardarSnapshotLocal, guardarAudioLocal, recuperarLocal, confirmarAudioLocal, cerrarSnapshotLocal } from "@/lib/client/custodia-local";
+import { guardarSnapshotLocal, guardarAudioLocal, recuperarLocal, confirmarAudioLocal, cerrarSnapshotLocal, sha256TextoLocal, type CheckpointLocalConfirmado } from "@/lib/client/custodia-local";
 import { subirAudioCustodiado } from "@/lib/client/subir-audio-custodia";
 import { CHECKPOINT_IDLE_MS, CHECKPOINT_MAX_MS, AUDIO_CHECKPOINT_MS, LOCAL_CHECKPOINT_MS, nuevaRevision, textoRecuperable, normalizarModoIngreso, type CapturaSnapshot, type ModoIngreso } from "@/lib/custodia/contrato";
 
@@ -24,6 +24,7 @@ import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
 import { enviarEventosObservabilidadDictado, registrarEventoObservabilidadDictado, type DictadoObservationOptions } from "../../../lib/client/dictado-observability";
 import { registerKhoraLockCheckpoint, reportKhoraActivity } from "../AutoLockProvider";
 import { analizarChecklistCronica, previsualizarChecklistCronica } from "@/lib/cronica/checklist";
+import { CronicaUbicacionSchema, lugarConfirmado, type CronicaLugar } from "@/lib/cronica/lugar";
 
 
 type Estado = "inactivo" | "dictando";
@@ -93,6 +94,14 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const publicationIntentIdRef = useRef("");
   const capturedAtRef = useRef("");
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
+  const [cronicaLugar,setCronicaLugar]=useState<CronicaLugar|null>(null);
+  const cronicaLugarRef=useRef<CronicaLugar|null>(null);
+  const [ubicando,setUbicando]=useState(false);
+  const [ubicacionAviso,setUbicacionAviso]=useState("");
+  const ubicacionEpoch=useRef(0);
+  const sincronizarLugar=(value:CronicaLugar|null)=>{cronicaLugarRef.current=value;setCronicaLugar(value);};
+  const cancelarUbicacion=()=>{ubicacionEpoch.current++;setUbicando(false);setUbicacionAviso("");};
+  useEffect(()=>()=>{ubicacionEpoch.current++;},[]);
   const historicalTimeMissingRef = useRef(false);
   const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value); };
   const [soportado, setSoportado] = useState(true);
@@ -153,6 +162,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       publicationIntentId: publicationIntentIdRef.current,
       eventTime,
       ...(capturedAtRef.current ? { capturedAt: capturedAtRef.current } : {}),
+      ...(cronicaLugarRef.current?{cronicaLugar:lugarConfirmado(cronicaLugarRef.current)!}:{}),
     };
   };
   const marcarCapturaIniciada = () => {
@@ -417,39 +427,45 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     }
   }, []);
 
-  const guardarCheckpoint = useCallback(async (forzar = false) => {
+  const guardarCheckpoint = useCallback(async (forzar = false):Promise<CheckpointLocalConfirmado|undefined> => {
     if (!ownerRef.current || vistaVivaRef.current.archivado) return;
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
     const v = vistaVivaRef.current;
     const current: CapturaSnapshot = { sessionId:sesionIdRef.current, ...nuevaRevision(), texto:v.texto, parcial:v.parcial, titulo:v.titulo, fuenteEntrada:fuenteEntradaSesionRef.current || "texto", duracionSeg:duracionRef.current, audioPartes:[...partesSubidasRef.current], recuperadaDe:recuperadaDeRef.current, ...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent) };
-    if(!current.texto && !current.parcial && !current.audioPartes.length && !activoRef.current) return;
-    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt]);
+    if(!current.texto && !current.parcial && !current.audioPartes.length && !activoRef.current && !current.cronicaLugar) return;
+    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt,current.cronicaLugar]);
     if(!forzar && signature===ultimoCheckpointTextoRef.current)return;
     const owner=ownerRef.current;
+    let confirmed:CheckpointLocalConfirmado|undefined;
     const task=(checkpointEnCursoRef.current||Promise.resolve()).catch(()=>undefined).then(async()=>{
-      try { await guardarSnapshotLocal(owner,current);setCustodiaEstado("Conservado en este dispositivo; sincronizando…"); }
+      let localSaved=false;
+      try { await guardarSnapshotLocal(owner,current);localSaved=true;setCustodiaEstado("Conservado en este dispositivo; sincronizando…"); }
       catch {setCustodiaEstado("ERROR: no se pudo conservar en este dispositivo");setAviso("Falló la custodia local; mantén esta página abierta. Se intentará la copia remota.");}
       try {
-        const r=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(current),signal:AbortSignal.timeout(15000)});
+        const submitted=JSON.stringify(current);
+        const r=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:submitted,signal:AbortSignal.timeout(15000)});
         const d=await r.json().catch(()=>({}));
-        if(r.status===409&&d.error==="sesion_sellada") {await cerrarSnapshotLocal(owner,current.sessionId);if(sesionIdRef.current===current.sessionId)setArchivado(true);return;}
-        if(!r.ok||d.revisionId!==current.revisionId||d.sessionId!==current.sessionId)throw new Error("checkpoint_no_confirmado");
+        if(r.status===409&&d.error==="sesion_sellada") {
+          if(sesionIdRef.current===current.sessionId&&ownerRef.current===owner){setArchivado(true);setCustodiaEstado(localSaved?"Sesión sellada en servidor; revisión local preservada sin confirmación de contenido.":"Sesión sellada; copia local no confirmada. Conserva esta página.");}return;
+        }
+        if(!r.ok||d.revisionId!==current.revisionId||d.sessionId!==current.sessionId||ownerRef.current!==owner||d.sha256!==await sha256TextoLocal(current.texto+(current.parcial?"\n\n"+current.parcial:"")))throw new Error("checkpoint_no_confirmado");
+        confirmed={owner,sessionId:current.sessionId,revisionId:current.revisionId,snapshotJson:submitted,sha256:d.sha256};
         ultimoCheckpointTextoRef.current=signature;
         if(sesionIdRef.current===current.sessionId)setCustodiaEstado("Checkpoint confirmado en el servidor");
       }catch {if(sesionIdRef.current===current.sessionId)setCustodiaEstado("Sin confirmación remota; consulta el estado de la copia local");}
     });
-    checkpointEnCursoRef.current=task;await task;
+    checkpointEnCursoRef.current=task;await task;return confirmed;
   }, []);
 
   const recuperarElegida=async(item:RecoveryItem)=>{
     if(recuperando||guardando||activoRef.current)return;
-    setRecuperando(true);setRecoveryError("");
+    cancelarUbicacion();setRecuperando(true);setRecoveryError("");
     const initialSession=sesionIdRef.current,initialText=vistaVivaRef.current.texto;
     try{
       const selectedLocal=item.local?localRecoveriesRef.current?.snapshots.find(x=>x.sessionId===item.sessionId&&x.revisionId===item.revisionId):undefined;
       await escrituraLocalRef.current;
       if(selectedLocal)await guardarSnapshotLocal(ownerRef.current,selectedLocal,true);
-      if(!vistaVivaRef.current.archivado&&(initialText||partesSubidasRef.current.length)){
+      if(!vistaVivaRef.current.archivado&&(initialText||partesSubidasRef.current.length||cronicaLugarRef.current)){
         const v=vistaVivaRef.current;await guardarSnapshotLocal(ownerRef.current,{sessionId:initialSession,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent)});
         await guardarCheckpoint(true);
       }
@@ -496,6 +512,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
       historicalTimeMissingRef.current=!recovery.capturedAt;sincronizarCapturedAt(recovery.capturedAt||null);
+      sincronizarLugar(recovery.mode==="cronica"?lugarConfirmado(recovery.cronicaLugar):null);
       fuenteEntradaSesionRef.current=recovery.fuenteEntrada;partesSubidasRef.current=recovery.audioPartes as typeof partesSubidasRef.current;partesRawRef.current=[];
       parteConsecutivaRef.current=maximoIndiceConocido(partesSubidasRef.current,[])+1;
       duracionRef.current=recovery.duracionSeg||0;setTitulo(recovery.titulo||"");
@@ -512,7 +529,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     if (!custodiaOwner || archivado || guardando) return;
     void (async ()=>{
       if(!sesionIdRef.current)sesionIdRef.current=generarSesionId();
-      const v=vistaVivaRef.current;if(!v.texto&&!v.parcial&&!partesSubidasRef.current.length)return;
+      const v=vistaVivaRef.current;if(!v.texto&&!v.parcial&&!partesSubidasRef.current.length&&!(modoRegistroRef.current==="cronica"&&cronicaLugarRef.current))return;
       const snapshot:CapturaSnapshot={sessionId:sesionIdRef.current,...nuevaRevision(),texto:v.texto,parcial:v.parcial,titulo:v.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"texto",duracionSeg:duracionRef.current,audioPartes:[...partesSubidasRef.current],recuperadaDe:recuperadaDeRef.current,...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent)};
       snapshotRef.current=snapshot;
       escrituraLocalRef.current=escrituraLocalRef.current.catch(()=>undefined).then(()=>guardarSnapshotLocal(custodiaOwner,snapshot));
@@ -520,7 +537,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     })();
     const idleTimer=setTimeout(()=>void guardarCheckpoint(),CHECKPOINT_IDLE_MS);
     return ()=>{clearTimeout(idleTimer);};
-  },[texto,parcial,titulo,partesContador,custodiaOwner,archivado,guardando,guardarCheckpoint]);
+  },[texto,parcial,titulo,partesContador,custodiaOwner,archivado,guardando,guardarCheckpoint,cronicaLugar,modoRegistro]);
   useEffect(()=>{
     if(!custodiaOwner)return;
     const tick=setInterval(()=>void guardarCheckpoint(),CHECKPOINT_MAX_MS);
@@ -1263,7 +1280,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     observarDictado("GUARDADO_DICTADO_INICIADO", { outcome: "PENDING", metrics: { chars_current: texto.length, part_count: partesSubidasRef.current.length } });
     void enviarEventosObservabilidadDictado();
     try {
-      await guardarCheckpoint(true);
+      const archiveOwner=ownerRef.current,archiveSession=sesionIdRef.current;
+      const checkpoint=await guardarCheckpoint(true);
       if (subidaEnCursoRef.current) await subidaEnCursoRef.current;
       const custodiaConfirmada=await reintentarCustodia();
       if(!custodiaConfirmada){
@@ -1316,6 +1334,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         audioBytes = ordenadas.reduce((sum, p) => sum + p.bytes, 0);
       }
 
+      if(ownerRef.current!==archiveOwner||sesionIdRef.current!==archiveSession)throw Error("La sesión de Custodia cambió; se conserva el borrador.");
       const payload = {
         texto,
         ...(modoRegistroRef.current !== "dictado" ? metadataCronica(texto, vistaVivaRef.current.parcial, vistaVivaRef.current.cronicaRevisionCoherent && vistaVivaRef.current.texto === texto) : {}),
@@ -1350,11 +1369,12 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           observarDictado("GUARDADO_DICTADO_FALLIDO", { severity: "ERROR", outcome: "FAILURE", reasonCode: "http_" + rv.status, durationMs: Date.now() - saveStartedAt, metrics: { http_status: rv.status, chars_current: texto.length, part_count: partesSubidasRef.current.length } });
           setError(String(dv?.detail || "Error desconocido") + " " + String(dv?.causa ?? ""));
         } else {
+          if(!dv?.id||dv?.sessionId!==payload.sessionId||dv.sha256!==await sha256TextoLocal(payload.texto)||("mode" in payload&&payload.mode==="verbatim_ocp"&&dv.mode!=="verbatim_ocp"))throw new Error("Recibo de archivo inválido o modalidad no confirmada");
           observarDictado("GUARDADO_DICTADO_COMPLETADO", { outcome: "SUCCESS", durationMs: Date.now() - saveStartedAt, metrics: { response_ok: true, chars_current: texto.length, part_count: partesSubidasRef.current.length } });
-          if(!dv?.id||dv?.sessionId!==payload.sessionId||!/^[a-f0-9]{64}$/i.test(String(dv?.sha256||""))||("mode" in payload&&payload.mode==="verbatim_ocp"&&dv.mode!=="verbatim_ocp"))throw new Error("Recibo de archivo inválido o modalidad no confirmada");
-          await cerrarSnapshotLocal(ownerRef.current,payload.sessionId!);
+          if(ownerRef.current!==archiveOwner||sesionIdRef.current!==payload.sessionId){setAviso("Archivo confirmado para la sesión anterior; la revisión local permanece preservada.");return;}
           setArchivado(true);
-          setCustodiaEstado("Captura cerrada en servidor · "+dv.id+" · "+String(dv.estado||"estado no informado"));
+          const retired=await cerrarSnapshotLocal(archiveOwner,payload.sessionId!,checkpoint?{checkpoint,archive:{id:dv.id,sessionId:dv.sessionId,sha256:dv.sha256},archiveText:payload.texto}:undefined).catch(()=>false);
+          setCustodiaEstado("Captura cerrada en servidor · "+dv.id+" · "+String(dv.estado||"estado no informado")+(retired?"":" · copia local preservada"));
           setResultado((dv?.idempotent ? "registro ya archivado " : "archivado ") + String(dv?.chars) + " caracteres, sha " + String(dv?.sha256).slice(0, 8) + (audioUrl ? `, con audio (${partes.length} partes)` : ", sin audio"));
           setAviso("Captura sellada. La revisión y las correcciones se hacen en Custodia; pulsa Limpiar para empezar una captura nueva.");
         }
@@ -1556,6 +1576,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     modoRegistroRef.current = "dictado";setModoRegistro("dictado");
     autoPublishRef.current = true;setAutoPublishState(true);
     publicationIntentIdRef.current = "";historicalTimeMissingRef.current=false;sincronizarCapturedAt(null);
+    cancelarUbicacion();sincronizarLugar(null);
     parteConsecutivaRef.current = 1;
     partesSubidasRef.current = [];
     partesRawRef.current = [];
@@ -1687,6 +1708,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
   const cambiarModalidad = (next: ModoIngreso) => {
     if (guardando || archivado) return;
+    if(next!=="cronica")cancelarUbicacion();
     modoRegistroRef.current = next;
     setModoRegistro(next);
     if (next === "cronica") {
@@ -1703,7 +1725,44 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setAutoPublishState(enabled);
     void guardarCheckpoint(true);
   };
-  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? previsualizarChecklistCronica(texto, editando ? "" : parcial, cronicaRevisionCoherent, capturedAt) : null, [modoRegistro, texto, parcial, editando, cronicaRevisionCoherent, capturedAt]);
+  const puedeEditarLugar=()=>modoRegistroRef.current==="cronica"&&!vistaVivaRef.current.archivado&&!archiveInFlightRef.current&&!recuperando&&!!ownerRef.current;
+  const cambiarNombreLugar=(name:string)=>{
+    if(!puedeEditarLugar())return;
+    sincronizarLugar({name:name.slice(0,160),position:cronicaLugarRef.current?.position??null});
+  };
+  const quitarUbicacion=()=>{
+    if(!puedeEditarLugar())return;
+    cancelarUbicacion();sincronizarLugar({name:cronicaLugarRef.current?.name||"",position:null});
+  };
+  const localizarLugar=async()=>{
+    if(!puedeEditarLugar()||ubicando)return;
+    if(!sesionIdRef.current)sesionIdRef.current=generarSesionId();
+    const sid=sesionIdRef.current,owner=ownerRef.current,epoch=++ubicacionEpoch.current;
+    const vigente=()=>epoch===ubicacionEpoch.current&&sid===sesionIdRef.current&&owner===ownerRef.current&&puedeEditarLugar();
+    setUbicando(true);setUbicacionAviso("Solicitando ubicación del dispositivo…");
+    try{
+      // Explicit one-shot request. The browser does not attest a particular GPS sensor.
+      const device=await new Promise<unknown>(resolve=>{
+        if(!navigator.geolocation){resolve(null);return;}
+        try{navigator.geolocation.getCurrentPosition(p=>{try{resolve({source:"device",observedAt:new Date(p.timestamp).toISOString(),latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyM:p.coords.accuracy});}catch{resolve(null);}},()=>resolve(null),{enableHighAccuracy:true,maximumAge:0,timeout:5000});}catch{resolve(null);}
+      });
+      if(!vigente())return;
+      let result=CronicaUbicacionSchema.safeParse(device);
+      if(!result.success){
+        setUbicacionAviso("Ubicación del dispositivo no disponible; consultando IPv4 aproximada…");
+        try{
+          const r=await fetch("/api/dictado/checkpoint?ubicacion=1",{cache:"no-store",signal:AbortSignal.timeout(5000)});
+          if(r.ok)result=CronicaUbicacionSchema.safeParse((await r.json()).position);
+        }catch{}
+      }
+      if(!vigente())return;
+      if(result.success){
+        sincronizarLugar({name:cronicaLugarRef.current?.name||"",position:result.data});
+        setUbicacionAviso(result.data.source==="device"?"Ubicación del dispositivo obtenida.":"Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.");
+      }else setUbicacionAviso("No hay ubicación disponible. Escribe el nombre del lugar; se conserva cualquier lectura previa.");
+    }finally{if(epoch===ubicacionEpoch.current)setUbicando(false);}
+  };
+  const cronicaChecklist = useMemo(() => modoRegistro === "cronica" ? previsualizarChecklistCronica(texto, editando ? "" : parcial, cronicaRevisionCoherent, capturedAt,cronicaLugar) : null, [modoRegistro, texto, parcial, editando, cronicaRevisionCoherent, capturedAt,cronicaLugar]);
 
   return (
     <>
@@ -1717,7 +1776,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       />
       <IngresoView
       state={{
-        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
+        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaLugar,ubicando,ubicacionAviso,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
         custodiaEstado,custodiaReady:!!custodiaOwner,custodiaPreparando,recuperando,recuperaciones:recoveryItems.length,stream:streamAudio,
         titulo,
         texto,
@@ -1753,11 +1812,12 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         onIniciarEdicion: iniciarEdicionInSitu,
         onModeChange: cambiarModalidad,
         onAutoPublishChange: cambiarAutoPublicacion,
+        onNombreLugarChange:cambiarNombreLugar,onLocalizarLugar:()=>void localizarLugar(),onQuitarUbicacion:quitarUbicacion,
         onTextoChange: (value) => { if(!guardando&&!archivado&&!recuperando){if(value.trim())marcarCapturaIniciada();handleTextoChange(value);} },
         onGenerarTitulo: generarTituloConIA,
         onIniciar: iniciar,
         onPrepararChrome: prepararChrome,
-        onDialogoChange:(enabled)=>{if(enabled&&!texto.trim()&&!conAudio&&!titulo.trim()&&estado!=="dictando"&&!guardando)onDialogo();},
+        onDialogoChange:(enabled)=>{if(enabled&&!texto.trim()&&!conAudio&&!titulo.trim()&&!cronicaLugarRef.current?.name.trim()&&!cronicaLugarRef.current?.position&&estado!=="dictando"&&!guardando)onDialogo();},
         onDetener: detener,
         onReintentarCustodia:()=>void reintentarYArchivar(),
         onGuardar: guardar,
