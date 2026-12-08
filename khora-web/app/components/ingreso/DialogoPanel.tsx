@@ -4,7 +4,7 @@ import { capturarDialogo, type CapturaDialogo, type ParteDialogo } from "../../.
 import { formatearCaptura, type FuenteDialogo, type ManifiestoDialogo, type SegmentoCrudoDialogo } from "../../../lib/dialogo/contrato";
 import { ColasDialogoVivo, agregarSegmentosAlFinal, formatearSegmentosCrudos, protegerEdicionHumana, reconciliarSegmentosCrudos } from "../../../lib/dialogo/live-transcription";
 import type { VentanaDialogo } from "../../../lib/dialogo/live-audio-client";
-import { guardarAudioLocal, guardarSnapshotLocal, recuperarLocal, cerrarSnapshotLocal } from "../../../lib/client/custodia-local";
+import { guardarAudioLocal, guardarSnapshotLocal, recuperarLocal, cerrarSnapshotLocal, sha256TextoLocal, type CheckpointLocalConfirmado } from "../../../lib/client/custodia-local";
 import { subirAudioCustodiado } from "../../../lib/client/subir-audio-custodia";
 import { nuevaRevision, type CapturaSnapshot } from "../../../lib/custodia/contrato";
 import { IngresoView } from "../shared/IngresoView";
@@ -47,12 +47,14 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
   const queue=useRef<Promise<void>>(Promise.resolve()),localQueue=useRef<Promise<void>>(Promise.resolve());
   const errorRemote=useRef(false),duration=useRef(0),interrupted=useRef(false),mounted=useRef(true),inProgress=useRef(false);
   const snapshot=():CapturaSnapshot=>({sessionId:id.current,...nuevaRevision(),texto:textRef.current,parcial:"",titulo:visible.current.title,fuenteEntrada:"dialogo",duracionSeg:duration.current,audioPartes:[...stored.current],dialogo:{...manifest.current,partesEsperadas:manifest.current.partesEsperadas,segmentosRaw:[...rawSegmentsRef.current]}});
-  const persist=async(remote=true)=>{
-    const snap=snapshot();
-    localQueue.current=localQueue.current.catch(()=>undefined).then(()=>guardarSnapshotLocal(owner.current,snap));await localQueue.current;
+  const persist=async(remote=true):Promise<CheckpointLocalConfirmado|undefined>=>{
+    const checkpointOwner=owner.current,snap=snapshot();
+    localQueue.current=localQueue.current.catch(()=>undefined).then(()=>guardarSnapshotLocal(checkpointOwner,snap));await localQueue.current;
     if(remote){
-      const r=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(snap),signal:AbortSignal.timeout(15000)});
-      const d=await r.json().catch(()=>({}));if(!r.ok||d.revisionId!==snap.revisionId)throw Error("Checkpoint remoto pendiente; conserva esta pestaña y exporta los originales.");
+      const submitted=JSON.stringify(snap);
+      const r=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:submitted,signal:AbortSignal.timeout(15000)});
+      const d=await r.json().catch(()=>({}));if(!r.ok||d.revisionId!==snap.revisionId||d.sessionId!==snap.sessionId||owner.current!==checkpointOwner||d.sha256!==await sha256TextoLocal(snap.texto+(snap.parcial?"\n\n"+snap.parcial:"")))throw Error("Checkpoint remoto pendiente; conserva esta pestaña y exporta los originales.");
+      return {owner:checkpointOwner,sessionId:snap.sessionId,revisionId:snap.revisionId,snapshotJson:submitted,sha256:d.sha256};
     }
   };
   const finish=async()=>{
@@ -225,8 +227,11 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
     try{
       if(!id.current||!stored.current.length||errorRemote.current||stored.current.length!==manifest.current.partesEsperadas)throw Error("Confirma todas las partes de audio antes de archivar. Los originales no se borraron.");
       if(!["detenido","interrumpido"].includes(manifest.current.estado))throw Error("Detén ambas fuentes antes de archivar.");
+      const archiveOwner=owner.current,archiveSession=id.current;
+      let checkpoint:CheckpointLocalConfirmado|undefined;
       if(!archivePayload.current){
-      await persist();
+      checkpoint=await persist();
+      if(owner.current!==archiveOwner||id.current!==archiveSession)throw Error("La sesión de Custodia cambió; se conserva el borrador.");
       const ordered=[...stored.current].sort((a,b)=>a.parte-b.parte);
       archivePayload.current={sessionId:id.current,texto:textRef.current,titulo:visible.current.title.trim()||null,fuenteEntrada:"dialogo",audioPartes:ordered,audioUrl:ordered[0].url,audioBytes:ordered.reduce((n,p)=>n+p.bytes,0),duracionSeg:Math.ceil(duration.current),pulidoAplicado:false,estadoTranscripcion:transcriptionState.current||"pendiente"};
       }
@@ -234,10 +239,12 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
       const response=await fetch("/api/dictado",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.timeout(120000)});
       const receipt=await response.json().catch(()=>({}));
       if(!response.ok)throw Error(receipt.detail||"No se confirmó el archivo. Reintenta sin iniciar otra captura.");
-      if(!receipt.id||receipt.sessionId!==id.current||!/^[a-f0-9]{64}$/i.test(receipt.sha256||""))throw Error("Recibo de archivo inválido. Conserva esta sesión y reintenta.");
+      if(!receipt.id||receipt.sessionId!==payload.sessionId||typeof payload.texto!=="string"||receipt.sha256!==await sha256TextoLocal(payload.texto))throw Error("Recibo de archivo inválido. Conserva esta sesión y reintenta.");
+      if(owner.current!==archiveOwner||id.current!==payload.sessionId){setNotice("Archivo confirmado para la sesión anterior; la revisión local permanece preservada.");return;}
       // Mark the remote seal immediately: a local cleanup error must not permit editing the archived original.
       setArchived(true);setVolcadoId(receipt.id);setNotice("Volcado archivado con ambos originales. Continúa en Custodia para revisar, aprobar e ingerir; no se ingirió automáticamente.");
-      await cerrarSnapshotLocal(owner.current,id.current).catch(()=>setError("Volcado confirmado en servidor; limpieza del borrador local pendiente. No dupliques el archivo."));
+      const retired=await cerrarSnapshotLocal(archiveOwner,id.current,checkpoint?{checkpoint,archive:{id:receipt.id,sessionId:receipt.sessionId,sha256:receipt.sha256},archiveText:payload.texto}:undefined).catch(()=>false);
+      if(!retired)setNotice("Volcado confirmado en servidor; revisión local preservada. No dupliques el archivo.");
     }catch(e){setError((e instanceof Error?e.message:"No se confirmó el archivo.")+(archivePayload.current?" Reintenta Archivar con esta misma sesión y texto; no se duplicará voluntariamente ni se descartarán originales.":""));}
     finally{archiveBusy.current=false;setBusy(false);}
   };

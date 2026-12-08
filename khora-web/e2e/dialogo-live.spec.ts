@@ -10,7 +10,7 @@ test("Debugging abre diálogo en vivo con micrófono implícito y organización 
       return route.fulfill({json:url.searchParams.has("bootstrap")?{owner}:{owner,items:[],recovery:null}});
     }
     const body=request.postDataJSON();
-    return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId,sha256:"a".repeat(64)}});
+    return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId,sha256:createHash("sha256").update(body.texto+(body.parcial?"\n\n"+body.parcial:""),"utf8").digest("hex")}});
   });
   await page.goto("/sistema/ingreso?modo=dictado");
   await expect(page.getByRole("heading",{name:"Ingreso",exact:true})).toBeVisible();
@@ -67,7 +67,7 @@ test("Diálogo: dos señales sintéticas independientes y drenaje ASR antes del 
       return route.fulfill({json:url.searchParams.has("bootstrap")?{owner}:{owner,items:[],recovery:null}});
     }
     const s=req.postDataJSON();snapshots.push(s);
-    return route.fulfill({json:{ok:true,sessionId:s.sessionId,revisionId:s.revisionId,sha256:"a".repeat(64)}});
+    return route.fulfill({json:{ok:true,sessionId:s.sessionId,revisionId:s.revisionId,sha256:createHash("sha256").update(s.texto+(s.parcial?"\n\n"+s.parcial:""),"utf8").digest("hex")}});
   });
   await page.route("**/api/audio",async route=>{
     const form=await readMultipart(route.request()),file=form.get("audio");if(!(file instanceof Blob))throw Error("missing test original");

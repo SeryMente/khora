@@ -274,7 +274,7 @@ e9d6c4ee74928979c7d72e255d96ac48ab24d85467796743c8d4aced9dc1b2e0  ./khora-web/ap
 d45c9a0bb862f50ab97218fb8f97f05549ea62a3f8dde593bfade32e01044a66  ./khora-web/app/sistema/ingesta/layout.tsx
 1bfce9ccc51ea5fc29ceb14e32cd7e41c9c7b3c7508261f0580bee4f68b13628  ./khora-web/app/sistema/ingesta/page.tsx
 f9d78ad0c356db97560daf88821515de50444072a26ca8825cbedae659bbfc95  ./khora-web/app/sistema/ingreso/page.tsx
-a8b50ed1840ca9f24435145aa15a3a4b1eb3d5b24133f2ee3d4e2163fa23374e  ./khora-web/app/sistema/mcp/page.tsx
+bbdc05b550b4d4118bf41d528835b55386ac43d1786c713e857943409212aa17  ./khora-web/app/sistema/mcp/page.tsx
 3906189ec05066ad618e3c4b586150e2673403cc6a8a1e2527c9f79755f68a16  ./khora-web/app/sistema/registro/page.tsx
 3a1f524e3b4895326940d559fb7d8777892a5122f72d9b665b30f5c1e7681c5e  ./khora-web/app/sistema/seguridad/page.tsx
 e57da9cb107205301049b8a554fe36d60ec5c08d81d1ccf94c322332b9d70e93  ./khora-web/app/sistema/volcados/page.tsx
@@ -300,13 +300,13 @@ bc4de9bac9484745f888ca0b20534db1defe139c7595dea5ca0c603c194340e3  ./khora-web/db
 666b72eaacb74bcf34dcfa869c9c4301b214d3b2c01d970a397ff959ca913f99  ./khora-web/db/migrations/024_oauth_scopes.sql
 1d18d817cb4b9528e286301dad5e8335a564299a586af204fa4a83dac895b01b  ./khora-web/db/migrations/026_normative_turns.sql
 cb8b5c4b0a9f93c5d97e3539420ced44bf5b08a0a75de3ac7a69d22b2cb4438b  ./khora-web/db/migrations/027_manual_mcp_tokens.sql
-a4ce9a769fd18b191c0ce1463cc813380c4b20bf541fb0f0a25193a2f570f7b3  ./khora-web/docs/CUSTODIA-DICTADOS.md
+2b02c16a2975a8b7f511efb0f338de8ba504320d9460d26b04c98e164dcec285  ./khora-web/docs/CUSTODIA-DICTADOS.md
 629787de41dda7accad1c18ae1004cb9554c24dea99a0d7746829dc3d9ab9a89  ./khora-web/docs/normative-check.md
 e6bf8a762f3538d42493a5164665b8a1fac9e5ead9a2e7d381cb9a54196cb9f5  ./khora-web/docs/system-navigation.md
 ac03244c705c3190b30e83877f98d37e862fb932f2d9446a4fe9ac42cdc853f4  ./khora-web/e2e/bitacora-dictado.spec.ts
 0e816ef3388d1876938ea71b35f4201a11ecf9a0b4ff8cb620c22a6ff059f587  ./khora-web/e2e/ciclo-ingesta.spec.ts
 6a27875a6706c461dfbb2be305a0732829be6cb3a182cf15c81ec5a526f7ac32  ./khora-web/e2e/contracts/app-icon.spec.ts
-5da1ec462d38dfd000605f43ca35cc726e25b3d33397f71bec02c1e6d7e1e99b  ./khora-web/e2e/contracts/audio-por-partes.spec.ts
+ae7798410263c6666069d20c9144004dc1e51a79c32e6687fb7643cd17846786  ./khora-web/e2e/contracts/audio-por-partes.spec.ts
 23e2d31346c705a5e0c5be7779fd9af8061a3382b977218864feaa8fff364b40  ./khora-web/e2e/contracts/boveda.spec.ts
 56cd75fed8f34123862b2deb3983571a362956e2784963cfd6225e4a01af6332  ./khora-web/e2e/contracts/capturar-modal.spec.ts
 e55f0cc9c593668c0a7c55c11e85405181aaf212f0d499fef9f1c750bee65438  ./khora-web/e2e/contracts/crypto-local.spec.ts
