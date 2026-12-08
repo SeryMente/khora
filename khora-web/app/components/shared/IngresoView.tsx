@@ -4,7 +4,7 @@ import * as I from "lucide-react";
 import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
-import { formatearUbicacion, type CronicaLugar } from "@/lib/cronica/lugar";
+import { formatearUbicacion, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
 import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
 import { manualLevel, isTrackTarget, type FeedbackTarget } from "@/lib/contracts/ingreso-feedback";
@@ -16,6 +16,11 @@ export type IngresoViewState = {
   autoPublish?: boolean;
   capturedAt?: string | null;
   cronicaLugar?: CronicaLugar|null;
+  lugaresConocidos?: LugarConocido[];
+  catalogoAviso?: string;
+  catalogoPendiente?: boolean;
+  geoapifyPermitido?: boolean;
+  geoapifyAviso?: string;
   ubicando?: boolean;
   ubicacionAviso?: string;
   cronicaChecklist?: CronicaTrack[];
@@ -90,6 +95,11 @@ export type IngresoViewActions = {
   onNombreLugarChange?: (value:string)=>void;
   onLocalizarLugar?: ()=>void;
   onQuitarUbicacion?: ()=>void;
+  onDireccionLugarChange?: (value:string)=>void;
+  onSeleccionarLugar?: (id:string)=>void;
+  onOlvidarLugar?: (id:string)=>void;
+  onReintentarCatalogo?: ()=>void;
+  onPermisoGeoChange?: (enabled:boolean)=>void;
 };
 
 export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:IngresoViewState;actions?:IngresoViewActions;isReviewMode?:boolean}) {
@@ -153,9 +163,9 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
         </span>
         <span aria-label={human===null?(track.resolved?"Pista resuelta":track.provisional?"Pista provisional":"Pista pendiente"):undefined}>{["Pendiente","Básica","Contextualizada","Detallada"][displayed]}{human===null&&track.provisional&&!track.resolved?" · provisional":""}</span>
        </small>
-      {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:<>{track.evidence}{track.source==="manual"?" · nombre anotado":track.source==="device"?" · dispositivo":track.source==="ipv4"?" · IPv4 aproximada":""}</>}{track.provisional?" · provisional":""}</small>}
+      {track.evidence&&<small>{track.source==="captura"?<><time dateTime={track.evidence}>{new Date(track.evidence).toLocaleString("es-MX")}</time> · automática</>:<>{track.evidence}{track.source==="manual"?" · dato anotado":track.source==="catalogo"?" · lugar conocido":track.source==="device"?" · dispositivo":track.source==="ipv4"?" · IPv4 aproximada":""}</>}{track.provisional?" · provisional":""}</small>}
       {track.reportedEvidence&&<small>En el relato: {track.reportedEvidence}{track.reportedProvisional?" · provisional":""}</small>}
-      {track.id==="lugar"&&<><input aria-label="Nombre del lugar" placeholder="Nombre del lugar" maxLength={160} value={v.cronicaLugar?.name||""} disabled={locked||!owner} onChange={e=>a.onNombreLugarChange?.(e.currentTarget.value)}/><span className={s.toolgroup}><button type="button" className={s.secondary} disabled={locked||!owner||v.ubicando} onClick={a.onLocalizarLugar}>{v.ubicando?"Localizando…":"Ubicar (dispositivo o IPv4)"}</button>{(v.cronicaLugar?.position||v.ubicando)&&<button type="button" className={s.quiet} disabled={locked} onClick={a.onQuitarUbicacion}>Quitar ubicación</button>}</span>{v.cronicaLugar?.position&&<small>{v.cronicaLugar.position.source==="device"?"Dispositivo (GPS si disponible)":"IPv4 aproximada"}: {formatearUbicacion(v.cronicaLugar.position)} · <time dateTime={v.cronicaLugar.position.observedAt}>{new Date(v.cronicaLugar.position.observedAt).toLocaleString("es-MX")}</time></small>}{v.ubicacionAviso&&<small role="status">{v.ubicacionAviso}</small>}</>}
+      {track.id==="lugar"&&<><input aria-label="Nombre del lugar" placeholder="Nombre del lugar" maxLength={160} value={v.cronicaLugar?.name||""} disabled={locked||!owner} onChange={e=>a.onNombreLugarChange?.(e.currentTarget.value)}/>{!!v.lugaresConocidos?.length&&<><select aria-label="Lugares conocidos" value={v.cronicaLugar?.knownPlaceId||""} disabled={locked||!owner} onChange={e=>a.onSeleccionarLugar?.(e.currentTarget.value)}><option value="">Seleccionar lugar conocido</option>{v.lugaresConocidos.map(p=><option key={p.id} value={p.id}>{p.name}{p.address?" · "+p.address:""}</option>)}</select>{v.cronicaLugar?.knownPlaceId&&<button type="button" className={s.quiet} disabled={locked} onClick={()=>a.onOlvidarLugar?.(v.cronicaLugar!.knownPlaceId!)}>Quitar del catálogo</button>}</>}<input aria-label="Dirección exacta" placeholder="Dirección exacta (opcional)" maxLength={300} value={v.cronicaLugar?.address?.value||""} disabled={locked||!owner} onChange={e=>a.onDireccionLugarChange?.(e.currentTarget.value)}/>{v.cronicaLugar?.address&&<small>{v.cronicaLugar.address.source==="catalogo"?"Dirección recuperada de tus lugares conocidos":"Dirección indicada por ti"}</small>}{v.cronicaLugar?.addressOmitted&&!v.cronicaLugar.address&&<small>Dirección omitida por decisión del usuario.</small>}{v.cronicaLugar?.suggestedAddress&&!v.cronicaLugar.address&&!v.cronicaLugar.addressOmitted&&<small>Dirección sugerida (no verificada): {v.cronicaLugar.suggestedAddress.value}</small>}{!!a.onPermisoGeoChange&&<><label><input type="checkbox" aria-label="Autorizar búsqueda de dirección con Geoapify" checked={!!v.geoapifyPermitido} disabled={locked||!owner} onChange={e=>a.onPermisoGeoChange?.(e.currentTarget.checked)}/> Completar dirección con Geoapify</label><small>Si lo autorizas, se envían sólo las coordenadas del dispositivo cuando falta dirección conocida. <a href="https://www.geoapify.com/privacy-policy/" target="_blank" rel="noopener noreferrer">Privacidad</a>. Datos de <a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> y <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>.</small></>}{v.geoapifyAviso&&<small role="status">{v.geoapifyAviso}</small>}<span className={s.toolgroup}><button type="button" className={s.secondary} disabled={locked||!owner||v.ubicando} onClick={a.onLocalizarLugar}>{v.ubicando?"Localizando…":"Ubicar (dispositivo o IPv4)"}</button>{(v.cronicaLugar?.position||v.ubicando)&&<button type="button" className={s.quiet} disabled={locked} onClick={a.onQuitarUbicacion}>Quitar ubicación</button>}</span>{v.cronicaLugar?.position&&<small>{v.cronicaLugar.position.source==="device"?"Dispositivo (GPS si disponible)":"IPv4 aproximada"}: {formatearUbicacion(v.cronicaLugar.position)} · <time dateTime={v.cronicaLugar.position.observedAt}>{new Date(v.cronicaLugar.position.observedAt).toLocaleString("es-MX")}</time></small>}{v.ubicacionAviso&&<small role="status">{v.ubicacionAviso}</small>}{v.catalogoAviso&&<small role="status">{v.catalogoAviso}</small>}{v.catalogoPendiente&&a.onReintentarCatalogo&&<button type="button" className={s.secondary} onClick={a.onReintentarCatalogo}>Reintentar guardar lugar conocido</button>}</>}
        {track.id==="que_pasa"&&!track.evidence&&<small>Hechos, acciones, emociones, sensaciones, observaciones o ideas.</small>}
       </span>
       {fb(track.id)}
@@ -163,7 +173,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    </ul>
    {owner&&!hasFeedbackSession(session)&&<p role="status">Preparando la sesión de captura para conservar las marcas manuales.</p>}
    {manual.job&&<div className={s.manualStatus} role="status">{manual.sending?"Verificando marca manual…":manual.error||"Marca pendiente de confirmación."}{!manual.sending&&<><button type="button" className={s.quiet} onClick={manual.retry}>Reintentar marca</button><button type="button" className={s.quiet} onClick={manual.discard}>Descartar pendiente</button></>}</div>}
-   <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Nombre, relato y ubicación de captura son independientes. Ubicar solicita una lectura del dispositivo o, si no está disponible, una aproximación IPv4; no rastrea en segundo plano. Las marcas provisionales no certifican el texto definitivo.</p>
+   <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Nombre, relato, dirección y coordenadas son independientes. Al iniciar dictado se intenta ubicar automáticamente; puedes quitar la ubicación. Solo una coincidencia precisa y no ambigua recupera un lugar conocido. Si falta la dirección, se pregunta al archivar y se permite omitirla. No hay rastreo en segundo plano. Las marcas provisionales no certifican el texto definitivo.</p>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
    <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>
@@ -178,7 +188,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
      {fb("captura")}
     </div>
     <div className={s.toolgroup}>
-     <button data-ui-id="ingreso.btn-chrome" className={s.secondary} disabled={busy||recording||v.editando} aria-expanded={chromeOpen} aria-controls="ingreso-chrome-options" onClick={()=>v.dialogoChrome?setChromeOpen(true):a.onDialogoChange?.(true)}><I.Monitor size={17}/>Escuchar a Chrome</button>
+     <button data-ui-id="ingreso.btn-chrome" className={s.secondary} disabled={busy||recording||v.editando} aria-expanded={chromeOpen} aria-controls="ingreso-chrome-options" onClick={()=>v.dialogoChrome?setChromeOpen(true):a.onDialogoChange?.(true)}><I.Monitor size={17}/>Debugging</button>
      <button data-ui-id="ingreso.btn-adjuntar" className={s.quiet} disabled={locked||recording||v.editando||v.custodiaReady===false||!!v.dialogoChrome} onClick={a.onAdjuntarClick}><I.Paperclip size={17}/>{v.adjuntandoAudio?"Adjuntando…":"Adjuntar audio"}</button>
      <button className={s.iconButton} aria-label="Más opciones de captura" aria-expanded={more} aria-controls="ingreso-options" onClick={()=>setMore(!more)}><I.Ellipsis size={21}/></button>{fb("controles")}
     </div>
@@ -188,11 +198,11 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     {!!a.onRetranscribir&&<button data-ui-id="ingreso.btn-retranscribir" className={s.secondary} disabled={locked||recording||!v.conAudio} onClick={a.onRetranscribir}><I.RefreshCw size={17}/>{v.retranscribiendo?"Re-transcribiendo…":"Re-transcribir audio"}</button>}
     {v.audioExportable&&<button data-ui-id="ingreso.btn-exportar-audio" className={s.secondary} disabled={busy||v.exportandoAudio} onClick={a.onExportarAudio}><I.Download size={17}/>Exportar audio original</button>}
    </div>}
-   {chromeOpen&&<div id="ingreso-chrome-options" className={s.options} role="group" aria-label="Escuchar a Chrome">
+   {chromeOpen&&<div id="ingreso-chrome-options" className={s.options} role="group" aria-label="Debugging">
 
     {v.dialogoChrome&&<label><input data-ui-id="ingreso.organizar-dialogo" type="checkbox" checked disabled aria-disabled="true"/> Organizar como diálogo</label>}
 
-    {v.dialogoChrome&&<><div className={s.toolgroup}><a className={s.secondary} href="https://app.sesame.com/" target="_blank" rel="noopener noreferrer">Abrir Maya</a></div><p className={s.notice}>Si Maya ya está abierta, usa esa pestaña. Inicia dictado, selecciona la pestaña de Maya con Compartir audio y permite el micrófono. Usa audífonos. El diálogo se transcribe conforme llegan las ventanas de audio y se completa al detener; la cuota gratuita la administra Sesame.</p></>}
+    {v.dialogoChrome&&<><div className={s.toolgroup}><a className={s.secondary} href="https://app.sesame.com/" target="_blank" rel="noopener noreferrer">Abrir Maya</a></div><p className={s.notice}>Si Maya ya está abierta, usa esa pestaña. Inicia dictado, selecciona la pestaña de Maya con Compartir audio y permite el micrófono. Usa audífonos. Debugging transcribe conforme llegan las ventanas de audio y se completa al detener; la cuota gratuita la administra Sesame.</p></>}
     {v.chromeExtra}
    </div>}
    {v.dialogoChrome&&recording&&<div className={s.options} role="group" aria-label="Audio de ambas fuentes">

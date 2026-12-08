@@ -2,7 +2,7 @@ import { test, expect, type Request as PlaywrightRequest } from "@playwright/tes
 import { createHash } from "node:crypto";
 
 const owner="synthetic-dialogue-owner@example.invalid";
-test("Escuchar a Chrome abre diálogo en vivo con micrófono implícito y organización bloqueada",async({page})=>{
+test("Debugging abre diálogo en vivo con micrófono implícito y organización bloqueada",async({page})=>{
   await page.route("**/api/dictado/checkpoint**",async(route)=>{
     const request=route.request();
     if(request.method()==="GET"){
@@ -15,7 +15,8 @@ test("Escuchar a Chrome abre diálogo en vivo con micrófono implícito y organi
   await page.goto("/sistema/ingreso?modo=dictado");
   await expect(page.getByRole("heading",{name:"Ingreso",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Iniciar dictado",exact:true})).toBeVisible();
-  await page.getByRole("button",{name:"Escuchar a Chrome",exact:true}).click();
+  await page.getByRole("button",{name:"Debugging",exact:true}).click();
+  await expect(page.getByRole("group",{name:"Debugging",exact:true})).toBeVisible();
   const organizer=page.getByRole("checkbox",{name:"Organizar como diálogo"});
   await expect(organizer).toBeChecked();
   await expect(organizer).toBeDisabled();

@@ -288,9 +288,19 @@ for (const viewport of [
       await expect(page.getByRole("checkbox")).toHaveCount(9);
       await expect(page.getByRole("checkbox", { name: "Metadatos e inventarios", exact: true })).toBeChecked();
       await expect(page.getByRole("checkbox", { name: "Agentes externos: operación", exact: true })).not.toBeChecked();
+      await expect(expiry).toHaveValue("7776000");
+      await expect(expiry.locator("option")).toHaveText(["5 minutos","30 minutos","1 hora","4 horas","8 horas","1 día","1 semana","30 días","90 días","365 días","Personalizada"]);
+      await expiry.selectOption("604800");
       await voice.check();
       await expect(summary).toContainText("1 permiso exclusivo");
       await expect(expiry).toHaveValue("86400");
+      await expect(expiry.locator("option")).toHaveText(["5 minutos","30 minutos","1 hora","4 horas","8 horas","24 horas","Personalizada"]);
+      await expiry.selectOption("14400");
+      await voice.uncheck();
+      await expect(expiry).toHaveValue("14400");
+      await expiry.selectOption("28800");
+      await voice.check();
+      await expect(expiry).toHaveValue("28800");
       await expect(page.getByRole("checkbox", { name: "Metadatos e inventarios", exact: true })).not.toBeChecked();
       await expiry.selectOption("custom");
       await page.getByLabel("Duración personalizada").fill("2");
@@ -317,6 +327,11 @@ for (const viewport of [
       await page.getByRole("button", { name: "Revocar todo el acceso MCP", exact: true }).click();
       expect(issued).toHaveLength(1);
       await assertBasicAccessibility(page);
+      await expiry.selectOption("604800");
+      await generate.click();
+      await expect.poll(() => issued.length).toBe(2);
+      expect(issued[1].scopes).toEqual(scopes);
+      expect(issued[1].expires_in_seconds).toBe(604800);
     });
 
     test("Control MCP: estado no confirmado no se presenta como generación válida", async ({ page }) => {

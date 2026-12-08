@@ -1,3 +1,5 @@
+import { jsonCanonico, leerEvidenciaCronica, sellarEvidenciaCronica, type CronicaEvidence } from "./cronica-evidencia";
+
 export type HandoffQueryable = {
   query: (sql: string, values?: any[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 };
@@ -12,6 +14,8 @@ export type HandoffIntegracionInput = {
   capturedAt: string;
   owner: string;
   autoPublish: boolean;
+  evidence?: CronicaEvidence;
+  replayOnly?: boolean;
 };
 
 export type HandoffIntegracionReceipt = {
@@ -27,18 +31,10 @@ export type HandoffIntegracionReceipt = {
   autoPublish: boolean;
   publicationAuthorized: boolean;
   mode: "cronica";
+  evidenceSha256?: string;
 };
 
 const DESTINATIONS = ["github_blog", "facebook", "x", "tiktok"] as const;
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return "[" + value.map(stableJson).join(",") + "]";
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return "{" + Object.keys(record).sort().map(key => JSON.stringify(key) + ":" + stableJson(record[key])).join(",") + "}";
-  }
-  return JSON.stringify(value);
-}
 
 function receiptFromRow(row: any): HandoffIntegracionReceipt {
   return {
@@ -75,10 +71,14 @@ export async function persistirHandoffIntegracion(
   if (!Number.isFinite(Date.parse(input.capturedAt))) throw new Error("integration_handoff_invalid_captured_at");
 
   const state = input.autoPublish ? "queued" : "disabled";
-  const representations = input.autoPublish
-    ? { cronica_sobria: true, microblog: { requested: true, max_characters: 280 } }
-    : { cronica_sobria: false, microblog: { requested: false, max_characters: 280 } };
-  const destinations = input.autoPublish ? [...DESTINATIONS] : [];
+  const legacyRepresentations = { cronica_sobria: input.autoPublish, microblog: { requested: input.autoPublish, max_characters: 280 } };
+  const legacyDestinations = input.autoPublish ? [...DESTINATIONS] : [];
+  const identity = { intentId: input.intentId, sessionId: input.sessionId, volcadoId: input.volcadoId, version: input.version, sourceSha256: input.sourceSha256.toLowerCase(), owner: input.owner };
+  const envelope = input.evidence ? sellarEvidenciaCronica(input.evidence) : null;
+  if(envelope)leerEvidenciaCronica(envelope,identity);
+  const modernRepresentations = { cronica_sobria: input.autoPublish, microblog: { requested: input.autoPublish, max_characters: 280, target: "facebook_page", api: "meta_graph", location_policy: "omit_by_default", private_evidence: "never_publish" }, capture_evidence: envelope };
+  const representations = envelope ? modernRepresentations : legacyRepresentations;
+  const destinations = input.autoPublish && envelope ? ["facebook_page"] : legacyDestinations;
   const values = [
     input.intentId, input.sessionId, input.volcadoId, input.version,
     input.sourceSha256.toLowerCase(), input.eventTime, new Date(input.capturedAt).toISOString(),
@@ -86,7 +86,7 @@ export async function persistirHandoffIntegracion(
   ];
 
   try {
-    const inserted = await client.query(
+    const inserted = input.replayOnly ? {rows:[],rowCount:0} : await client.query(
       `INSERT INTO integration_handoff
         (intent_id, session_id, volcado_id, version, source_sha256, event_time, captured_at, state,
          auto_publish, publication_authorized, mode, representations, destinations, owner)
@@ -119,6 +119,21 @@ export async function persistirHandoffIntegracion(
     const actual = receiptFromRow(row);
     const actualRepresentations = typeof row.representations === "string" ? JSON.parse(row.representations) : row.representations;
     const actualDestinations = Array.isArray(row.destinations) ? row.destinations : [];
+    const actualEnvelope = actualRepresentations?.capture_evidence;
+    const oldReplay = input.replayOnly && !actualEnvelope;
+    const expectedRepresentations = oldReplay ? legacyRepresentations : representations;
+    const expectedDestinations = oldReplay ? legacyDestinations : destinations;
+    if(actualEnvelope){
+      if(!input.evidence||!envelope)throw Error("integration_handoff_idempotency_conflict");
+      let evidence: CronicaEvidence;
+      try { evidence=leerEvidenciaCronica(actualEnvelope,identity); }
+      catch { throw Error("integration_handoff_evidence_invalid"); }
+      if(jsonCanonico(evidence)!==jsonCanonico(input.evidence)||actualEnvelope.sha256!==envelope.sha256)throw Error("integration_handoff_idempotency_conflict");
+      actual.evidenceSha256=actualEnvelope.sha256;
+    }
+    // Randomized authenticated encryption must not make a valid retry conflict.
+    const comparableActual = actualEnvelope ? {...actualRepresentations,capture_evidence:{version:actualEnvelope.version,sha256:actualEnvelope.sha256}} : actualRepresentations;
+    const comparableExpected = !oldReplay&&envelope ? {...expectedRepresentations,capture_evidence:{version:envelope.version,sha256:envelope.sha256}} : expectedRepresentations;
     if (
       actual.intentId !== input.intentId ||
       actual.sessionId !== input.sessionId ||
@@ -132,8 +147,8 @@ export async function persistirHandoffIntegracion(
       actual.autoPublish !== input.autoPublish ||
       actual.publicationAuthorized !== input.autoPublish ||
       actual.mode !== "cronica" ||
-      stableJson(actualRepresentations) !== stableJson(representations) ||
-      stableJson(actualDestinations) !== stableJson(destinations)
+      jsonCanonico(comparableActual) !== jsonCanonico(comparableExpected) ||
+      jsonCanonico(actualDestinations) !== jsonCanonico(expectedDestinations)
     ) {
       throw new Error("integration_handoff_idempotency_conflict");
     }
