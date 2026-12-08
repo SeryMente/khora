@@ -42,8 +42,8 @@ export const MANUAL_MCP_DEFAULT_EXPIRY_DAYS = 90;
 export const MANUAL_MCP_DEFAULT_EXPIRY_SECONDS = MANUAL_MCP_DEFAULT_EXPIRY_DAYS * SECONDS_PER_DAY;
 export const MANUAL_MCP_MAX_EXPIRY_SECONDS = 365 * SECONDS_PER_DAY;
 export const DICTADO_MANUAL_MAX_EXPIRY_SECONDS = SECONDS_PER_DAY;
-const SHORT_PRESETS = [{ seconds: 300, label: "5 minutos" }, { seconds: 1800, label: "30 minutos" }, { seconds: 3600, label: "1 hora" }] as const;
-const LONG_PRESETS = [{ seconds: 30 * SECONDS_PER_DAY, label: "30 días" }, { seconds: MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, label: "90 días" }, { seconds: MANUAL_MCP_MAX_EXPIRY_SECONDS, label: "365 días" }] as const;
+const SHORT_PRESETS = [{ seconds: 300, label: "5 minutos" }, { seconds: 1800, label: "30 minutos" }, { seconds: 3600, label: "1 hora" }, { seconds: 4 * 3600, label: "4 horas" }, { seconds: 8 * 3600, label: "8 horas" }] as const;
+const LONG_PRESETS = [{ seconds: SECONDS_PER_DAY, label: "1 día" }, { seconds: 7 * SECONDS_PER_DAY, label: "1 semana" }, { seconds: 30 * SECONDS_PER_DAY, label: "30 días" }, { seconds: MANUAL_MCP_DEFAULT_EXPIRY_SECONDS, label: "90 días" }, { seconds: MANUAL_MCP_MAX_EXPIRY_SECONDS, label: "365 días" }] as const;
 export function manualExpiryPolicy(dictadoOnly: boolean) {
   return {min_seconds:1,max_seconds:dictadoOnly?DICTADO_MANUAL_MAX_EXPIRY_SECONDS:MANUAL_MCP_MAX_EXPIRY_SECONDS,default_seconds:dictadoOnly?DICTADO_MANUAL_MAX_EXPIRY_SECONDS:MANUAL_MCP_DEFAULT_EXPIRY_SECONDS};
 }
