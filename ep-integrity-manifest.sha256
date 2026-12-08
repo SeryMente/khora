@@ -15,7 +15,7 @@ def4113ad6536d408b538546d6c109e9fb907e19b2151389c4b6d86c322bfe15  ./.github/work
 09c4101beceaf9ddc37f9054e0b2f983d22f0d9016e8fadc898b68a269c5d899  ./.github/workflows/ichnos-cobertura.yml
 7b7d19e0a61490fd0b11b239390f26633fc791061d7c2e1a4bd0ee4553b113ad  ./.github/workflows/integrity-refresh.yml
 2ebdc6b5a3bd6cfaa3de759115f3c4cf2b42af86f263f216da61b03587f98c57  ./.github/workflows/jules-autorespond-cron.yml
-ff24200ae1fa37616ccc80063b199ba954e3dc1c52962f01c3f41127c85b1198  ./.github/workflows/khora-ok.yml
+b96f66afc4a583fa5bb7d591fe1e15b1d7f6aa4aec3baf81a5a26657c5011fb7  ./.github/workflows/khora-ok.yml
 b9db798231a29b6d30b6b69b67c0ecab68301225fd5a187b64c87c0abf03351e  ./.github/workflows/khora-single-script.yml
 8fa10d9b3dd1f6913e0e9099879fcf5ae56997b48c6a94507f7918cfb7f1115d  ./.github/workflows/post-deploy-smoke.yml
 e12695ac0b0f3c898448305ee481b1173a82aab113bbb18567e3f051907e6f29  ./.github/workflows/sync-repos.yml
@@ -198,7 +198,7 @@ dbbfc820957ef0185f92d58a25d914d1002bec5b7acded348f360a7dc25a7d44  ./khora-web/ap
 c1bf71052592aed1229327204a70a190964b67f2258c4a72207d38cf8be72df0  ./khora-web/app/api/boveda/route.ts
 2de761eda026808256563a786ee02c9c27ed8357db45a2ed1a54d52de01c013b  ./khora-web/app/api/consulta/route.ts
 8560749b48e680e60ace03b73c02c938a5c4fd2d426c5e738e0640a65963207e  ./khora-web/app/api/dictado-archivo/titulo/route.ts
-ff4c4721ecf5477ff341d13f82a24b87d787a9c0a65cb505c621e2e2e876239d  ./khora-web/app/api/dictado/route.ts
+0b37df7949400b838265af3f8659d7d95c29bcb42cb76c568d54a4445b254a65  ./khora-web/app/api/dictado/route.ts
 52c968e6d83f222b08ef3282b883f34cd359265fe0575ac6acdc9ea025a32c55  ./khora-web/app/api/edicion/route.ts
 ad84ca3ae173f86ea212c24fee6fa084a314926ab51be4167b98173cb078d569  ./khora-web/app/api/ep/bootstrap/route.ts
 1d9eb7a6ea865d451ec968030f72f5e41b4ac4ae45ae0ac383078495280af69e  ./khora-web/app/api/ep/events/route.ts
@@ -300,7 +300,7 @@ bc4de9bac9484745f888ca0b20534db1defe139c7595dea5ca0c603c194340e3  ./khora-web/db
 666b72eaacb74bcf34dcfa869c9c4301b214d3b2c01d970a397ff959ca913f99  ./khora-web/db/migrations/024_oauth_scopes.sql
 1d18d817cb4b9528e286301dad5e8335a564299a586af204fa4a83dac895b01b  ./khora-web/db/migrations/026_normative_turns.sql
 cb8b5c4b0a9f93c5d97e3539420ced44bf5b08a0a75de3ac7a69d22b2cb4438b  ./khora-web/db/migrations/027_manual_mcp_tokens.sql
-41d1dd77f4712ccc4443e879afb7d7379f15f27b6e0971e5d71bc1c9640d2245  ./khora-web/docs/CUSTODIA-DICTADOS.md
+c728d10833464901f16acaf3bd120897644a59ae580fe43f6fb8d1af3a32a07c  ./khora-web/docs/CUSTODIA-DICTADOS.md
 629787de41dda7accad1c18ae1004cb9554c24dea99a0d7746829dc3d9ab9a89  ./khora-web/docs/normative-check.md
 e6bf8a762f3538d42493a5164665b8a1fac9e5ead9a2e7d381cb9a54196cb9f5  ./khora-web/docs/system-navigation.md
 ac03244c705c3190b30e83877f98d37e862fb932f2d9446a4fe9ac42cdc853f4  ./khora-web/e2e/bitacora-dictado.spec.ts
@@ -409,7 +409,7 @@ ed04f1377e691544ec0ae7dbc4a6c4dc0e5a09cb04aa9ede39feb3e8dfce9f36  ./khora-web/li
 82ebd3aa1cdcd76413f149c7a4e0d931628d8b39a88babdbbd3a8debc7b60844  ./khora-web/lib/server/compuerta.ts
 118127160e0665c85519c221026836d1cfed238d8bc860ed5d5c2bfb83c9b5cc  ./khora-web/lib/server/correcciones.ts
 cf10c202a9fc80996d0c685b0131db6dae9387bc48e4185e22cf82655f25f30d  ./khora-web/lib/server/cripto.ts
-7ccd5f3689a384b25dbe05c250d7325846715f9f83696dc7a4cd187979d8cc04  ./khora-web/lib/server/dictado.ts
+67fa709a2a5502ccb1fcd312aa0b2a7fea37994fabd58194a75c7bee23b189ba  ./khora-web/lib/server/dictado.ts
 16c9eabca0a9d8b11519c457ef5d8da533a9f6ac9ab3b770e7e014258614efa6  ./khora-web/lib/server/domainAudio.ts
 1655854a7dac4336eeeaa2764a9efec81e6b24718fcdabf9fe4a23892cad0a2f  ./khora-web/lib/server/ep-bootstrap-content.ts
 1c366c397bed8a983b88b4c418f9fef78849ab3342a1fe73de8e1402e326b0b8  ./khora-web/lib/server/ep.ts
