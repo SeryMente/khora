@@ -1,0 +1,82 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { analizarGuiaCronica, guiaCronicaBasica, memoriaSugerenciaInicial, transicionarSugerenciaCronica } from "../../lib/cronica/guia";
+import type { CronicaTrack } from "../../lib/cronica/checklist";
+
+test("Crónica A+B: las tres dimensiones se mantienen indeterminadas sin relato", () => {
+  assert.deepEqual(analizarGuiaCronica(""), guiaCronicaBasica());
+});
+test("un referente materialmente ausente activa Contexto, no exige una perspectiva", () => {
+  const g = analizarGuiaCronica("Avancé en el proyecto.");
+  assert.deepEqual(g.dimensiones, {contexto:"PENDIENTE_UTIL", experiencia:"SATISFECHO", perspectiva:"NO_NECESARIO"});
+  assert.equal(g.sugerencia?.pregunta, "¿A qué proyecto te refieres?");
+  assert.equal(analizarGuiaCronica("Trabajé en el documento.").sugerencia?.id, "documento");
+  assert.equal(analizarGuiaCronica("Continuamos en la actividad.").sugerencia?.id, "actividad");
+});
+test("registro ordinario, breve y colectivo: no exige extensión, mérito ni emoción", () => {
+  for (const t of ["Hoy descansé.", "Dormí.", "Trabajamos en Aurora.", "Leí.", "Me gustó la película."]) {
+    const g = analizarGuiaCronica(t);
+    assert.equal(g.dimensiones.experiencia, "SATISFECHO", t);
+    assert.equal(g.sugerencia, null, t);
+  }
+  assert.equal(analizarGuiaCronica("Trabajamos en Aurora.").dimensiones.contexto, "SATISFECHO");
+  assert.equal(analizarGuiaCronica("Hoy descansé.").dimensiones.perspectiva, "NO_NECESARIO");
+  assert.equal(analizarGuiaCronica("Me gustó la película.").dimensiones.perspectiva, "SATISFECHO");
+});
+test("la reserva, desconocimiento, cita, pregunta, corrección y título posible hacen abstenerse", () => {
+  for (const t of [
+    "No recuerdo cuándo ocurrió.", "Avancé en el proyecto. No quiero dar detalles.",
+    "Avancé en el proyecto. Prefiero no decir cuál.", "Avancé en el proyecto. Es confidencial.",
+    "«Avancé en el proyecto»", "¿Avancé en el proyecto?", "Avancé en el proyecto. Me corrijo: Aurora.",
+    "No sé qué ocurrió.", "Mi decisión fue... No la voy a revelar.",
+  ]) assert.equal(analizarGuiaCronica(t).sugerencia, null, t);
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto.", "Aurora").sugerencia, null);
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto.", "Crónica").sugerencia?.id, "proyecto");
+});
+test("reversible: la edición cambia Contexto, Experiencia y Perspectiva sin estado pegajoso", () => {
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto.").dimensiones.contexto,"PENDIENTE_UTIL");
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto Aurora.").dimensiones.contexto,"SATISFECHO");
+  assert.equal(analizarGuiaCronica("Hoy descansé.").dimensiones.contexto,"NO_NECESARIO");
+  assert.equal(analizarGuiaCronica("Pasó algo.").dimensiones.experiencia,"PENDIENTE_UTIL");
+  assert.equal(analizarGuiaCronica("Vi una película.").dimensiones.experiencia,"SATISFECHO");
+  assert.equal(analizarGuiaCronica("No quiero hablar de ello.").dimensiones.experiencia,"NO_NECESARIO");
+  assert.equal(analizarGuiaCronica("Mi decisión fue...").dimensiones.perspectiva,"PENDIENTE_UTIL");
+  assert.equal(analizarGuiaCronica("Decidí descansar.").dimensiones.perspectiva,"SATISFECHO");
+  assert.equal(analizarGuiaCronica("Hoy descansé.").dimensiones.perspectiva,"NO_NECESARIO");
+});
+test("metadato de captura no reemplaza contexto relatado y evidencia provisional no certifica", () => {
+  const capture: CronicaTrack[] = [
+    {id:"fecha_hora",label:"Fecha y hora",resolved:true,evidence:"2026-12-08T21:00:00Z",source:"captura"},
+    {id:"lugar",label:"Lugar",resolved:true,evidence:"coordenadas observadas",source:"device"},
+    {id:"momento",label:"Momento",resolved:false,evidence:"cerrando el turno",provisional:true},
+  ];
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto.", "", capture).sugerencia?.id,"proyecto");
+  const verified: CronicaTrack[] = [{id:"momento",label:"Momento",resolved:true,evidence:"durante el turno",source:"relato"}];
+  assert.equal(analizarGuiaCronica("Hoy descansé.", "", verified).dimensiones.contexto,"SATISFECHO");
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto.", "", verified).sugerencia?.id, "proyecto"); // a circumstance does not identify the project
+});
+test("una sugerencia no solicitada, nunca durante captura activa ni después de resolverla", () => {
+  const q = analizarGuiaCronica("Avancé en el proyecto.").sugerencia!;
+  const second = analizarGuiaCronica("Pasó algo.").sugerencia!;
+  const speaking = transicionarSugerenciaCronica(memoriaSugerenciaInicial(), q, false);
+  assert.equal(speaking.visible,null);
+  assert.equal(speaking.memoria.ofrecida,null);
+  const pause = transicionarSugerenciaCronica(speaking.memoria,q,true);
+  assert.equal(pause.visible?.id,"proyecto");
+  assert.equal(transicionarSugerenciaCronica(pause.memoria,q,false).visible,null);
+  const resolved = transicionarSugerenciaCronica(pause.memoria,null,true);
+  assert.equal(resolved.memoria.cerrada,true);
+  assert.equal(transicionarSugerenciaCronica(resolved.memoria,second,true).visible,null);
+  assert.equal(transicionarSugerenciaCronica(pause.memoria,second,true).visible,null);
+  const omitted = transicionarSugerenciaCronica(pause.memoria,q,true,true);
+  assert.equal(omitted.visible,null);
+  assert.equal(omitted.memoria.declinada,true);
+  assert.equal(transicionarSugerenciaCronica(omitted.memoria,q,true).visible,null);
+});
+
+test("perspectiva no se atribuye a partir de una cita o una voz ajena", () => {
+  for (const t of ["Mi amiga dijo: «Prefiero el silencio».", "Mi amigo dice que me gusta el ruido.", "¿Me gusta la música?"]) {
+    assert.notEqual(analizarGuiaCronica(t).dimensiones.perspectiva, "SATISFECHO");
+    assert.equal(analizarGuiaCronica(t).sugerencia,null);
+  }
+});

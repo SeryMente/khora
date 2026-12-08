@@ -191,6 +191,7 @@ test("retroalimentación contextual: corrección manual, lectura confirmada, edi
   });
   await page.reload();
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   await editor.fill("Es el tramo de arranque del día.");
   for(const name of ["Pantalla de Ingreso","Sección de captura","Controles de dictado","Título","Transcripción","Confirmar edición","Estado de salvaguarda","Archivar","Modo Crónica","Fecha y hora","Lugar","Momento","Contenido del relato"]){
@@ -224,6 +225,7 @@ test("retroalimentación contextual: fallo de guardado no marca pista ni pierde 
   });
   await page.reload();
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await page.getByRole("textbox",{name:"Texto de la captura"}).fill("Es el tramo de arranque del día.");
   await page.getByRole("button",{name:"Retroalimentación: Momento",exact:true}).click();
   await page.getByRole("combobox",{name:"Nivel manual"}).selectOption("1");
@@ -274,6 +276,7 @@ test("Crónica: checkbox directo sin comentario, desmarcado y reintento idempote
   });
   await page.reload();
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   await editor.fill("Es el tramo de arranque del día.");
   const checkbox=page.getByRole("checkbox",{name:"Marca manual: Momento",exact:true});
@@ -326,6 +329,7 @@ test("Retroalimentación anclada y compacta en móvil y escritorio",async({page}
 test("Anotaciones editoriales: jerarquía visual, acceso táctil/teclado y cuatro vistas reales",async({page},testInfo)=>{
   await page.setViewportSize({width:1280,height:960});
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   await editor.fill("Comienza mi turno en el centro vecinal. Me siento tranquilo y motivado.");
   const hooks=page.locator("[data-feedback-hook]");

@@ -149,6 +149,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const localRecoveriesRef=useRef<Awaited<ReturnType<typeof recuperarLocal>>|null>(null);
   const recoveryAttemptRef=useRef<{key:string;target:string;revision:string}|null>(null);
   const recuperadaDeRef=useRef<CapturaSnapshot["recuperadaDe"]>(undefined);
+  const cronicaRecuperadaRef=useRef(false);
   const [custodiaOwner, setCustodiaOwner] = useState("");
   const [custodiaPreparando,setCustodiaPreparando]=useState(true);
   const [preparacionIntento,setPreparacionIntento]=useState(0);
@@ -525,7 +526,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       const recovery:CapturaSnapshot=data.recovery;
       if(recovery.fuenteEntrada==="dialogo"){window.location.assign("/sistema/ingreso?modo=dialogo&sessionId="+encodeURIComponent(recovery.sessionId));return;}
       await guardarSnapshotLocal(ownerRef.current,recovery);
-      sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;
+      sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;cronicaRecuperadaRef.current=true;
       modoRegistroRef.current=normalizarModoIngreso(recovery.mode);setModoRegistro(modoRegistroRef.current);
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
@@ -1580,7 +1581,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       await guardarCheckpoint(true);
       setAviso("Antes de abrir otra captura, cierra esta con Archivar. No se descartó ningún contenido.");return;
     }
-    setTitulo("");recuperadaDeRef.current=undefined;setStreamAudio(null);
+    setTitulo("");recuperadaDeRef.current=undefined;cronicaRecuperadaRef.current=false;setStreamAudio(null);
 
     observarDictado("CAPTURA_LIMPIADA", { outcome: "SUCCESS", metrics: { source_mode: modoEntradaRef.current, chars_before: texto.length, part_count: partesSubidasRef.current.length } });
     void enviarEventosObservabilidadDictado();
@@ -1933,7 +1934,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       />
       <IngresoView
       state={{
-        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaLugar,ubicando,ubicacionAviso,lugaresConocidos,catalogoAviso,catalogoPendiente,geoapifyPermitido,geoapifyAviso,cronicaChecklist:cronicaChecklist?.tracks,finalizando,audioPendiente,custodiaDetalle,
+        feedbackOwner:custodiaOwner,feedbackSession:sesionIdRef.current,archivado,mode:modoRegistro,autoPublish,capturedAt,cronicaLugar,ubicando,ubicacionAviso,lugaresConocidos,catalogoAviso,catalogoPendiente,geoapifyPermitido,geoapifyAviso,cronicaChecklist:cronicaChecklist?.tracks,cronicaRevisionCoherent,cronicaPartial:editando?"":parcial,cronicaRecuperada:cronicaRecuperadaRef.current,finalizando,audioPendiente,custodiaDetalle,
         custodiaEstado,custodiaReady:!!custodiaOwner,custodiaPreparando,recuperando,recuperaciones:recoveryItems.length,stream:streamAudio,
         titulo,
         texto,
