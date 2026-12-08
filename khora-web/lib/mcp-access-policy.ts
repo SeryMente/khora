@@ -6,6 +6,32 @@ export const MCP_OAUTH_SCOPES = [...MCP_RESOURCE_SCOPES, "offline_access"] as co
 export const MANUAL_MCP_SCOPES = [DICTADO_MANUAL_SCOPE, ...MCP_RESOURCE_SCOPES] as const;
 export type McpResourceScope = (typeof MCP_RESOURCE_SCOPES)[number];
 export type ManualMcpScope = (typeof MANUAL_MCP_SCOPES)[number];
+
+// Presentation only: permissions are capabilities, not OCP/front assignments.
+// Wire scopes, owner restrictions and previously issued grants remain unchanged.
+const MANUAL_SCOPE_LABELS = {
+  "dictado:read": "Solo registros de voz (lectura)",
+  "custodia:metadata:read": "Metadatos e inventarios",
+  "custodia:content:read": "Lectura de texto y audio",
+  "custodia:integrity:verify": "Verificación de integridad",
+  "runtime:read": "Estado y eventos del sistema",
+  "volcados:read": "Consulta y búsqueda integral de registros",
+  "norm:turn": "Ciclo de verificación",
+  "jules:read": "Agentes externos: consulta",
+  "jules:write": "Agentes externos: operación",
+} as const satisfies Record<ManualMcpScope, string>;
+
+export function manualScopeLabel(scope: string): string {
+  return Object.hasOwn(MANUAL_SCOPE_LABELS, scope)
+    ? MANUAL_SCOPE_LABELS[scope as ManualMcpScope] : scope;
+}
+export function hasCompleteManualAccess(scopes: readonly string[]): boolean {
+  return scopes.length === MCP_RESOURCE_SCOPES.length &&
+    MCP_RESOURCE_SCOPES.every(scope => scopes.includes(scope));
+}
+export function completeManualAccessScopes(): McpResourceScope[] {
+  return [...MCP_RESOURCE_SCOPES];
+}
 // Additional identities retain only these existing grants; future scopes default to owner-only.
 const ADDITIONAL_SUBJECT_SCOPES = new Set<string>(["norm:turn", "jules:read", "jules:write"]);
 const OWNER_READ_SCOPES = new Set<string>(MANUAL_MCP_SCOPES.filter(scope => !ADDITIONAL_SUBJECT_SCOPES.has(scope)));

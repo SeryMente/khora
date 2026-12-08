@@ -32,7 +32,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { describeMcpTool, DICTADO_MCP_TOOLS, MCP_TOOL_SCOPES, type McpToolName } from "@/lib/server/mcp-tool-contract";
+import { describeMcpTool, preferCanonicalMcpTools, DICTADO_MCP_TOOLS, MCP_TOOL_SCOPES, type McpToolName } from "@/lib/server/mcp-tool-contract";
 import { normativeReceiptSchema } from "@/lib/server/normative-receipt-schema";
 import {
   toolKhoraResumen,
@@ -904,15 +904,15 @@ async function handleMcpRequest(req: NextRequest) {
     }
   );
 
-  // Publish schemas derived from the exact shapes registered above.
+  // Authorization always precedes de-duplication; direct legacy calls keep their original gates.
   mcpServer.server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: toolsList.filter((tool) => {
+    tools: preferCanonicalMcpTools(toolsList.filter((tool) => {
       const requiredScopes = tool.securitySchemes.flatMap((scheme) => scheme.scopes ?? []);
       const properties = (tool.inputSchema as { properties?: Record<string, unknown> }).properties ?? {};
       const requiresNormativeTurn = Object.hasOwn(properties, "_norm_turn_token");
       return requiredScopes.every((scope) => scopes.includes(scope)) &&
         (!requiresNormativeTurn || scopes.includes("norm:turn"));
-    }),
+    })),
   }));
 
   const transport = new WebStandardStreamableHTTPServerTransport({

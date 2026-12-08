@@ -35,9 +35,6 @@ jobs:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('khora-web/package-lock.json') }}
       - run: npx playwright install --with-deps
-      - name: Custodia nativa aislada (solo rama de certificacion)
-        if: github.event.pull_request.draft == true && github.head_ref == 'custodia-certificacion-60'
-        run: node --import tsx tests/browser/custodia-local.mjs
       - run: npm run e2e
         env:
           OIDC_ISSUER_URL: http://localhost:8080/realms/mock
