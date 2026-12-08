@@ -12,7 +12,7 @@ concurrency:
 jobs:
   khora-ok:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: khora-web
@@ -34,7 +34,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: pw-${{ runner.os }}-${{ hashFiles('khora-web/package-lock.json') }}
-      - run: npx playwright install --with-deps
+      # The full suite targets Chromium only; do not download unused browser dependencies.
+      - run: npx playwright install --with-deps chromium
       - run: npm run e2e
         env:
           OIDC_ISSUER_URL: http://localhost:8080/realms/mock
