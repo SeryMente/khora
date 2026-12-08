@@ -56,6 +56,8 @@ El bootstrap debe reutilizar primero herramientas instaladas y verificables en r
 | Personal Access Token de GitHub | GitHub | leer/escribir `SeryMente/khora` privado | definido por GitHub | memoria y Protección de Datos de Windows dentro del volumen |
 | `VERCEL_TOKEN` | bóveda | `vercel whoami` y `vercel link` | sesión | variable de proceso dentro del volumen; nunca argumentos de proceso |
 
+El Bearer manual de Control MCP pertenece al recurso `/api/mcp`, no a las credenciales de sesión del Entorno Persistente. Sus opciones de vigencia y permisos se rigen por el [contrato MCP](khora-web/docs/normative-check.md#autorización-y-configuración); no cambian los límites ni la revocación de los tokens EP.
+
 El token Khora no sustituye el Personal Access Token de GitHub ni la llave de la bóveda. Cuando GitHub CLI está previamente autenticado en el host, el bootstrap reutiliza esa credencial para obtener el PAT en memoria y evita pedir una segunda autorización; el portapapeles queda como mecanismo de contingencia. Su paso ocurre **antes de la instanciación** y, por ello, no altera el orden interno no negociable.
 
 ### 3.2 Emisión por Google OpenID Connect y Sección Seguridad
