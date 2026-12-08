@@ -3,7 +3,7 @@ import { z } from "zod";
 /** Capture position, not a verified street address or a location of past events. */
 const timestamp=z.string().datetime({offset:true});
 export const CronicaUbicacionSchema=z.discriminatedUnion("source",[
-  z.object({source:z.literal("device"),observedAt:timestamp,latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative()}).strict(),
+  z.object({source:z.literal("device"),observedAt:timestamp,latitude:z.number().finite().min(-90).max(90),longitude:z.number().finite().min(-180).max(180),accuracyM:z.number().finite().nonnegative(),altitudeM:z.number().finite().optional(),altitudeAccuracyM:z.number().finite().nonnegative().optional(),speedMps:z.number().finite().positive().optional(),headingDeg:z.number().finite().min(0).lt(360).optional()}).strict(),
   z.object({source:z.literal("ipv4"),observedAt:timestamp,city:z.string().trim().min(1).max(120),region:z.string().trim().max(20).nullable(),country:z.string().regex(/^[A-Z]{2}$/)}).strict(),
 ]);
 export const CronicaDireccionSchema=z.object({value:z.string().trim().min(1).max(300),source:z.enum(["manual","catalogo"])}).strict();

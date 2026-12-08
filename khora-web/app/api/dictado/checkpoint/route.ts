@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
   if (!email) return NextResponse.json({ error: "no_autenticado" }, { status: 401 });
   if(req.nextUrl.searchParams.get("recover")==="1"){await asegurarCustodiaContinua();return recuperarCheckpoint(req,email);}
   const parsed = Snapshot.safeParse(await req.json().catch(() => null));
-  if (!parsed.success || (parsed.data.cronicaLugar!==undefined&&parsed.data.mode!=="cronica")) return NextResponse.json({ error: "checkpoint_invalido" }, { status: 400 });
+  if (!parsed.success || ((parsed.data.cronicaLugar!==undefined||parsed.data.cronicaContextoTemporal!==undefined)&&parsed.data.mode!=="cronica")) return NextResponse.json({ error: "checkpoint_invalido" }, { status: 400 });
   const s = { ...parsed.data, revisionId: parsed.data.revisionId || randomUUID(), clientAt: parsed.data.clientAt ?? Date.now() };
   const text = s.texto + (s.parcial ? "\n\n" + s.parcial : "");
   const sha = createHash("sha256").update(text).digest("hex");

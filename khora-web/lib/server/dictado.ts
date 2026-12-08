@@ -10,6 +10,8 @@ import { registrarEvento } from "./eventos";
 import { evaluarCustodiaAudio } from "../audio/custodia";
 import { persistirHandoffIntegracion, type HandoffIntegracionReceipt } from "./handoff-integracion";
 import { lugarConfirmado, type CronicaLugar } from "../cronica/lugar";
+import { CronicaContextoTemporalSchema, type CronicaContextoTemporal } from "../cronica/contexto-temporal";
+import { construirEvidenciaCronica, jsonCanonico, type CronicaEvidence } from "./cronica-evidencia";
 
 const ALTERS = [
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS audio_url TEXT",
@@ -134,6 +136,7 @@ export type EntradaDictado = {
   eventTime?: string | null;
   capturedAt?: string;
   cronicaLugar?: CronicaLugar;
+  cronicaContextoTemporal?: CronicaContextoTemporal;
 };
 
 export async function registrarParteAudio(params: {
@@ -310,6 +313,7 @@ async function guardarDictadoConSesion(
   const modalidadSolicitada: ModoIngreso = entrada.mode ?? "dictado";
   let retorno: { id: string; sha256: string; chars: number; sessionId: string; idempotent: boolean; mode: ModoIngreso | null; estado?: string } | null = null;
   let handoffReceipt: HandoffIntegracionReceipt | null = null;
+  let cronicaCheckpoint: CronicaEvidence["checkpoint"] = null;
   let preparar = false;
 
   try {
@@ -373,11 +377,18 @@ async function guardarDictadoConSesion(
       throw new Error("Custodia rota: las partes presentadas no coinciden con el manifiesto verificado de la sesión.");
     }
 
-    if(entrada.mode==="cronica"&&entrada.cronicaLugar!==undefined){
-      const cp=await client.query("SELECT snapshot FROM dictado_checkpoint WHERE session_id=$1 AND usuario=$2 ORDER BY client_at DESC,creado_en DESC LIMIT 1",[sessionId,entrada.usuario]);
-      const saved=cp.rows[0]?.snapshot?JSON.parse(descifrarTexto(cp.rows[0].snapshot)):null;
+    if(entrada.mode==="cronica"){
+      const cp=await client.query("SELECT revision_id,client_at,creado_en,snapshot FROM dictado_checkpoint WHERE session_id=$1 AND usuario=$2 ORDER BY client_at DESC,creado_en DESC LIMIT 1",[sessionId,entrada.usuario]);
+      const row=cp.rows[0];
+      const saved=row?.snapshot?JSON.parse(descifrarTexto(row.snapshot)):null;
       const declared=lugarConfirmado(entrada.cronicaLugar),confirmed=lugarConfirmado(saved?.cronicaLugar);
-      if(!declared||!confirmed||saved?.mode!=="cronica"||JSON.stringify(declared)!==JSON.stringify(confirmed))throw Error("cronica_lugar_checkpoint_pendiente");
+      const declaredTime=CronicaContextoTemporalSchema.safeParse(entrada.cronicaContextoTemporal),confirmedTime=CronicaContextoTemporalSchema.safeParse(saved?.cronicaContextoTemporal);
+      if(entrada.cronicaLugar!==undefined&&(!declared||!confirmed||saved?.mode!=="cronica"||jsonCanonico(declared)!==jsonCanonico(confirmed)))throw Error("cronica_lugar_checkpoint_pendiente");
+      if(entrada.cronicaContextoTemporal!==undefined&&(!declaredTime.success||!confirmedTime.success||saved?.mode!=="cronica"||jsonCanonico(declaredTime.data)!==jsonCanonico(confirmedTime.data)))throw Error("cronica_contexto_checkpoint_pendiente");
+      if(saved?.mode==="cronica"&&saved.texto===entrada.texto&&saved.publicationIntentId===entrada.publicationIntentId&&saved.autoPublish===entrada.autoPublish&&saved.capturedAt===entrada.capturedAt&&(saved.eventTime??null)===(entrada.eventTime??null)&&jsonCanonico(declared)===jsonCanonico(confirmed)&&jsonCanonico(declaredTime.success?declaredTime.data:null)===jsonCanonico(confirmedTime.success?confirmedTime.data:null)){
+        const clientAt=Number(row.client_at),receivedAt=new Date(row.creado_en);
+        if(typeof row.revision_id==="string"&&/^[0-9a-f-]{36}$/i.test(row.revision_id)&&Number.isSafeInteger(clientAt)&&clientAt>=0&&Number.isFinite(receivedAt.getTime()))cronicaCheckpoint={revisionId:row.revision_id,clientAt,receivedAt:receivedAt.toISOString()};
+      }
     }
     const volcadoVinculado = sesionRes.rows[0].volcado_id as string | null;
     if (volcadoVinculado) {
@@ -493,7 +504,14 @@ async function guardarDictadoConSesion(
       audio:entrada.audioUrl??null,partesAudio:partesPersistidas.length,pulidoAplicado:entrada.pulidoAplicado===true,
     });
     if (entrada.mode === "cronica") {
+      const evidence=construirEvidenciaCronica({
+        intentId:entrada.publicationIntentId!,sessionId,volcadoId:retorno!.id,version:1,sourceSha256:sha,owner:entrada.usuario!,
+        capturedAt:entrada.capturedAt!,eventTime:entrada.eventTime??null,timeContext:entrada.cronicaContextoTemporal??null,
+        checkpoint:cronicaCheckpoint,capturePlace:entrada.cronicaLugar??null,durationSeconds:typeof entrada.duracionSeg==="number"&&Number.isFinite(entrada.duracionSeg)&&entrada.duracionSeg>=0?entrada.duracionSeg:null,
+        inputSource:entrada.fuenteEntrada??"microfono",originalText:entrada.texto,
+      });
       handoffReceipt = await persistirHandoffIntegracion(client, {
+        evidence,replayOnly:retorno!.idempotent,
         intentId: entrada.publicationIntentId!,
         sessionId,
         volcadoId: retorno!.id,

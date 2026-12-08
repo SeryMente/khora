@@ -24,6 +24,7 @@ import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
 import { enviarEventosObservabilidadDictado, registrarEventoObservabilidadDictado, type DictadoObservationOptions } from "../../../lib/client/dictado-observability";
 import { registerKhoraLockCheckpoint, reportKhoraActivity } from "../AutoLockProvider";
 import { analizarChecklistCronica, previsualizarChecklistCronica } from "@/lib/cronica/checklist";
+import { CronicaContextoTemporalSchema, observarContextoTemporal, type CronicaContextoTemporal } from "@/lib/cronica/contexto-temporal";
 import { CronicaUbicacionSchema, CatalogoLugaresSchema, CronicaSugerenciaSchema, anclaLugar, lugarConfirmado, reconocerLugar, aplicarLugarConocido, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
 
 
@@ -93,6 +94,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const autoPublishRef = useRef(true);
   const publicationIntentIdRef = useRef("");
   const capturedAtRef = useRef("");
+  const cronicaContextoTemporalRef = useRef<CronicaContextoTemporal|null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
   const [cronicaLugar,setCronicaLugar]=useState<CronicaLugar|null>(null);
   const cronicaLugarRef=useRef<CronicaLugar|null>(null);
@@ -117,7 +119,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const cancelarUbicacion=()=>{ubicacionEpoch.current++;ubicacionTaskRef.current=null;geoapifyAbortRef.current?.abort();geoapifyAbortRef.current=null;geoapifyTaskRef.current=null;setUbicando(false);setUbicacionAviso("");setGeoapifyAviso("");};
   useEffect(()=>()=>{ubicacionEpoch.current++;geoapifyAbortRef.current?.abort();},[]);
   const historicalTimeMissingRef = useRef(false);
-  const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value); };
+  const sincronizarCapturedAt = (value:string | null) => { capturedAtRef.current=value||"";setCapturedAt(value);if(!value)cronicaContextoTemporalRef.current=null; };
+  const iniciarRelojCaptura = () => {const now=new Date();cronicaContextoTemporalRef.current=observarContextoTemporal(now);sincronizarCapturedAt(now.toISOString());};
   const [soportado, setSoportado] = useState(true);
   const [conAudio, setConAudio] = useState(false);
   const [escuchando, setEscuchando] = useState(false);
@@ -165,7 +168,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const metadataCronica = (value: string, partial = "", coherent = true) => {
     // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
     if (modoRegistroRef.current !== "cronica") return { mode: modoRegistroRef.current };
-    if (!capturedAtRef.current && !historicalTimeMissingRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) sincronizarCapturedAt(new Date().toISOString());
+    if (!capturedAtRef.current && !historicalTimeMissingRef.current && (value.trim() || partial.trim() || activoRef.current || partesSubidasRef.current.length || partesRawRef.current.length)) iniciarRelojCaptura();
     if (!publicationIntentIdRef.current) publicationIntentIdRef.current = generarSesionId();
     const eventTime = analizarChecklistCronica(value, partial, coherent, capturedAtRef.current||null).eventTime;
     return {
@@ -174,11 +177,12 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       publicationIntentId: publicationIntentIdRef.current,
       eventTime,
       ...(capturedAtRef.current ? { capturedAt: capturedAtRef.current } : {}),
+      ...(cronicaContextoTemporalRef.current?{cronicaContextoTemporal:cronicaContextoTemporalRef.current}:{}),
       ...(cronicaLugarRef.current?{cronicaLugar:lugarConfirmado(cronicaLugarRef.current)!}:{}),
     };
   };
   const marcarCapturaIniciada = () => {
-    if (!capturedAtRef.current && !historicalTimeMissingRef.current) sincronizarCapturedAt(new Date().toISOString());
+    if (!capturedAtRef.current && !historicalTimeMissingRef.current) iniciarRelojCaptura();
   };
   const snapshotRef = useRef<CapturaSnapshot | null>(null);
   const escrituraLocalRef = useRef<Promise<void>>(Promise.resolve());
@@ -444,7 +448,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     const v = vistaVivaRef.current;
     const current: CapturaSnapshot = { sessionId:sesionIdRef.current, ...nuevaRevision(), texto:v.texto, parcial:v.parcial, titulo:v.titulo, fuenteEntrada:fuenteEntradaSesionRef.current || "texto", duracionSeg:duracionRef.current, audioPartes:[...partesSubidasRef.current], recuperadaDe:recuperadaDeRef.current, ...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent) };
     if(!current.texto && !current.parcial && !current.audioPartes.length && !activoRef.current && !current.cronicaLugar) return;
-    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt,current.cronicaLugar]);
+    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt,current.cronicaLugar,current.cronicaContextoTemporal]);
     if(!forzar && signature===ultimoCheckpointTextoRef.current)return;
     const owner=ownerRef.current;
     const task=(checkpointEnCursoRef.current||Promise.resolve()).catch(()=>undefined).then(async()=>{
@@ -514,6 +518,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
       historicalTimeMissingRef.current=!recovery.capturedAt;sincronizarCapturedAt(recovery.capturedAt||null);
+      const recoveredTimeContext=CronicaContextoTemporalSchema.safeParse(recovery.cronicaContextoTemporal);
+      cronicaContextoTemporalRef.current=recovery.capturedAt&&recoveredTimeContext.success?recoveredTimeContext.data:null;
       sincronizarLugar(recovery.mode==="cronica"?lugarConfirmado(recovery.cronicaLugar):null);
       fuenteEntradaSesionRef.current=recovery.fuenteEntrada;partesSubidasRef.current=recovery.audioPartes as typeof partesSubidasRef.current;partesRawRef.current=[];
       parteConsecutivaRef.current=maximoIndiceConocido(partesSubidasRef.current,[])+1;
@@ -1863,7 +1869,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
           let settled=false;const finish=(value:unknown)=>{if(settled)return;settled=true;clearTimeout(timer);resolve(value);};
           const timer=setTimeout(()=>finish(null),6000);
           if(!navigator.geolocation){finish(null);return;}
-          try{navigator.geolocation.getCurrentPosition(p=>{try{finish({source:"device",observedAt:new Date(p.timestamp).toISOString(),latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyM:p.coords.accuracy});}catch{finish(null);}},()=>finish(null),{enableHighAccuracy:true,maximumAge:0,timeout:5000});}catch{finish(null);}
+          try{navigator.geolocation.getCurrentPosition(p=>{try{finish({source:"device",observedAt:new Date(p.timestamp).toISOString(),latitude:p.coords.latitude,longitude:p.coords.longitude,accuracyM:p.coords.accuracy,...(Number.isFinite(p.coords.altitude)?{altitudeM:p.coords.altitude}:{}),...(Number.isFinite(p.coords.altitude)&&Number.isFinite(p.coords.altitudeAccuracy)&&p.coords.altitudeAccuracy!>=0?{altitudeAccuracyM:p.coords.altitudeAccuracy}:{}),...(Number.isFinite(p.coords.speed)&&p.coords.speed!>0?{speedMps:p.coords.speed,...(Number.isFinite(p.coords.heading)&&p.coords.heading!>=0&&p.coords.heading!<360?{headingDeg:p.coords.heading}:{})}:{} )});}catch{finish(null);}},()=>finish(null),{enableHighAccuracy:true,maximumAge:0,timeout:5000});}catch{finish(null);}
         });
         if(!vigente())return;
         let result=CronicaUbicacionSchema.safeParse(device);

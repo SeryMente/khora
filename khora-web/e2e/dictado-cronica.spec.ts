@@ -69,6 +69,7 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
   expect(snapshot.publicationIntentId).toMatch(/^[0-9a-f-]{36}$/i);
   expect(snapshot.eventTime).toContain("Hoy a las 09:30");
   expect(snapshot.capturedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+  expect(snapshot.cronicaContextoTemporal).toMatchObject({timeZone:expect.any(String),utcOffsetMinutes:expect.any(Number)});
   expect(snapshot.eventTime).not.toBe(snapshot.capturedAt);
 
   const post = page.waitForResponse(response => response.url().endsWith("/api/dictado") && response.request().method() === "POST" && response.status() === 201);
@@ -80,6 +81,7 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
   expect(archiveRequests[0].publicationIntentId).toBe(snapshot.publicationIntentId);
   expect(archiveRequests[0].eventTime).toBe(snapshot.eventTime);
   expect(archiveRequests[0].capturedAt).toBe(snapshot.capturedAt);
+  expect(archiveRequests[0].cronicaContextoTemporal).toEqual(snapshot.cronicaContextoTemporal);
   await expect(page.getByText("Captura archivada", { exact: true })).toBeVisible();
 });
 
