@@ -324,14 +324,21 @@ test("manual Dictado credentials fail closed when malformed, expired or revoked 
 
 
 test("flexible manual lifetime preserves old presets and strict input", () => {
-  assert.deepEqual(manualExpiryPresets(false).map(p=>p.seconds), [300,1800,3600,2592000,7776000,31536000]);
-  assert.deepEqual(manualExpiryPresets(true).map(p=>p.seconds), [300,1800,3600,86400]);
+  assert.deepEqual(manualExpiryPresets(false).map(p=>[p.seconds,p.label]), [
+    [300,"5 minutos"],[1800,"30 minutos"],[3600,"1 hora"],[14400,"4 horas"],[28800,"8 horas"],
+    [86400,"1 día"],[604800,"1 semana"],[2592000,"30 días"],[7776000,"90 días"],[31536000,"365 días"],
+  ]);
+  assert.deepEqual(manualExpiryPresets(true).map(p=>[p.seconds,p.label]), [
+    [300,"5 minutos"],[1800,"30 minutos"],[3600,"1 hora"],[14400,"4 horas"],[28800,"8 horas"],[86400,"24 horas"],
+  ]);
+  assert.throws(()=>resolveManualExpirySeconds({expiresInSeconds:604800},true),/MANUAL_TOKEN_EXPIRY_INVALID/);
+  for (const days of [1,7]) assert.throws(()=>resolveManualExpirySeconds({expiresInDays:days},false),/MANUAL_TOKEN_EXPIRY_INVALID/);
   for (const days of [30,90,365]) assert.equal(resolveManualExpirySeconds({expiresInDays:days},false), days*86400);
   assert.equal(resolveManualExpirySeconds({}, false), 90*86400);
   assert.equal(resolveManualExpirySeconds({}, true), 86400);
   assert.equal(resolveManualExpirySeconds({expiresInDays:"1"}, true), 86400);
   for (const profile of [false,true]) {
-    for (const seconds of [1,300,1800,3600,manualExpiryPolicy(profile).max_seconds]) assert.equal(resolveManualExpirySeconds({expiresInSeconds:seconds},profile),seconds);
+    for (const seconds of [1,...manualExpiryPresets(profile).map(p=>p.seconds),manualExpiryPolicy(profile).max_seconds]) assert.equal(resolveManualExpirySeconds({expiresInSeconds:seconds},profile),seconds);
     for (const value of [0,-1,1.5,NaN,Infinity,"300",null,{},[],true,manualExpiryPolicy(profile).max_seconds+1]) assert.throws(()=>resolveManualExpirySeconds({expiresInSeconds:value},profile),/MANUAL_TOKEN_EXPIRY_INVALID/);
     assert.throws(()=>resolveManualExpirySeconds({expiresInDays:30,expiresInSeconds:300},profile),/MANUAL_TOKEN_EXPIRY_INVALID/);
   }
