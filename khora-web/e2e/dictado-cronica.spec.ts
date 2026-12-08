@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 
 const owner = "synthetic-cronica-owner@example.invalid";
 const textComplete = "Hoy a las 09:30, en el parque, al llegar, observé que estaba lloviendo y me sentí tranquila.";
-const sha = "a".repeat(64);
+const sha = (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
 async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshots: any[]) {
   await page.route("**/api/dictado/checkpoint**", async (route: any) => {
@@ -13,7 +14,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
     }
     const body = request.postDataJSON();
     checkpointSnapshots.push(body);
-    return route.fulfill({ json: { ok: true, sessionId: body.sessionId, revisionId: body.revisionId, sha256: sha } });
+    return route.fulfill({ json: { ok: true, sessionId: body.sessionId, revisionId: body.revisionId, sha256: sha(body.texto+(body.parcial?"\n\n"+body.parcial:"")) } });
   });
   await page.route("**/api/dictado", async (route: any) => {
     if (route.request().method() !== "POST" || new URL(route.request().url()).pathname !== "/api/dictado") return route.fallback();
@@ -25,7 +26,7 @@ async function openIngreso(page: any, archiveRequests: any[], checkpointSnapshot
       body: JSON.stringify({
         id: "8ac26f30-df72-45c9-8d9a-e34f7c45d75a",
         sessionId: body.sessionId,
-        sha256: sha,
+        sha256: sha(body.texto),
         chars: body.texto.length,
         idempotent: false,
         ...(body.mode === "verbatim_ocp" ? { mode: body.mode } : {}),
