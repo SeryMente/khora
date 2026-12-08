@@ -391,7 +391,8 @@ test("Crónica: dirección aportada al archivar se conserva en checkpoint y payl
   expect(requests[0].cronicaLugar.address).toEqual({value:"Calle sintética 44, localidad",source:"manual"});
   expect(snapshots.some(s=>s.cronicaLugar?.address?.value==="Calle sintética 44, localidad")).toBe(true);
 });
-test("Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar exactitud",async({page})=>{
+for(const decision of ["confirmar","omitir"] as const){
+test(`Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar exactitud (${decision})`,async({page})=>{
   await page.addInitScript(()=>{Object.defineProperty(navigator.geolocation,"getCurrentPosition",{configurable:true,value:(ok:PositionCallback)=>ok({timestamp:Date.now(),coords:{latitude:20,longitude:-100,accuracy:10}} as GeolocationPosition)});});
   const requests:any[]=[],snapshots:any[]=[];await openIngreso(page,requests,snapshots);
   let reverseCalls=0;
@@ -408,11 +409,21 @@ test("Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar
   await expect(page.getByText("Dirección sugerida (no verificada): Calle sintética 42, ciudad",{exact:true})).toBeVisible();
   await expect(page.getByRole("textbox",{name:"Dirección exacta"})).toHaveValue("");
   await fillAndConfirm(page,"Crónica sintética de prueba.");
-  let asked=false;page.once("dialog",async d=>{asked=true;expect(d.message()).toContain("dirección aproximada");expect(d.defaultValue()).toBe("Calle sintética 42, ciudad");await d.accept();});
+  let asked=false;page.once("dialog",async d=>{asked=true;expect(d.message()).toContain("dirección aproximada");expect(d.defaultValue()).toBe("Calle sintética 42, ciudad");// Playwright requires the actual text to emulate accepting the prefilled prompt.
+    await d.accept(decision==="confirmar"?d.defaultValue():"");});
   await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
   await expect.poll(()=>requests.length).toBe(1);
   expect(asked).toBe(true);expect(reverseCalls).toBe(1);
-  expect(requests[0].cronicaLugar.address).toEqual({value:"Calle sintética 42, ciudad",source:"manual"});
+  if(decision==="confirmar"){
+    expect(requests[0].cronicaLugar.address).toEqual({value:"Calle sintética 42, ciudad",source:"manual"});
+    expect(requests[0].cronicaLugar.addressOmitted).toBe(false);
+    expect(snapshots.some(s=>s.cronicaLugar?.address?.value==="Calle sintética 42, ciudad"&&s.cronicaLugar.address.source==="manual")).toBe(true);
+  }else{
+    expect(requests[0].cronicaLugar.address).toBeUndefined();
+    expect(requests[0].cronicaLugar.addressOmitted).toBe(true);
+    expect(snapshots.some(s=>s.cronicaLugar?.addressOmitted===true&&!s.cronicaLugar.address)).toBe(true);
+  }
   expect(requests[0].cronicaLugar.suggestedAddress.source).toBe("geoapify");
   expect(snapshots.some(s=>s.cronicaLugar?.suggestedAddress?.value==="Calle sintética 42, ciudad")).toBe(true);
 });
+}
