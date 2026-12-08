@@ -188,7 +188,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
      {fb("captura")}
     </div>
     <div className={s.toolgroup}>
-     <button data-ui-id="ingreso.btn-chrome" className={s.secondary} disabled={busy||recording||v.editando} aria-expanded={chromeOpen} aria-controls="ingreso-chrome-options" onClick={()=>v.dialogoChrome?setChromeOpen(true):a.onDialogoChange?.(true)}><I.Monitor size={17}/>Escuchar a Chrome</button>
+     <button data-ui-id="ingreso.btn-chrome" className={s.secondary} disabled={busy||recording||v.editando} aria-expanded={chromeOpen} aria-controls="ingreso-chrome-options" onClick={()=>v.dialogoChrome?setChromeOpen(true):a.onDialogoChange?.(true)}><I.Monitor size={17}/>Debugging</button>
      <button data-ui-id="ingreso.btn-adjuntar" className={s.quiet} disabled={locked||recording||v.editando||v.custodiaReady===false||!!v.dialogoChrome} onClick={a.onAdjuntarClick}><I.Paperclip size={17}/>{v.adjuntandoAudio?"Adjuntando…":"Adjuntar audio"}</button>
      <button className={s.iconButton} aria-label="Más opciones de captura" aria-expanded={more} aria-controls="ingreso-options" onClick={()=>setMore(!more)}><I.Ellipsis size={21}/></button>{fb("controles")}
     </div>
@@ -198,11 +198,11 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     {!!a.onRetranscribir&&<button data-ui-id="ingreso.btn-retranscribir" className={s.secondary} disabled={locked||recording||!v.conAudio} onClick={a.onRetranscribir}><I.RefreshCw size={17}/>{v.retranscribiendo?"Re-transcribiendo…":"Re-transcribir audio"}</button>}
     {v.audioExportable&&<button data-ui-id="ingreso.btn-exportar-audio" className={s.secondary} disabled={busy||v.exportandoAudio} onClick={a.onExportarAudio}><I.Download size={17}/>Exportar audio original</button>}
    </div>}
-   {chromeOpen&&<div id="ingreso-chrome-options" className={s.options} role="group" aria-label="Escuchar a Chrome">
+   {chromeOpen&&<div id="ingreso-chrome-options" className={s.options} role="group" aria-label="Debugging">
 
     {v.dialogoChrome&&<label><input data-ui-id="ingreso.organizar-dialogo" type="checkbox" checked disabled aria-disabled="true"/> Organizar como diálogo</label>}
 
-    {v.dialogoChrome&&<p className={s.notice}>Comparte el audio de la pestaña y permite el micrófono. Al detener se transcribe aquí. Usa audífonos; no son subtítulos en vivo.</p>}
+    {v.dialogoChrome&&<><div className={s.toolgroup}><a className={s.secondary} href="https://app.sesame.com/" target="_blank" rel="noopener noreferrer">Abrir Maya</a></div><p className={s.notice}>Si Maya ya está abierta, usa esa pestaña. Inicia dictado, selecciona la pestaña de Maya con Compartir audio y permite el micrófono. Usa audífonos. Debugging transcribe conforme llegan las ventanas de audio y se completa al detener; la cuota gratuita la administra Sesame.</p></>}
     {v.chromeExtra}
    </div>}
    {v.dialogoChrome&&recording&&<div className={s.options} role="group" aria-label="Audio de ambas fuentes">

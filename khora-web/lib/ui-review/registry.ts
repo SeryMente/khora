@@ -45,8 +45,8 @@ export const UI_REVIEW_SCENARIOS: Record<string, ScenarioDefinition> = {
     ]
   },
   "ingreso:dialogo_chrome": {
-    screen:"ingreso",scenario:"dialogo_chrome",title:"Ingreso · Chrome con micrófono",
-    description:"Subfunción de Escuchar a Chrome en el mismo editor, dos señales reales, transcripción en vivo independiente por fuente, edición humana protegida y archivo como volcado sin ingesta automática.",
+    screen:"ingreso",scenario:"dialogo_chrome",title:"Ingreso · Debugging",
+    description:"Debugging en el mismo editor, dos señales reales, transcripción en vivo independiente por fuente, edición humana protegida y archivo como volcado sin ingesta automática.",
     status:"active",recommended_viewport:"desktop",
     ui_ids:["ingreso.container","ingreso.btn-chrome","ingreso.organizar-dialogo","ingreso.btn-iniciar","ingreso.btn-detener","ingreso.textarea","ingreso.btn-agregar-segmentos-vivos","ingreso.btn-archivar","ingreso.custodia-status"]
   },
