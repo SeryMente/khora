@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { test, expect } from "@playwright/test";
 
 const owner="synthetic-dialogue-owner@example.invalid";
@@ -9,7 +10,7 @@ test("Escuchar a Chrome abre diálogo en vivo con micrófono implícito y organi
       return route.fulfill({json:url.searchParams.has("bootstrap")?{owner}:{owner,items:[],recovery:null}});
     }
     const body=request.postDataJSON();
-    return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId,sha256:"a".repeat(64)}});
+    return route.fulfill({json:{ok:true,sessionId:body.sessionId,revisionId:body.revisionId,sha256:createHash("sha256").update(body.texto+(body.parcial?"\n\n"+body.parcial:""),"utf8").digest("hex")}});
   });
   await page.goto("/sistema/ingreso?modo=dictado");
   await expect(page.getByRole("heading",{name:"Ingreso",exact:true})).toBeVisible();

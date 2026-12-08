@@ -25,7 +25,7 @@ interface ManualToken {
 
 interface LocalCapture {
   sessionId: string; revisionId: string | null; at: number | null;
-  mode: string; localParts: number; declaredParts: number;
+  mode: string; localParts: number; declaredParts: number; blocked: boolean;
 }
 const MCP_ENDPOINT = "https://khora-web.vercel.app/api/mcp";
 const panelClass = "min-w-0 rounded-xl border border-khora-border bg-khora-surface p-4 sm:p-6";
@@ -96,7 +96,10 @@ export default function PaginaMcpRevocacion() {
     setLocalBusy(true);setLocalStatus("");setLocalRows([]);setLocalOwner("");
     try {
       const owner=await authenticatedOwner();
-      const local=await recuperarLocal(owner);
+      const local=await recuperarLocal(owner,{permitirParcial:true});
+      const incidents=local.incidencias??[];
+      const blockedSessions=new Set(incidents.flatMap(i=>i.sessionId===null?[]:[i.sessionId]));
+      const unknownIncident=incidents.some(i=>i.sessionId===null);
       const rows=new Map<string,LocalCapture>();
       for(const snap of local.snapshots){
         const limit=snap.corteAudio?.hastaParte??Number.POSITIVE_INFINITY;
@@ -104,25 +107,30 @@ export default function PaginaMcpRevocacion() {
         const count=local.audios.filter(p=>p.sessionId===snap.sessionId&&(snap.corteAudio?p.part<=limit:declared.has(p.part))).length;
         rows.set(snap.sessionId+":"+snap.revisionId,{sessionId:snap.sessionId,revisionId:snap.revisionId,
           at:snap.clientAt,mode:snap.fuenteEntrada==="dialogo"?"dialogo":snap.mode??"desconocida",
-          localParts:count,declaredParts:snap.audioPartes.length});
+          localParts:count,declaredParts:snap.audioPartes.length,blocked:unknownIncident||blockedSessions.has(snap.sessionId)});
       }
       // Audio without a pinned textual cut can be synchronized independently of a historical revision.
       for(const sessionId of new Set(local.audios.map(p=>p.sessionId))){
         rows.set(sessionId+":audio",{sessionId,revisionId:null,at:null,
-          mode:"solo audio",localParts:local.audios.filter(p=>p.sessionId===sessionId).length,declaredParts:0});
+          mode:"solo audio",localParts:local.audios.filter(p=>p.sessionId===sessionId).length,declaredParts:0,blocked:unknownIncident||blockedSessions.has(sessionId)});
+      }
+      // Show unreadable sessions even when no decrypted record remains visible.
+      for(const sessionId of blockedSessions){
+        if(![...rows.values()].some(r=>r.sessionId===sessionId))rows.set(sessionId+":blocked",{sessionId,revisionId:null,at:null,mode:"No legible",localParts:0,declaredParts:0,blocked:true});
       }
       setLocalOwner(owner);setLocalRows([...rows.values()].sort((a,b)=>(b.at??0)-(a.at??0)));setLocalPage(0);
-      setLocalStatus("Inventario local leído. No acredita presencia remota, permisos físicos ni captura activa.");
+      setLocalStatus(incidents.length?`Inventario parcial: ${incidents.length} registros no legibles. No se descartó contenido. ${unknownIncident?"Hay una identidad no resuelta; todas las selecciones quedan bloqueadas.":"Las selecciones afectadas quedan bloqueadas; las demás pueden sincronizarse."}`:"Inventario local leído. No acredita presencia remota, permisos físicos ni captura activa.");
     } catch {setLocalStatus("Inventario no disponible. No se ha descartado contenido.");}
     finally{setLocalBusy(false)}
   }
   async function sincronizarSeleccionLocal(item:LocalCapture){
+    if(item.blocked){setLocalStatus("Esta selección tiene registros no legibles; no se modificó contenido. Reconsulta el inventario.");return;}
     if(!confirm("Sincronizar únicamente esta selección con Custodia, sin restaurar ni archivar. Se conservan las copias locales."))return;
     setLocalBusy(true);setLocalStatus("");
     try{
       const owner=await authenticatedOwner();
       if(owner!==localOwner)throw new Error("owner_changed");
-      const local=await recuperarLocal(owner);
+      const local=await recuperarLocal(owner,{sessionId:item.sessionId});
       const snap=item.revisionId?local.snapshots.find(x=>x.sessionId===item.sessionId&&x.revisionId===item.revisionId):null;
       if(item.revisionId&&!snap)throw new Error("local_revision_changed");
       const response=await fetch("/api/dictado/checkpoint?sessionId="+encodeURIComponent(item.sessionId),{cache:"no-store",signal:AbortSignal.timeout(15000)});
@@ -604,10 +612,10 @@ export default function PaginaMcpRevocacion() {
             <div className="space-y-2">
               {localRows.slice(localPage*20,localPage*20+20).map(item=><div key={item.sessionId+":"+item.revisionId} className="min-w-0 space-y-2 rounded-md border border-khora-border p-3 text-xs">
                 <div>{item.mode} · {item.at===null?"Fecha local no registrada":formatDate(new Date(item.at).toISOString())} · {item.localParts} partes locales</div>
-                {item.revisionId===null&&<p>Audio independiente de una revisión textual; sincroniza partes de la sesión, no modifica el texto.</p>}
+                {item.blocked?<p>Registros no legibles: selección bloqueada, originales preservados.</p>:item.revisionId===null&&<p>Audio independiente de una revisión textual; sincroniza partes de la sesión, no modifica el texto.</p>}
                 <code className="block break-all">Sesión: {item.sessionId}</code>
                 <code className="block break-all">Revisión: {item.revisionId??"Sin checkpoint textual"}</code>
-                <button type="button" className={buttonClass} disabled={localBusy} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>
+                <button type="button" className={buttonClass} disabled={localBusy||item.blocked} onClick={()=>sincronizarSeleccionLocal(item)}>Sincronizar selección</button>
               </div>)}
             </div>
             <div className="flex flex-wrap items-center gap-2">
