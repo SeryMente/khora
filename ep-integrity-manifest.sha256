@@ -300,7 +300,7 @@ bc4de9bac9484745f888ca0b20534db1defe139c7595dea5ca0c603c194340e3  ./khora-web/db
 666b72eaacb74bcf34dcfa869c9c4301b214d3b2c01d970a397ff959ca913f99  ./khora-web/db/migrations/024_oauth_scopes.sql
 1d18d817cb4b9528e286301dad5e8335a564299a586af204fa4a83dac895b01b  ./khora-web/db/migrations/026_normative_turns.sql
 cb8b5c4b0a9f93c5d97e3539420ced44bf5b08a0a75de3ac7a69d22b2cb4438b  ./khora-web/db/migrations/027_manual_mcp_tokens.sql
-c728d10833464901f16acaf3bd120897644a59ae580fe43f6fb8d1af3a32a07c  ./khora-web/docs/CUSTODIA-DICTADOS.md
+a4ce9a769fd18b191c0ce1463cc813380c4b20bf541fb0f0a25193a2f570f7b3  ./khora-web/docs/CUSTODIA-DICTADOS.md
 629787de41dda7accad1c18ae1004cb9554c24dea99a0d7746829dc3d9ab9a89  ./khora-web/docs/normative-check.md
 e6bf8a762f3538d42493a5164665b8a1fac9e5ead9a2e7d381cb9a54196cb9f5  ./khora-web/docs/system-navigation.md
 ac03244c705c3190b30e83877f98d37e862fb932f2d9446a4fe9ac42cdc853f4  ./khora-web/e2e/bitacora-dictado.spec.ts
