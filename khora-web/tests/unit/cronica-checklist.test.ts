@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { analizarChecklistCronica, previsualizarChecklistCronica } from "../../lib/cronica/checklist.js";
 import { CronicaSnapshotMetadataSchema } from "../../lib/cronica/contrato.js";
-import { CronicaLugarSchema,esIPv4Publica,ubicacionIPv4 } from "../../lib/cronica/lugar.js";
+import { CronicaLugarSchema,esIPv4Publica,ubicacionIPv4,reconocerLugar,aplicarLugarConocido,recordarCandidato, type LugarConocido } from "../../lib/cronica/lugar.js";
 
 const example = "Hoy a las 09:30, en el parque, al llegar, observé que estaba lloviendo y me sentí tranquila.";
 
@@ -492,4 +492,22 @@ test("Crónica: IPv4 aproximada solo con cabeceras Vercel de IP pública y sin e
   for(const ip of ["127.0.0.1","192.168.1.1","10.0.0.1","172.16.0.1","100.64.0.1","169.254.0.1","192.0.2.1","198.51.100.1","203.0.113.1","224.1.1.1","::1","8.8.8.8, 1.1.1.1","01.2.3.4"]){
     assert.equal(esIPv4Publica(ip),false,ip);headers.set("x-vercel-forwarded-for",ip);assert.equal(ubicacionIPv4(headers,true,now),null,ip);
   }
+});
+test("Crónica: catálogo exige precisión, cercanía única y compatibilidad con nombre manual",()=>{
+ const position={source:"device" as const,observedAt:"2026-12-07T10:00:00Z",latitude:20,longitude:-100,accuracyM:10};
+ const p:LugarConocido={id:"e88c02c1-e013-4c59-a9ee-c4b4e486a832",name:"Biblioteca sintética",anchor:{latitude:20,longitude:-100,accuracyM:10},address:"Calle sintética 12"};
+ assert.equal(reconocerLugar(position,[p])?.id,p.id);
+ assert.equal(reconocerLugar({...position,accuracyM:100},[p]),null);
+ assert.equal(reconocerLugar({...position,latitude:20.1},[p]),null);
+ assert.equal(reconocerLugar(position,[p,{...p,id:"3c7a1f14-f894-48c0-8b4d-784b71b84f59",name:"Lugar vecino"}]),null);
+ assert.equal(reconocerLugar(position,[p],"Otro lugar"),null);
+ assert.equal(reconocerLugar({source:"ipv4",observedAt:position.observedAt,city:"Ciudad",region:null,country:"MX"},[p]),null);
+ const resolved=aplicarLugarConocido({name:"",position},p);
+ assert.deepEqual(resolved.position,position);assert.equal(resolved.address?.source,"catalogo");
+ assert.equal(analizarChecklistCronica("","",true,null,resolved).tracks[1].source,"catalogo");
+ assert.deepEqual(CronicaLugarSchema.parse(resolved),resolved);
+ assert.equal(aplicarLugarConocido({name:"",position,address:{value:"Dirección corregida",source:"manual"}},p).address?.value,"Dirección corregida");
+ assert.equal(recordarCandidato({name:"",position:null,addressOmitted:true},p.id),null);
+ assert.equal(recordarCandidato({name:"Lugar sin GPS",position:null,address:{value:"Calle 9",source:"manual"}},p.id)?.anchor,null);
+ assert.deepEqual(recordarCandidato(resolved,p.id)?.anchor,p.anchor);
 });
