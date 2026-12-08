@@ -57,13 +57,16 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
   };
   const finish=async()=>{
     const current=capture.current;if(!current||stopping.current)return;
+    const live=liveQueue.current;
     stopping.current=true;setBusy(true);
     try{
       await current.detener();capture.current=null;
-      manifest.current.estado=interrupted.current?"interrumpido":"detenido";
       await queue.current;
-      const liveResult=await liveQueue.current?.waitForIdle(25000);
+      // Keep the existing server-side active-session gate open while the bounded ASR drain runs.
+      const liveResult=await live?.waitForIdle(25000);
       for(const source of liveResult?.failedSources||[])liveFailedSources.current.add(source);
+      live?.close();
+      manifest.current.estado=interrupted.current?"interrumpido":"detenido";
       transcriptionState.current=liveFailedSources.current.size?"parcial":"completo";
       await persist();
       const sources=new Set(raw.current.map(p=>p.fuente));
@@ -81,6 +84,7 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
       }
     }catch(e){setError("No se confirmó toda la custodia o el cierre de la transcripción. El audio disponible se conserva; reintenta y exporta si es necesario.");}
     finally{
+      live?.close();
       capture.current=null;stopping.current=false;inProgress.current=false;setActive(false);
       setMicStream(null);setChromeStream(null);setBusy(false);
     }
@@ -144,17 +148,19 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
   };
   const start=async()=>{
     if(!ready||inProgress.current||hasSession)return;
-    inProgress.current=true;setBusy(true);setError("");setNotice("Selecciona la pestaña con Compartir audio y autoriza el micrófono. Aún no se está grabando.");id.current=crypto.randomUUID();
+    inProgress.current=true;setBusy(true);setError("");setNotice("Selecciona la pestaña con Compartir audio y autoriza el micrófono. Aún no se está grabando.");liveQueue.current?.close();const sessionId=crypto.randomUUID();id.current=sessionId;
     raw.current=[];stored.current=[];duration.current=0;errorRemote.current=false;localConfirmed.current.clear();setLocalCount(0);setCount(0);
     manifest.current={...initial(),organizarComoDialogo:true,etiquetas:{...labels},segmentosRaw:[]};interrupted.current=false;
     rawSegmentsRef.current=[];setRawSegments([]);setPendingSegments([]);manualEditRef.current=false;liveFailedSources.current.clear();
-    liveQueue.current=new ColasDialogoVivo({onSegments:segments=>{
+    const live:ColasDialogoVivo=new ColasDialogoVivo({onSegments:segments=>{
+      if(id.current!==sessionId||liveQueue.current!==live)return;
       const update=protegerEdicionHumana(textRef.current,rawSegmentsRef.current,segments,manualEditRef.current,manifest.current.etiquetas);
       const next=update.rawSegments;rawSegmentsRef.current=next;manifest.current.segmentosRaw=next;setRawSegments(next);
       if(manualEditRef.current)setPendingSegments(previous=>reconciliarSegmentosCrudos([...previous,...segments]));
       else {textRef.current=update.displayText;setText(update.displayText);}
-      void persist().catch(()=>{if(mounted.current)setError("Transcripción en vivo recibida; checkpoint pendiente. Los originales siguen conservados.");});
+      void persist().catch(()=>{if(mounted.current&&id.current===sessionId&&liveQueue.current===live)setError("Transcripción en vivo recibida; checkpoint pendiente. Los originales siguen conservados.");});
     }});
+    liveQueue.current=live;
     try{
       const c=await capturarDialogo({
         antesDeGrabar:async()=>{if(!mounted.current)throw Error("La vista se cerró antes de grabar.");await acquireLock(id.current);await persist();if(!mounted.current)throw Error("La vista se cerró durante la preparación.");},
@@ -166,16 +172,19 @@ export function DialogoPanel({sessionId:requested,onSalir}:{sessionId?:string|nu
           await persist(false);
           queue.current=queue.current.then(async()=>{if(errorRemote.current)return;try{await upload(p);await persist();}catch{errorRemote.current=true;if(mounted.current)setError("Audio local conservado; confirmación remota pendiente. No cierres sin exportar.");}});
         },
-        onVentana:(window:VentanaDialogo)=>{if(!liveQueue.current?.enqueue({...window,sessionId:id.current}))liveFailedSources.current.add(window.fuente);},
-        onLiveUnavailable:source=>{liveFailedSources.current.add(source);if(mounted.current)setNotice("La transcripción en vivo de una fuente no está disponible; se reconstruirá desde su original al detener.");},
-        onInterrupcion:reason=>{interrupted.current=true;setError(reason);queueMicrotask(()=>void finishRef.current());},
+        onVentana:(window:VentanaDialogo)=>{if(id.current!==sessionId||liveQueue.current!==live)return;if(!live.enqueue({...window,sessionId}))liveFailedSources.current.add(window.fuente);},
+        onLiveUnavailable:source=>{if(id.current!==sessionId||liveQueue.current!==live)return;liveFailedSources.current.add(source);if(mounted.current)setNotice("La transcripción en vivo de una fuente no está disponible; se reconstruirá desde su original al detener.");},
+        onInterrupcion:reason=>{if(id.current!==sessionId||liveQueue.current!==live)return;interrupted.current=true;setError(reason);queueMicrotask(()=>void finishRef.current());},
       });
-      if(!mounted.current){interrupted.current=true;await c.detener();releaseLock.current?.();releaseLock.current=null;inProgress.current=false;return;}
+      if(!mounted.current){interrupted.current=true;try{await c.detener();}finally{live.close();}releaseLock.current?.();releaseLock.current=null;inProgress.current=false;return;}
       capture.current=c;manifest.current.estado="grabando";setMicStream(c.stream);setChromeStream(c.chromeStream);setActive(true);setHasSession(true);
       await persist();
       window.history.replaceState(null,"","/sistema/ingreso?modo=dialogo&sessionId="+id.current);
       setNotice("La transcripción llega en vivo. Puedes editar el texto; los segmentos crudos y las pistas originales se conservan en Custodia.");
     }catch(e){
+      // If capture already started, stop it through the existing custody/finalization path.
+      if(capture.current){interrupted.current=true;await finishRef.current();setError(e instanceof Error?e.message:"No se pudo confirmar el inicio de la captura dual.");return;}
+      live.close();
       manifest.current.estado="interrumpido";interrupted.current=true;
       await queue.current;
       if(raw.current.length){setHasSession(true);await persist(false);window.history.replaceState(null,"","/sistema/ingreso?modo=dialogo&sessionId="+id.current);}
