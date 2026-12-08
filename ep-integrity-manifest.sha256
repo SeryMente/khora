@@ -56,7 +56,7 @@ d0721a998cd2289dead8f26f404cd3e24cc1d25d76e471fc0a49d93dee058d35  ./drivers/tran
 4b40e36ccf1909905d496a5079107bd563ef4dcbe355fc4fd930b7edc4e938cd  ./drivers/transcripcion/harness_dictado.py
 1bcdda95be798ab528a2ceb534f5b5aff89a37a21c8c0b799075a24a74c84b4b  ./drivers/transcripcion/pyproject.toml
 0b9a1dc2d78ab77ec6e98fb7af965da5917cf8394f5fc9357aaf0bb37066cea3  ./drivers/transcripcion/tests/test_groq_adapter.py
-d0d02f81d079a87d670bd444d4dd3a90564f2f23032604cde930ee5dcfbc97b6  ./ep-medio-architectura.md
+8066c39f6ab01b8a10744331f99e3a263017d875f2d4b62e825ea0ec4a60c4fa  ./ep-medio-architectura.md
 222e2382c447cfd11fd1cc63ad24cc514cf0130d2d6b2f1c9c1a2189abd496b3  ./fix-red.js
 678b13f6346d1bdc2702539219929bfceab3cf6acf2fa7fe56f519698da56be6  ./fix_motor.patch
 8a577423cf16b27e939ad227d7fefd19504c00f997705b440de708a62761788b  ./fix_test_api.patch
@@ -301,7 +301,7 @@ bc4de9bac9484745f888ca0b20534db1defe139c7595dea5ca0c603c194340e3  ./khora-web/db
 1d18d817cb4b9528e286301dad5e8335a564299a586af204fa4a83dac895b01b  ./khora-web/db/migrations/026_normative_turns.sql
 cb8b5c4b0a9f93c5d97e3539420ced44bf5b08a0a75de3ac7a69d22b2cb4438b  ./khora-web/db/migrations/027_manual_mcp_tokens.sql
 41d1dd77f4712ccc4443e879afb7d7379f15f27b6e0971e5d71bc1c9640d2245  ./khora-web/docs/CUSTODIA-DICTADOS.md
-629787de41dda7accad1c18ae1004cb9554c24dea99a0d7746829dc3d9ab9a89  ./khora-web/docs/normative-check.md
+55c05bb035aeb479cf097b439f8215b3b5c9d740d85f93a940117c1a53a3c6d3  ./khora-web/docs/normative-check.md
 e6bf8a762f3538d42493a5164665b8a1fac9e5ead9a2e7d381cb9a54196cb9f5  ./khora-web/docs/system-navigation.md
 ac03244c705c3190b30e83877f98d37e862fb932f2d9446a4fe9ac42cdc853f4  ./khora-web/e2e/bitacora-dictado.spec.ts
 0e816ef3388d1876938ea71b35f4201a11ecf9a0b4ff8cb620c22a6ff059f587  ./khora-web/e2e/ciclo-ingesta.spec.ts
@@ -425,7 +425,7 @@ ae7ca91dbd747fab68986dd0a8f204205217d1192144fa00d5310ac839bc1f37  ./khora-web/li
 8132be3fead861a1719755e1f4ee83f5fe15ac64927fa254fa4c71e61200bd85  ./khora-web/lib/server/mcp-diagnostics.ts
 ef489146f849c5f5713317d241cbe1f817ba40da227a1f988335fa5dd788c83f  ./khora-web/lib/server/mcp-manual-token.ts
 337a46a6171ef3f8cff90917751bc575ed7ce9b447ecff22e054222fbee8da5f  ./khora-web/lib/server/mcp-normative.ts
-87f89d18013e673f4c7b927398babc0302a02fc1db6d0282326b168b3c4b2f49  ./khora-web/lib/server/mcp-observability.ts
+17833b03a0d12dc3240597d7e77e2c0378672f827d732e5033fed814f37c2698  ./khora-web/lib/server/mcp-observability.ts
 67518be57ccbde86caea93dea8bd94cf2cc2becec059df96338fd6401233ab10  ./khora-web/lib/server/mcp-tool-contract.ts
 49d12beae75e6d7f90265804550c2d42c6b4e66e638076f750e4bac628b8e7c9  ./khora-web/lib/server/mcp-tools.ts
 a33e9951713fc60b3a7b1f38d6a7bd72b5f1b91deb9c2984cb5535a351cfbfdf  ./khora-web/lib/server/neon.ts
@@ -510,7 +510,7 @@ dd2c10a06af5664c36ae52338fbef493a04fbdeeeb7e981400a8cef11d847c25  ./khora-web/te
 0d94d97b9941db994dfc6e5a0e67cc07692ab9c793c2c34c33017cf1060b76fd  ./khora-web/tests/unit/folio.test.ts
 decb6f5bcb181cb630bf05fba73aff4c3d7cb95b0baca4d74c5167ce514db6be  ./khora-web/tests/unit/helpers/mcp-route-fixture.ts
 b0d0f58e7f877d972ed9e232c1bd6a29908b6cbd3d6d81c4c8fdbb4ff0c2ce72  ./khora-web/tests/unit/ingesta.test.ts
-13b2b5b3e2f6ac0849281ac4560c750d5614f7223073a7a1fd9e18e575ff7695  ./khora-web/tests/unit/mcp_diagnostics.test.ts
+ef7a61e8f8ace89d9508d826f749d9da686758c19a8a5356f17e305327e82e87  ./khora-web/tests/unit/mcp_diagnostics.test.ts
 c237e846419972c036e8c8898d7b20b54ffb56c500d42c12afb4aee164eb4e47  ./khora-web/tests/unit/mcp_manual_token.test.ts
 49d2a97572e5ce3a51c1bd13d55abd4463f4719923d34793ac0c10f3be8064de  ./khora-web/tests/unit/mcp_normative_migration.test.ts
 4e6a362014300ec85b4fe2f285985f70843e1a4e5552dd39fbc1ceb3eefa51f5  ./khora-web/tests/unit/mcp_oauth.test.ts

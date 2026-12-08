@@ -16,9 +16,107 @@ function parseCursor(value?: number) {
   return Math.max(Number.isFinite(value) ? Math.floor(value as number) : 0, 0);
 }
 
+// Global runtime output contains only classified, bounded diagnostic metadata.
+// USER_DATA is available only through the separate owner-scoped Dictado projection.
+const EVENT_PRIVACY = "privacy_class IN ('PUBLIC_METRIC','ANONYMIZED_TELEMETRY','SYSTEM_AUDIT')";
+const RUNTIME_PRIVACY = "privacy_class = 'ANONYMIZED_RUNTIME_STATE'";
+const ROUTES = new Set(["/","/sistema","/sistema/custodia","/sistema/ingreso","/sistema/consulta","/sistema/seguridad","/sistema/mcp","/sistema/boveda","/sistema/entorno-persistente","/sistema/kpis","/sistema/otros","/sistema/registro","/sistema/dictado","/sistema/editar","/sistema/ingesta","/capturar","/grafo","/herramientas","/herramientas/opi-vri","/herramientas/bitacora"]);
+const OUTCOMES = ["SUCCESS","FAILURE","PARTIAL","SKIPPED","PENDING"];
+const MODES = ["ninguno","microfono","chrome_live_caption","dictado","cronica","dialogo"];
+const STATES = ["inactivo","dictando","inactiva","activa","desconectado","conectado","connected","disconnected","connecting","recording","paused","inactive","started","stopped","start","stop","error","ready","pending","present","pagehide","granted","denied","prompt","unknown"];
+const METRIC_NUMBERS = new Set(["status_code","http_status","duration_ms","elapsed_ms","latency_ms","duration_since_result_ms","bytes","recorded_bytes","chunk_bytes","media_chunk_bytes","media_part_bytes","chunk_count","part_index","part_count","media_part_count","pending_chunks","sample_rate","buffer_size","retries","retry_count","reconnect_count","reconnect_attempt","abort_count","result_chars","partial_chars","segment_count","result_count","result_index","recognizer_attempt","chars_before","chars_after","checkpoint_chars","chars_current"]);
+const METRIC_BOOLEANS = new Set(["recognition_supported","continuous","interim_results","forced","upload_verified","network_online","was_dictating","editing","confirmed","active","recovery_found","response_ok","permission_granted","was_listening","was_recording","recognizer_is_current","shutdown_acknowledged","checkpoint_ok","recognizer_active","recorder_ready","is_final"]);
+const STATE_BOOLEANS = new Set(["listening","speech_recognition_supported","caption_active","editing","audio_present","interim_present","error_present","notice_present","saving","title_generation","authoritative_transcription","audio_attachment"]);
+const STATE_NUMBERS = new Set(["audio_parts","audio_bytes","reconnects","segment_count"]);
+function record(v: unknown): Record<string, unknown> {
+  return v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {};
+}
+function enumValue(v: unknown, allowed: readonly string[]) {
+  return typeof v === "string" && allowed.includes(v) ? v : null;
+}
+function boundedNumber(v: unknown, max = Number.MAX_SAFE_INTEGER) {
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
+}
+function opaque(v: unknown, max = 80) {
+  return typeof v === "string" && v.length <= max && /^[A-Za-z0-9_.:-]+$/.test(v) && !/khora_mcp_v|ghp_|github_pat_|bearer|secret|password|authorization|credential|token_/i.test(v) ? v : null;
+}
+function hex(v: unknown, exact = false) {
+  return typeof v === "string" && (exact ? /^[a-f0-9]{64}$/i : /^[a-f0-9]{7,64}$/i).test(v) ? v : null;
+}
+function uuid(v: unknown) {
+  return typeof v === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v) ? v : null;
+}
+function date(v: unknown) {
+  return v != null && Number.isFinite(Date.parse(String(v))) ? new Date(String(v)).toISOString() : null;
+}
+function rowId(v: unknown) {
+  return typeof v === "string" && /^[0-9]{1,19}$/.test(v) ? v : Number.isSafeInteger(v) && Number(v) >= 0 ? v : null;
+}
+function projectMetrics(value: unknown) {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(record(value))) {
+    let safe: unknown = null;
+    if (METRIC_NUMBERS.has(key)) safe = boundedNumber(v, key === "status_code" || key === "http_status" ? 599 : Number.MAX_SAFE_INTEGER);
+    else if (METRIC_BOOLEANS.has(key) && typeof v === "boolean") safe = v;
+    else if (key === "outcome") safe = enumValue(v, OUTCOMES);
+    else if (key === "method") safe = enumValue(v, ["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","MCP"]);
+    else if (key === "route" && typeof v === "string" && ROUTES.has(v)) safe = v;
+    else if (key === "input_mode" || key === "source_mode") safe = enumValue(v, MODES);
+    else if (["recognizer_state","recorder_state","permission_state","state","capture_state","bridge_state"].includes(key)) safe = enumValue(v, STATES);
+    if (safe !== null) out[key] = safe;
+  }
+  return out;
+}
+function projectRuntimeState(value: unknown) {
+  const out: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(record(value))) {
+    let safe: unknown = null;
+    if (STATE_BOOLEANS.has(key) && typeof v === "boolean") safe = v;
+    else if (STATE_NUMBERS.has(key)) safe = boundedNumber(v);
+    else if (key === "input_mode") safe = enumValue(v, MODES);
+    else if (["operation_state","chrome_bridge","capture_status","lifecycle"].includes(key)) safe = enumValue(v, STATES);
+    else if (key === "page_observer") safe = enumValue(v, ["global"]);
+    if (safe !== null) out[key] = safe;
+  }
+  return out;
+}
+function projectRuntime(value: unknown) {
+  const r = record(value);
+  if (r.privacy_class !== "ANONYMIZED_RUNTIME_STATE") return null;
+  const route = typeof r.route === "string" && ROUTES.has(r.route) ? r.route : null;
+  return {
+    runtime_id: uuid(r.runtime_id), session_id: opaque(r.session_id),
+    observed_at: date(r.observed_at), updated_at: date(r.updated_at),
+    route, screen: route ? route.slice(1).split("/")[0] || "inicio" : null,
+    active: r.active === true, visible: r.visible === true, focused: r.focused === true,
+    release_sha: hex(r.release_sha), source: enumValue(r.source, ["khora-ui"]),
+    privacy_class: "ANONYMIZED_RUNTIME_STATE", state: projectRuntimeState(r.state),
+  };
+}
+function projectEvent(value: unknown) {
+  const r = record(value);
+  if (!enumValue(r.privacy_class, ["PUBLIC_METRIC","ANONYMIZED_TELEMETRY","SYSTEM_AUDIT"])) return null;
+  return {
+    id: rowId(r.id), event_uuid: uuid(r.event_uuid), event_id: opaque(r.event_id),
+    fase: enumValue(r.fase, ["dictado","transcripcion","revision","manejo","autorizacion","ingesta","grafo","captura"]),
+    estado: enumValue(r.estado, ["OK","FAIL","SKIP","START","INFO","WARN"]), outcome: enumValue(r.outcome, OUTCOMES),
+    component: opaque(r.component), sequence: rowId(r.sequence),
+    session_id: opaque(r.session_id), release_sha: hex(r.release_sha), duration_ms: boundedNumber(r.duration_ms,86400000),
+    reason_code: opaque(r.reason_code), correlacion_id: uuid(r.correlacion_id), causation_id: uuid(r.causation_id),
+    attempt_id: opaque(r.attempt_id), cliente_en: date(r.cliente_en), servidor_en: date(r.servidor_en),
+    privacy_class: r.privacy_class, severity: enumValue(r.observation_severity,["INFO","WARN","ERROR","CRITICAL"]),
+    scope: enumValue(r.observation_scope,["capture","transcription","integration","ui","bridge","storage","network","auth","runtime","deployment","database","unknown"]),
+    category: enumValue(r.observation_category,["lifecycle","state_transition","dependency","transport","accessibility","audio_capture","persistence","performance","permissions","connectivity","data_integrity","configuration","user_action","diagnostic","error","warning","capability","unknown"]),
+    metrics: projectMetrics(r.metrics), event_hash: hex(r.event_hash,true),
+  };
+}
+const OBSERVATION_FIELDS = "privacy_class, detalle->'observation'->>'severity' AS observation_severity, detalle->'observation'->>'scope' AS observation_scope, detalle->'observation'->>'category' AS observation_category, metrics";
+function visibleEvents(rows: unknown[]) { return rows.map(projectEvent).filter(r => r !== null); }
+function visibleRuntimes(rows: unknown[]) { return rows.map(projectRuntime).filter(r => r !== null); }
+
 export async function toolKhoraObservacionInstantanea(args?: { session_id?: string }) {
   const db = getMcpReadOnlyDb();
-  const sessionFilter = args?.session_id ? "WHERE session_id = $1" : "";
+  const sessionFilter = args?.session_id ? " AND session_id = $1" : "";
   const sessionParams = args?.session_id ? [args.session_id] : [];
 
   const [stateRes, latestRes, activityRes, failureRes, cursorRes, sessionsRes] = await Promise.all([
@@ -26,7 +124,7 @@ export async function toolKhoraObservacionInstantanea(args?: { session_id?: stri
       `SELECT runtime_id, session_id, observed_at, updated_at, route, screen,
               active, visible, focused, release_sha, source, privacy_class, state
        FROM khora_runtime_state
-       ${sessionFilter}
+       WHERE ${RUNTIME_PRIVACY}${sessionFilter}
        ORDER BY updated_at DESC
        LIMIT 1`,
       sessionParams,
@@ -35,9 +133,9 @@ export async function toolKhoraObservacionInstantanea(args?: { session_id?: stri
       `SELECT id, event_uuid, event_id, fase, estado, outcome, component,
               sequence, session_id, release_sha, duration_ms, reason_code,
               correlacion_id, causation_id, attempt_id, cliente_en, servidor_en,
-              detalle, metrics, event_hash
+              ${OBSERVATION_FIELDS}, event_hash
        FROM eventos_sistema
-       ${args?.session_id ? "WHERE session_id = $1" : ""}
+       WHERE ${EVENT_PRIVACY}${sessionFilter}
        ORDER BY id DESC
        LIMIT 1`,
       sessionParams,
@@ -51,36 +149,38 @@ export async function toolKhoraObservacionInstantanea(args?: { session_id?: stri
               max(cliente_en) AS last_client_event_at
        FROM eventos_sistema
        WHERE servidor_en >= NOW() - INTERVAL '5 minutes'
-       ${args?.session_id ? "AND session_id = $1" : ""}`,
+       AND ${EVENT_PRIVACY}${sessionFilter}`,
       sessionParams,
     ),
     db.query(
       `SELECT id, event_uuid, event_id, fase, estado, outcome, component,
               sequence, session_id, release_sha, duration_ms, reason_code,
-              correlacion_id, cliente_en, servidor_en, detalle, metrics
+              correlacion_id, cliente_en, servidor_en, ${OBSERVATION_FIELDS}
        FROM eventos_sistema
        WHERE servidor_en >= NOW() - INTERVAL '60 minutes'
          AND (estado = 'FAIL' OR detalle->'observation'->>'severity' IN ('ERROR','CRITICAL') OR outcome = 'FAILURE')
-       ${args?.session_id ? "AND session_id = $1" : ""}
+       AND ${EVENT_PRIVACY}${sessionFilter}
        ORDER BY id DESC
        LIMIT 20`,
       sessionParams,
     ),
     db.query(
-      `SELECT COALESCE(MAX(id), 0)::bigint AS cursor FROM eventos_sistema`,
+      `SELECT COALESCE(MAX(id), 0)::bigint AS cursor FROM eventos_sistema WHERE ${EVENT_PRIVACY}${sessionFilter}`,
+      sessionParams,
     ),
     db.query(
       `SELECT runtime_id, session_id, observed_at, updated_at, route, screen,
-              active, visible, focused, release_sha, source, state
+              active, visible, focused, release_sha, source, privacy_class, state
        FROM khora_runtime_state
-       WHERE updated_at >= NOW() - INTERVAL '15 minutes'
+       WHERE updated_at >= NOW() - INTERVAL '15 minutes' AND ${RUNTIME_PRIVACY}${sessionFilter}
        ORDER BY updated_at DESC
        LIMIT 20`,
+      sessionParams,
     ),
   ]);
 
-  const runtime = stateRes.rows[0] || null;
-  const latest = latestRes.rows[0] || null;
+  const runtime = visibleRuntimes(stateRes.rows)[0] || null;
+  const latest = visibleEvents(latestRes.rows)[0] || null;
   const activity = activityRes.rows[0] || {
     total: 0,
     failures: 0,
@@ -114,8 +214,8 @@ export async function toolKhoraObservacionInstantanea(args?: { session_id?: stri
       antiguedad_ultimo_evento_ms: eventLagMs,
     },
     ultima_observacion: latest,
-    sesiones_activas_observadas: sessionsRes.rows,
-    fallos_ultimos_60_minutos: failureRes.rows,
+    sesiones_activas_observadas: visibleRuntimes(sessionsRes.rows),
+    fallos_ultimos_60_minutos: visibleEvents(failureRes.rows),
     event_cursor: Number(cursorRes.rows[0]?.cursor || 0),
     almacenamiento: {
       disponible: true,
@@ -150,7 +250,7 @@ export async function toolKhoraEventosRecientes(args: {
   const db = getMcpReadOnlyDb();
   const segundos = parseSeconds(args.segundos);
   const limite = parseLimit(args.limite);
-  const where: string[] = ["servidor_en >= NOW() - ($1 * INTERVAL '1 second')"];
+  const where: string[] = [EVENT_PRIVACY, "servidor_en >= NOW() - ($1 * INTERVAL '1 second')"];
   const params: unknown[] = [segundos];
 
   if (args.session_id) {
@@ -189,7 +289,7 @@ export async function toolKhoraEventosRecientes(args: {
     `SELECT id, event_uuid, event_id, fase, estado, outcome, component,
             sequence, session_id, release_sha, duration_ms, reason_code,
             correlacion_id, causation_id, attempt_id, cliente_en, servidor_en,
-            detalle, metrics, event_hash
+            ${OBSERVATION_FIELDS}, event_hash
      FROM eventos_sistema
      WHERE ${where.join(" AND ")}
      ORDER BY id DESC
@@ -197,11 +297,12 @@ export async function toolKhoraEventosRecientes(args: {
     params
   );
 
+  const events = visibleEvents(res.rows);
   return {
     ventana_segundos: segundos,
     limite,
-    retornados: res.rows.length,
-    eventos: res.rows,
+    retornados: events.length,
+    eventos: events,
   };
 }
 
@@ -213,7 +314,7 @@ export async function toolKhoraEventosDesde(args: {
   const db = getMcpReadOnlyDb();
   const cursor = parseCursor(args.cursor);
   const limite = parseLimit(args.limite);
-  const where = ["id > $1"];
+  const where = [EVENT_PRIVACY, "id > $1"];
   const params: unknown[] = [cursor];
 
   if (args.session_id) {
@@ -226,7 +327,7 @@ export async function toolKhoraEventosDesde(args: {
     `SELECT id, event_uuid, event_id, fase, estado, outcome, component,
             sequence, session_id, release_sha, duration_ms, reason_code,
             correlacion_id, causation_id, attempt_id, cliente_en, servidor_en,
-            detalle, metrics, event_hash
+            ${OBSERVATION_FIELDS}, event_hash
      FROM eventos_sistema
      WHERE ${where.join(" AND ")}
      ORDER BY id ASC
@@ -235,8 +336,9 @@ export async function toolKhoraEventosDesde(args: {
   );
 
   const hasMore = res.rows.length > limite;
-  const events = hasMore ? res.rows.slice(0, limite) : res.rows;
-  const nextCursor = events.length > 0 ? Number(events[events.length - 1].id) : cursor;
+  const page = hasMore ? res.rows.slice(0, limite) : res.rows;
+  const events = visibleEvents(page);
+  const nextCursor = page.length > 0 ? Number(page[page.length - 1].id) : cursor;
 
   return {
     cursor_entrada: cursor,

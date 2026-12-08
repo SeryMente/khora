@@ -230,3 +230,68 @@ test("manual token errors explain current duration and preserve owner denial wit
   assert.doesNotMatch(JSON.stringify(body),/@|MCP_ALLOWED_EMAIL/);
   assert.equal(response.headers.get("cache-control"),"no-store");
 });
+
+function runtimePrivacyFixture(query: (sql: string, params?: unknown[]) => Promise<any>) {
+  const exports: any = {}, source = fs.readFileSync(path.join(root, "lib/server/mcp-observability.ts"), "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  vm.runInNewContext(code, { exports, require: (name: string) => { assert.equal(name, "./mcp-db"); return { getMcpReadOnlyDb: () => ({ query }) }; } });
+  return exports;
+}
+
+test("MCP runtime projection is typed and excludes raw detail, USER_DATA and unknown classes", async () => {
+  const session = "11111111-1111-4111-8111-111111111111";
+  const runtime = { runtime_id:session, session_id:session, privacy_class:"ANONYMIZED_RUNTIME_STATE", route:"/sistema/ingreso", screen:"private-marker", state:{listening:true,audio_parts:3,capture_status:"recording",title:"private-marker",nested:{password:"private-marker"},operation_state:"private-marker"}, active:true, visible:true, focused:true };
+  const audit = {id:"1",privacy_class:"SYSTEM_AUDIT",session_id:session,event_id:"MAN-900",fase:"manejo",estado:"OK",outcome:"SUCCESS",sequence:"12",detalle:{text:"private-marker"},metrics:{status_code:200,method:"POST",route:"/sistema/ingreso",bytes:12,unknown:"private-marker",latency_ms:-1,retries:{text:"private-marker"},input_mode:"private-marker"},observation_severity:"INFO",observation_scope:"runtime",observation_category:"performance"};
+  const batch = {...audit,id:"2",privacy_class:"ANONYMIZED_TELEMETRY",metrics:{latency_ms:12,retries:2,extra:"private-marker"}};
+  const privateEvent = {...audit,id:"3",privacy_class:"USER_DATA"};
+  const legacy = {...audit,id:"4",privacy_class:null};
+  const calls: {sql:string,params?:unknown[]}[] = [];
+  const tools = runtimePrivacyFixture(async (sql,params) => {
+    calls.push({sql,params});
+    if (sql.includes("MAX(id)")) return { rows:[{cursor:2}] };
+    if (sql.includes("count(*)")) return { rows:[{total:2}] };
+    if (sql.includes("khora_runtime_state")) return {rows:[runtime,{...runtime,privacy_class:"USER_DATA",state:{secret:"private-marker"}}]};
+    return {rows:[audit,batch,privateEvent,legacy]};
+  });
+  const snapshot = await tools.toolKhoraObservacionInstantanea({session_id:session});
+  assert.equal(calls.length,6);
+  for (const call of calls) {
+    assert.match(call.sql,/privacy_class/); assert.match(call.sql,/session_id = \$1/); assert.equal(call.params?.[0],session);
+    assert.doesNotMatch(call.sql,/\bdetalle\s*,/);
+  }
+  assert.equal(snapshot.sesiones_activas_observadas.length,1);
+  assert.equal(snapshot.runtime.estado_actual.state.listening,true);
+  assert.equal(snapshot.runtime.estado_actual.state.audio_parts,3);
+  assert.equal(snapshot.runtime.estado_actual.screen,"sistema");
+  assert.equal(snapshot.ultima_observacion.metrics.status_code,200);
+  assert.equal(snapshot.ultima_observacion.sequence,"12");
+  assert.equal(snapshot.fallos_ultimos_60_minutos.length,2);
+  assert.equal(snapshot.fallos_ultimos_60_minutos[1].metrics.latency_ms,12);
+  assert.equal(snapshot.ultima_observacion.severity,"INFO");
+  assert.ok(!Object.hasOwn(snapshot.ultima_observacion,"detalle"));
+  assert.ok(!JSON.stringify(snapshot).includes("private-marker"));
+  calls.length=0;
+  const recent=await tools.toolKhoraEventosRecientes({session_id:session,limite:10});
+  const incremental=await tools.toolKhoraEventosDesde({session_id:session,limite:10,cursor:0});
+  assert.equal(recent.retornados,2); assert.equal(incremental.retornados,2);
+  for (const call of calls) { assert.match(call.sql,/privacy_class IN/); assert.match(call.sql,/session_id = \$2/); assert.equal(call.params?.[1],session); assert.doesNotMatch(call.sql,/\bdetalle\s*,/); }
+  assert.ok(!JSON.stringify([recent,incremental]).includes("private-marker"));
+  assert.ok(!JSON.stringify([recent,incremental]).includes("USER_DATA"));
+});
+
+test("MCP filtered runtime queries keep unfiltered and incremental semantics bounded", async () => {
+  const calls: {sql:string,params?:unknown[]}[]=[];
+  const tools=runtimePrivacyFixture(async(sql,params)=>{
+    calls.push({sql,params});
+    if(sql.includes("MAX(id)"))return {rows:[{cursor:3}]};
+    if(sql.includes("count(*)"))return {rows:[{total:3}]};
+    if(sql.includes("khora_runtime_state"))return {rows:[]};
+    return {rows:[{id:"1",privacy_class:"PUBLIC_METRIC"},{id:"2",privacy_class:"SYSTEM_AUDIT"},{id:"3",privacy_class:"ANONYMIZED_TELEMETRY"}]};
+  });
+  const snapshot=await tools.toolKhoraEstadoVivo();
+  assert.equal(snapshot.event_cursor,3);
+  assert.equal(snapshot.runtime.disponible,false);
+  for(const call of calls) { assert.match(call.sql,/privacy_class/); assert.doesNotMatch(call.sql,/session_id = \$1/); assert.equal(call.params?.length??0,0); }
+  const page=await tools.toolKhoraEventosDesde({cursor:0,limite:2});
+  assert.equal(page.retornados,2);assert.equal(page.cursor_siguiente,2);assert.equal(page.hay_mas,true);
+});
