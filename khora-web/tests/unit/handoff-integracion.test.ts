@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { construirEvidenciaCronica, leerEvidenciaCronica } from "../../lib/server/cronica-evidencia.js";
 import { persistirHandoffIntegracion, type HandoffQueryable } from "../../lib/server/handoff-integracion.js";
 
 const input = {
@@ -112,4 +114,49 @@ test("valida intención UUID, SHA de origen y capturedAt", async () => {
   await assert.rejects(() => persistirHandoffIntegracion(db.client, { ...input, sourceSha256: "bad" }), /invalid_source_sha256/);
   await assert.rejects(() => persistirHandoffIntegracion(db.client, { ...input, capturedAt: "yesterday" }), /invalid_captured_at/);
   assert.equal(db.rows.length, 0);
+});
+
+test("Crónica v1: evidencia privada cifrada, SHA real, destino exclusivo de página y reintento estable", async () => {
+  const previous=process.env.X_KHORA_KEY;process.env.X_KHORA_KEY="a".repeat(64);
+  try{
+    const db=fakeDatabase(), originalText="Hoy a las 09:30 estuve en la biblioteca.";
+    const identity={...input,sourceSha256:createHash("sha256").update(originalText).digest("hex")};
+    const evidence=construirEvidenciaCronica({
+      intentId:identity.intentId,sessionId:identity.sessionId,volcadoId:identity.volcadoId,version:identity.version,sourceSha256:identity.sourceSha256,owner:identity.owner,
+      originalText,capturedAt:input.capturedAt,eventTime:input.eventTime,timeContext:{timeZone:"America/Mexico_City",utcOffsetMinutes:-360},
+      checkpoint:{revisionId:"a8732c39-8566-4f11-879c-b358cc701e75",clientAt:123,receivedAt:"2026-11-15T17:31:00.000Z"},
+      capturePlace:{name:"Lugar privado sintético",position:{source:"device",observedAt:input.capturedAt,latitude:20.123456,longitude:-100.654321,accuracyM:8,altitudeM:1800},address:{value:"Calle privada sintética 44",source:"manual"}},
+      durationSeconds:23,inputSource:"microfono",
+    });
+    const first=await persistirHandoffIntegracion(db.client,{...identity,evidence});
+    assert.match(first.evidenceSha256!,/^[0-9a-f]{64}$/);
+    assert.deepEqual(db.rows[0].destinations,["facebook_page"]);
+    const representation=db.rows[0].representations;
+    assert.equal(representation.microblog.max_characters,280);
+    assert.equal(representation.microblog.private_evidence,"never_publish");
+    assert.equal(JSON.stringify(representation).includes("Calle privada"),false);
+    assert.equal(JSON.stringify(representation).includes("20.123456"),false);
+    assert.deepEqual(leerEvidenciaCronica(representation.capture_evidence,{intentId:identity.intentId,sessionId:identity.sessionId,volcadoId:identity.volcadoId,version:identity.version,sourceSha256:identity.sourceSha256,owner:identity.owner}),evidence);
+    assert.deepEqual(await persistirHandoffIntegracion(db.client,{...identity,evidence,replayOnly:true}),first);
+    assert.equal(db.rows.length,1);
+    await assert.rejects(()=>persistirHandoffIntegracion(db.client,{...identity,evidence:{...evidence,durationSeconds:24},replayOnly:true}),/idempotency_conflict/);
+    representation.capture_evidence.sha256="0".repeat(64);
+    await assert.rejects(()=>persistirHandoffIntegracion(db.client,{...identity,evidence,replayOnly:true}),/evidence_invalid/);
+  }finally{if(previous===undefined)delete process.env.X_KHORA_KEY;else process.env.X_KHORA_KEY=previous;}
+});
+
+test("Crónica v1: relectura de un asiento histórico no lo reclasifica ni crea otra publicación",async()=>{
+  const previous=process.env.X_KHORA_KEY;process.env.X_KHORA_KEY="a".repeat(64);
+  try{
+    const db=fakeDatabase(),originalText="Registro histórico.";
+    const identity={...input,sourceSha256:createHash("sha256").update(originalText).digest("hex")};
+    const first=await persistirHandoffIntegracion(db.client,identity);
+    const evidence=construirEvidenciaCronica({intentId:identity.intentId,sessionId:identity.sessionId,volcadoId:identity.volcadoId,version:identity.version,sourceSha256:identity.sourceSha256,owner:identity.owner,originalText,capturedAt:input.capturedAt,eventTime:input.eventTime,timeContext:null,checkpoint:null,capturePlace:null,durationSeconds:null,inputSource:"texto"});
+    assert.deepEqual(await persistirHandoffIntegracion(db.client,{...identity,evidence,replayOnly:true}),first);
+    assert.equal(db.rows.length,1);
+    assert.equal(db.rows[0].representations.capture_evidence,undefined);
+    const empty=fakeDatabase();
+    await assert.rejects(()=>persistirHandoffIntegracion(empty.client,{...identity,evidence,replayOnly:true}),/readback_missing/);
+    assert.equal(empty.rows.length,0);
+  }finally{if(previous===undefined)delete process.env.X_KHORA_KEY;else process.env.X_KHORA_KEY=previous;}
 });

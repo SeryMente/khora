@@ -12,7 +12,7 @@ export type CronicaTrack = {
   resolved: boolean;
   evidence: string | null;
   /** Capture metadata is never a reported event. */
-  source?: "captura" | "relato" | "manual" | "device" | "ipv4";
+  source?: "captura" | "relato" | "manual" | "catalogo" | "device" | "ipv4";
   provisional?: boolean;
   reportedEvidence?: string;
   reportedProvisional?: boolean;
@@ -30,7 +30,7 @@ export function nivelSuficienciaCronica(track: CronicaTrack): CronicaSufficiency
     return year&&minute?3:year||minute?2:1;
   }
   if(track.id==="lugar"){
-    if(track.source==="manual"||track.source==="device")return 2;
+    if(track.source==="manual"||track.source==="catalogo"||track.source==="device")return 2;
     if(track.source==="ipv4")return 1;
     const address=/\b(?:calle|avenida|carretera|numero|fila|piso|local|kilometro)\s+[\p{L}\p{N}]+/u.test(v);
     const apposition=/\b(?:es|se trata de)\s+(?:un|una|el|la)\s+[\p{L}]+/u.test(v);
@@ -85,8 +85,8 @@ export function analizarChecklistCronica(text: string, provisionalTail = "", rev
   const agree=(key:keyof typeof full)=>eligible&&full[key]!==null&&stable[key]===full[key]?full[key]:null;
   const eventTime=agree("eventTime"),place=agree("place"),moment=agree("moment"),what=agree("what");
   const explicit=lugarConfirmado(lugar),name=explicit?.name||null,position=explicit?.position;
-  const placeEvidence=name||place||(position?formatearUbicacion(position):null);
-  const placeSource:CronicaTrack["source"]=name?"manual":place?"relato":position?.source;
+  const placeEvidence=name||explicit?.address?.value||place||(position?formatearUbicacion(position):null);
+  const placeSource:CronicaTrack["source"]=name?(explicit?.knownPlaceId?"catalogo":"manual"):explicit?.address?explicit.address.source:place?"relato":position?.source;
   const tracks:CronicaTrack[]=[
     {id:"fecha_hora",label:"Fecha y hora",resolved:Boolean(captureTime||eventTime),evidence:captureTime||eventTime,
       ...(captureTime?{source:"captura" as const,...(eventTime?{reportedEvidence:eventTime}:{})}:eventTime?{source:"relato" as const}:{})},

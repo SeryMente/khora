@@ -5,6 +5,8 @@ import { guardarDictado } from "../../../lib/server/dictado";
 import { reconciliarCustodia } from "@/lib/server/custodia-trabajos";
 import { reclamarSesion } from "@/lib/server/custodia-schema";
 import { CronicaLugarSchema } from "@/lib/cronica/lugar";
+import { CronicaContextoTemporalSchema } from "@/lib/cronica/contexto-temporal";
+import { recordarLugarArchivado, type CatalogoResultado } from "@/lib/server/cronica-lugares";
 import { generarTituloConGarantia, generarTituloFallback, generarTituloDeUltimoRecurso } from "../../../lib/server/titulos";
 
 export const runtime = "nodejs";
@@ -29,6 +31,8 @@ export async function POST(req: Request) {
     )) return NextResponse.json({ detail: "handoff_cronica_invalido" }, { status: 400 });
     const lugar=c?.cronicaLugar===undefined?undefined:CronicaLugarSchema.safeParse(c.cronicaLugar);
     if(lugar&&(!lugar.success||mode!=="cronica"))return NextResponse.json({detail:"cronica_lugar_invalido"},{status:400});
+    const contexto=c?.cronicaContextoTemporal===undefined?undefined:CronicaContextoTemporalSchema.safeParse(c.cronicaContextoTemporal);
+    if(contexto&&(!contexto.success||mode!=="cronica"))return NextResponse.json({detail:"cronica_contexto_temporal_invalido"},{status:400});
     const texto = typeof c?.texto === "string" ? c.texto : "";
     const fuenteEntrada =
       c?.fuenteEntrada === "dialogo" ? "dialogo" :
@@ -82,13 +86,16 @@ export async function POST(req: Request) {
         eventTime: c.eventTime ?? null,
         capturedAt: c.capturedAt,
         ...(lugar?.success?{cronicaLugar:lugar.data}:{}),
+        ...(contexto?.success?{cronicaContextoTemporal:contexto.data}:{}),
       } : mode !== undefined ? { mode } : {}),
     });
 
     // Durable intents are already committed with the original. A callback is only an accelerator.
     after(()=>reconciliarCustodia(session.user!.email!,2).then(()=>undefined).catch(()=>undefined));
     const mp3Estado=audioPartes?.length?"pendiente":"no_aplica";
-    return NextResponse.json({ ...r, titulo: tituloResolver, mp3Estado }, { status: 201 });
+    let catalogoLugar:CatalogoResultado|undefined;
+    if(mode==="cronica"&&lugar?.success)catalogoLugar=await recordarLugarArchivado(session.user.email,sessionId).catch(()=>"pendiente" as const);
+    return NextResponse.json({ ...r, titulo: tituloResolver, mp3Estado, ...(catalogoLugar?{catalogoLugar}:{}) }, { status: 201 });
   } catch (e) {
     return NextResponse.json(
       { detail: "no se pudo archivar el dictado", causa: String(e) },
