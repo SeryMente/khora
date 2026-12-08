@@ -4,7 +4,7 @@ import type { CronicaTrack } from "./checklist";
 export type DimensionCronica = "contexto" | "experiencia" | "perspectiva";
 export type EstadoGuiaCronica = "SATISFECHO" | "PENDIENTE_UTIL" | "NO_NECESARIO" | "INDETERMINADO";
 export type SugerenciaCronica = {
-  id: "proyecto" | "documento" | "actividad" | "acontecimiento" | "decision" | "opinion" | "preferencia";
+  id: "proyecto" | "documento" | "actividad" | "obra" | "acontecimiento" | "decision" | "opinion" | "preferencia" | "referente" | "noticia" | "reunion" | "participacion";
   dimension: DimensionCronica;
   pregunta: string;
 };
@@ -23,14 +23,24 @@ export const memoriaSugerenciaInicial = (): MemoriaSugerenciaCronica => ({ ofrec
 const normalizar = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/gu, " ").trim();
 // Abstain on reserved, declined, uncertain, speculative, quoted or repaired narration.
 // A broad abstention is preferable to requesting a private or already clarified detail.
-const RESERVA = /\b(?:no (?:lo )?(?:recuerdo|se|quiero|deseo|puedo|voy a (?:decir|contar|mencionar|explicar|revelar))|no estoy segur[oa]|prefiero no|desconozco|reservad[oa]|confidencial|privad[oa]|omitir|omito|sin (?:dar|entrar en) detalles|no viene al caso|no importa|no es relevante|no hace falta)\b/u;
+const RESERVA = /\b(?:no (?:lo )?(?:recuerdo|se(?!\s+(?:identifica|indica|especifica|describe|menciona|precisa)\b)|quiero|deseo|puedo|voy a (?:decir|contar|mencionar|explicar|revelar|precisar|detallar|especificar))|no estoy segur[oa]|prefiero (?:no|reservar|mantener)|desconozco|reservad[oa]|confidencial|privad[oa]|secreto|omitir|omito|sin (?:dar|entrar en) detalles|no viene al caso|no importa|no es (?:relevante|importante)|no hace falta)\b/u;
 const REPARACION = /\b(?:me corrijo|corrijo|rectifico|quise decir|en realidad|perdon|no fue|no era|no es eso)\b/u;
 const EXPERIENCIA = /^(?:(?:hoy|ayer|anteayer|esta manana|esta tarde|esta noche|anoche)\s+)?(?:descanse|descansamos|dormi|dormimos|comi|comimos|camine|caminamos|trabaje|trabajamos|avance|avanzamos|continue|continuamos|termine|terminamos|retome|retomamos|segui|seguimos|lei|leimos|escribi|escribimos|hice|hicimos|vi|vimos|observe|observamos|pense|pensamos|recorde|recordamos|fui|fuimos|llegue|llegamos|decidi|decidimos|tome una decision|tomamos una decision|me senti|me siento|estoy|estaba|quiero|prefiero|me gusto|me gusta|no me gusto|no me gusta)\b/u;
 const PERSPECTIVA = /(?:^|[.!;]\s+)(?:(?:hoy|ayer|anoche|esta manana|esta tarde)\s+)?(?:yo\s+)?(?:me gust[oa]|no me gust[oa]|me senti|me siento|prefiero|decidi|mi decision (?:fue|es)|mi opinion (?:fue|es)|considero|creo que|pienso que|me parece|me preocupa|me alegra|quiero|tengo dudas|no estoy de acuerdo|estoy de acuerdo|observe que|note que|percibi)\s+\S|(?:^|[.!;]\s+)(?:me gusta|me gusto|no me gusta|no me gusto)\b/u;
-const GENERICO = /^(?:(?:hoy|ayer|anteayer|esta manana|esta tarde|anoche)\s+)?(?:avance|avanzamos|trabaje|trabajamos|continue|continuamos|segui|seguimos|retome|retomamos|termine|terminamos|progrese|progresamos|estuve trabajando|estuvimos trabajando|he avanzado|hemos avanzado|hice cambios|hicimos cambios)(?:\s+(?:un poco|mucho|bastante|algo))?\s+(?:(?:en|con)\s+)?(?:el|la|un|una|este|esta|ese|esa|mi|nuestro|nuestra)\s+(proyecto|documento|informe|actividad|obra)$/u;
+const GENERICO = /^(?:(?:hoy|ayer|anteayer|esta manana|esta tarde|anoche)\s+)?(?:(?:yo|nosotros|nosotras)\s+)?(?:avance|avanzamos|trabaje|trabajamos|continue|continuamos|segui|seguimos|retome|retomamos|termine|terminamos|progrese|progresamos|estuve trabajando|estuvimos trabajando|he estado trabajando|hemos estado trabajando|he avanzado|hemos avanzado|hice cambios|hicimos cambios|hice ajustes|hicimos ajustes|me dedique|nos dedicamos)(?:\s+(?:un poco|mucho|bastante|algo))?\s+(?:(?:en|con|a)\s+)?(?:al|el|la|un|una|este|esta|ese|esa|mi|nuestro|nuestra)\s+(proyecto|documento|informe|actividad|obra)$/u;
 const ACONTECIMIENTO = /^(?:(?:hoy|ayer|anteayer|anoche)\s+)?(?:paso algo|ocurrio algo|sucedio algo|me paso algo|nos paso algo|quiero dejar constancia de lo ocurrido)$/u;
 const POSICION_INCOMPLETA = /^mi (decision|opinion|preferencia)(?: sobre [\p{L}\p{N} -]{1,60})? (?:fue|es)$/u;
-const REFERENTE = /\b(?:proyecto|obra|actividad|documento|informe)\s+(?!de hoy\b|de ayer\b|en cuestion\b|pendiente\b|actual\b)[\p{L}\p{N}][\p{L}\p{N}-]*/iu;
+const REFERENTE = /\b(?:proyecto|obra|actividad|documento|informe)\s+(?:[\p{Lu}\p{N}][\p{L}\p{N}-]+|de(?:l)?\s+(?!hoy\b|ayer\b|esto\b|eso\b|aquello\b)[\p{L}\p{N}][\p{L}\p{N}-]*)/u;
+
+// A demonstrative explicitly affecting a decision or an explicitly unnamed consequential
+// event is not equivalent to merely having an unspecific diary entry. Abstain on truncation alone.
+const VINCULO_INCOMPLETO = /^(?:lo de (?:hoy|ayer|anteayer|anoche)|aquello|eso)\s+(?:cambio|ha cambiado|modifico|hizo cambiar)\s+mi\s+(?:decision|opinion|preferencia|postura|plan|planes)$/u;
+const POSICION_REFERENTE = /^(?:(?:hoy|ayer|anoche)\s+)?(?:he cambiado|cambie|modifique|he modificado)\s+mi\s+(?:opinion|decision|preferencia|postura)\s+(?:sobre|respecto de|respecto a|acerca de)\s+(?:eso|aquello|lo de ayer)$/u;
+const NOTICIA_INCOMPLETA = /^(?:(?:hoy|ayer|anoche)\s+)?(?:recibi|recibimos|me dieron|nos dieron)\s+una noticia\s+(?:y|que)\s+(?:me|nos)\s+hizo\s+cambiar de planes[;,]\s*(?:pero\s+)?no\s+(?:indique|indicamos|especifique|especificamos|explique|explicamos)\s+cual$/u;
+const REUNION_INCOMPLETA = /^lo que (?:hicimos|hice|ocurrio|paso) en (?:aquella|esa) reunion (?:fue|ha sido) (?:importante|decisivo|decisiva|relevante)[;,]\s*(?:pero\s+)?no\s+(?:se identifica|se indica|indique|indicamos|especifique|especificamos)\s+cual$/u;
+const PARTICIPACION_INCOMPLETA = /^(?:(?:hoy|ayer|anoche)\s+)?(?:tuve|he tenido)\s+una\s+(?:intervencion|participacion|aportacion)\s+(?:decisiva|importante|clave|determinante)\s+en\s+[\p{L}\p{N}][\p{L}\p{N} -]{0,100}[;,]\s*pero\s+no\s+(?:explique|indique|especifique|detalle)\s+cual$/u;
+const EXPERIENCIA_ADICIONAL = /^(?:(?:hoy|ayer|anteayer|anoche|esta manana|esta tarde)\s+)?(?:cocine|cocinamos|redacte|redactamos|recibi|recibimos|revise|revisamos|viaje|viajamos|escuche|escuchamos|empece|empezamos|aprendi|aprendimos|me interesa|he cambiado|cambie|modifique|he modificado|me contaron|me dijeron|nos dijeron)\b/u;
+const VERBO_INCOMPLETO = /^(?:(?:hoy|ayer|anoche)\s+)?(?:estoy|estaba|quiero|prefiero|me senti|me siento|decidi|considero|pienso|creo|recibi|empece)$/u;
 
 function confirmada(tracks: readonly CronicaTrack[], id: CronicaTrack["id"]) {
   const t = tracks.find(t => t.id === id);
@@ -41,6 +51,11 @@ function pregunta(id: SugerenciaCronica["id"]): SugerenciaCronica {
     proyecto: { dimension: "contexto", pregunta: "¿A qué proyecto te refieres?" },
     documento: { dimension: "contexto", pregunta: "¿A qué documento te refieres?" },
     actividad: { dimension: "contexto", pregunta: "¿A qué actividad te refieres?" },
+    obra: { dimension: "contexto", pregunta: "¿A qué obra te refieres?" },
+    referente: { dimension: "contexto", pregunta: "¿A qué te refieres?" },
+    noticia: { dimension: "contexto", pregunta: "¿Qué noticia recibiste?" },
+    reunion: { dimension: "contexto", pregunta: "¿A qué reunión te refieres?" },
+    participacion: { dimension: "experiencia", pregunta: "¿En qué consistió tu intervención?" },
     acontecimiento: { dimension: "experiencia", pregunta: "¿Qué ocurrió?" },
     decision: { dimension: "perspectiva", pregunta: "¿Qué decisión quieres dejar registrada?" },
     opinion: { dimension: "perspectiva", pregunta: "¿Qué opinión quieres dejar registrada?" },
@@ -63,6 +78,10 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
   const generico = GENERICO.exec(sentence);
   const acontecimiento = ACONTECIMIENTO.test(sentence);
   const posicion = POSICION_INCOMPLETA.exec(sentence);
+  const vinculo = VINCULO_INCOMPLETO.test(sentence) || POSICION_REFERENTE.test(sentence);
+  const noticia = NOTICIA_INCOMPLETA.test(sentence);
+  const reunion = REUNION_INCOMPLETA.test(sentence);
+  const participacion = PARTICIPACION_INCOMPLETA.test(sentence);
   // A title can contain the missing referent; do not prompt on a potentially answered question.
   // It is not itself evidence of what occurred.
   const title = normalizar(titulo).replace(/[.!?:…]+$/u, "").trim();
@@ -75,15 +94,23 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
     (fecha && (fecha.source === "relato" || (fecha.reportedEvidence && !fecha.reportedProvisional))) ||
     (!generico && REFERENTE.test(raw)) ||
     /\b(?:en|sobre|para|con)\s+\p{Lu}[\p{L}\p{N}-]+/u.test(raw));
-  const experiencia = Boolean(!acontecimiento && !posicion && (confirmada(tracks, "que_pasa") || EXPERIENCIA.test(sentence) || generico));
-  const perspectiva = Boolean(!posicion && !/[¿?"«»“”]/u.test(raw) && !REPARACION.test(norm) && PERSPECTIVA.test(sentence));
+  const experiencia = Boolean(!acontecimiento && !posicion && !participacion && !VERBO_INCOMPLETO.test(sentence) && (confirmada(tracks, "que_pasa") || EXPERIENCIA.test(sentence) || EXPERIENCIA_ADICIONAL.test(sentence) || generico || vinculo || noticia || reunion));
+  const perspectiva = Boolean(!posicion && !/[¿?"«»“”]/u.test(raw) && !REPARACION.test(norm) && (PERSPECTIVA.test(sentence) || POSICION_REFERENTE.test(sentence) || VINCULO_INCOMPLETO.test(sentence)));
   base.dimensiones.contexto = contextoReferido ? "SATISFECHO" : (experiencia || reservado ? "NO_NECESARIO" : "INDETERMINADO");
   base.dimensiones.experiencia = experiencia ? "SATISFECHO" : reservado ? "NO_NECESARIO" : "INDETERMINADO";
   base.dimensiones.perspectiva = perspectiva ? "SATISFECHO" : experiencia || reservado ? "NO_NECESARIO" : "INDETERMINADO";
   if (abstener || tituloPuedeAclarar) return base;
   if (generico) {
-    const id = generico[1] === "proyecto" ? "proyecto" : ["documento", "informe"].includes(generico[1]) ? "documento" : "actividad";
+    const id = generico[1] === "proyecto" ? "proyecto" : ["documento", "informe"].includes(generico[1]) ? "documento" : generico[1] === "obra" ? "obra" : "actividad";
     base.sugerencia = pregunta(id);
+  } else if (participacion) {
+    base.sugerencia = pregunta("participacion");
+  } else if (noticia) {
+    base.sugerencia = pregunta("noticia");
+  } else if (reunion) {
+    base.sugerencia = pregunta("reunion");
+  } else if (vinculo) {
+    base.sugerencia = pregunta("referente");
   } else if (acontecimiento) {
     base.sugerencia = pregunta("acontecimiento");
   } else if (posicion) {
@@ -102,7 +129,7 @@ export function transicionarSugerenciaCronica(
   puedeMostrar: boolean,
   descartar = false,
 ): { memoria: MemoriaSugerenciaCronica; visible: SugerenciaCronica | null } {
-  if (memoria.cerrada || descartar || (memoria.ofrecida !== null && sugerencia?.id !== memoria.ofrecida)) {
+  if (memoria.cerrada || descartar || (memoria.ofrecida !== null && (!puedeMostrar || sugerencia?.id !== memoria.ofrecida))) {
     return { memoria: { ...memoria, cerrada: true, ...(descartar ? { declinada: true } : {}) }, visible: null };
   }
   if (!puedeMostrar || !sugerencia) return { memoria, visible: null };

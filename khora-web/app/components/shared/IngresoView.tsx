@@ -147,8 +147,15 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const guideSuggestion=guideQuiet&&!v.cronicaRecuperada&&!isReviewMode?currentGuide?.visible??null:null;
  const guideMemory=guideOffers.current.get(guideKey);
  useEffect(()=>{
-   if(mode!=="cronica"||!guideCoherent)return;
-   if(!guideQuiet)setGuideRevision(current=>current?.visible?{...current,visible:null}:current);
+   if(mode!=="cronica")return;
+   // An offered question is never reissued after the owner resumes capture, edits its revision or archives.
+   const offered=guideOffers.current.get(guideKey);
+   const changed=guideRevision?.key===guideKey&&(guideRevision.text!==v.texto||guideRevision.title!==v.titulo);
+   if(offered?.ofrecida&&(!guideQuiet||!guideCoherent||changed)){
+     guideOffers.current.set(guideKey,{...offered,cerrada:true});
+     setGuideRevision(current=>current?.visible?{...current,visible:null}:current);
+   }
+   if(!guideCoherent)return;
    const timer=setTimeout(()=>{
      let result=guiaCronicaBasica();
      try{result=analizarGuiaCronica(v.texto,v.titulo,v.cronicaChecklist);}catch{/* guidance never blocks capture */}
@@ -180,11 +187,11 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
    <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div></div>
    <p>Registra lo que quieras conservar. Las pistas orientan, nunca condicionan el archivo.</p>
-   <ul className={s.cronicaGuide} aria-label="Orientación autobiográfica">
+   <ul className={s.cronicaGuide} aria-label="Orientación autobiográfica" data-analysis-current={currentGuide?"true":"false"}>
     {([["contexto","Contexto"],["experiencia","Experiencia"],["perspectiva","Perspectiva"]] as const).map(([id,label])=>{
       const rawStatus=guia.dimensiones[id];
       // Silence a declined question and never demand attention during active speech.
-      const status=rawStatus==="PENDIENTE_UTIL"&&guia.sugerencia?.dimension===id&&guideMemory?.declinada&&guideMemory.ofrecida===guia.sugerencia.id?"NO_NECESARIO":rawStatus==="PENDIENTE_UTIL"&&!guideQuiet?"INDETERMINADO":rawStatus;
+      const status=rawStatus==="PENDIENTE_UTIL"&&guia.sugerencia?.dimension===id&&guideMemory?.declinada&&guideMemory.ofrecida===guia.sugerencia.id?"NO_NECESARIO":rawStatus==="PENDIENTE_UTIL"&&!guideSuggestion?"INDETERMINADO":rawStatus;
       const stateLabel=status==="SATISFECHO"?"Satisfecho":status==="NO_NECESARIO"?"No necesario":status==="PENDIENTE_UTIL"?"Por aclarar":"Sin determinar";
       return <li key={id} data-cronica-dimension={id} data-state={status} className={status==="PENDIENTE_UTIL"?s.guideAttention:s.guideQuiet}>
        <strong>{label}</strong><span aria-label={label+": "+stateLabel}>{status==="SATISFECHO"?<I.Check size={16} aria-hidden/>:status==="NO_NECESARIO"?<span aria-hidden>—</span>:status==="PENDIENTE_UTIL"?<span>Por aclarar</span>:<span aria-hidden>·</span>}</span>

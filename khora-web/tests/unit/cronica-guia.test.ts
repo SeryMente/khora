@@ -63,7 +63,10 @@ test("una sugerencia no solicitada, nunca durante captura activa ni después de 
   assert.equal(speaking.memoria.ofrecida,null);
   const pause = transicionarSugerenciaCronica(speaking.memoria,q,true);
   assert.equal(pause.visible?.id,"proyecto");
-  assert.equal(transicionarSugerenciaCronica(pause.memoria,q,false).visible,null);
+  const resumed=transicionarSugerenciaCronica(pause.memoria,q,false);
+  assert.equal(resumed.visible,null);
+  assert.equal(resumed.memoria.cerrada,true);
+  assert.equal(transicionarSugerenciaCronica(resumed.memoria,q,true).visible,null);
   const resolved = transicionarSugerenciaCronica(pause.memoria,null,true);
   assert.equal(resolved.memoria.cerrada,true);
   assert.equal(transicionarSugerenciaCronica(resolved.memoria,second,true).visible,null);
@@ -79,4 +82,33 @@ test("perspectiva no se atribuye a partir de una cita o una voz ajena", () => {
     assert.notEqual(analizarGuiaCronica(t).dimensiones.perspectiva, "SATISFECHO");
     assert.equal(analizarGuiaCronica(t).sugerencia,null);
   }
+});
+
+test("referentes ausentes materialmente ligados a una experiencia o decisión",()=>{
+  const cases=[
+    ["Hicimos ajustes en el informe.","documento"],
+    ["Me dediqué al proyecto.","proyecto"],
+    ["He estado trabajando en el documento.","documento"],
+    ["Yo avancé bastante en el proyecto.","proyecto"],
+    ["Avanzamos en la obra.","obra"],
+    ["Aquello cambió mi decisión.","referente"],
+    ["Cambié mi postura respecto a eso.","referente"],
+    ["Recibimos una noticia que nos hizo cambiar de planes; no especifiqué cuál.","noticia"],
+    ["Tuve una aportación clave en Aurora, pero no indiqué cuál.","participacion"],
+    ["Lo que hicimos en esa reunión fue relevante; no especifiqué cuál.","reunion"],
+  ] as const;
+  for(const [t,id] of cases)assert.equal(analizarGuiaCronica(t).sugerencia?.id,id,t);
+});
+test("la mera falta de precisión o un fragmento interrumpido no justifican una intervención",()=>{
+  for(const t of [
+    "Empecé a escribir una carta y...",
+    "Tuve una aportación clave en Aurora, pero no voy a detallarla.",
+    "Recibimos una noticia, pero prefiero no contar cuál.",
+    "No sé identificar cuál fue la reunión.",
+    "Aquello cambió mi decisión, no viene al caso.",
+    "En aquella reunión decidimos cambiar de local.",
+    "Estuvimos trabajando en el proyecto de restauración de muebles.",
+  ])assert.equal(analizarGuiaCronica(t).sugerencia,null,t);
+  assert.notEqual(analizarGuiaCronica("Estoy...").dimensiones.experiencia,"SATISFECHO");
+  assert.equal(analizarGuiaCronica("Avancé en el proyecto. Prefiero reservarlo.").sugerencia,null);
 });

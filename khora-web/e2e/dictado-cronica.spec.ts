@@ -465,8 +465,13 @@ test("MB-DIC-01: guía principal de tres dimensiones, sugerencia reversible y ar
   await editor.fill("Avancé en el proyecto Aurora.");
   await expect(prompt).toHaveCount(0);
   await expect(dim("contexto")).toHaveAttribute("data-state","SATISFECHO");
+  await editor.fill("Avancé en el proyecto.");
+  await expect(panel.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(dim("contexto")).toHaveAttribute("data-state","INDETERMINADO");
+  await expect(prompt).toHaveCount(0);
   await editor.fill("Pasó algo.");
-  await expect(dim("experiencia")).toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(panel.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(dim("experiencia")).toHaveAttribute("data-state","INDETERMINADO");
   await expect(prompt).toHaveCount(0);
   await fillAndConfirm(page,"No recuerdo cuándo ocurrió.");
   await expect(dim("experiencia")).not.toHaveAttribute("data-state","PENDIENTE_UTIL");
@@ -491,7 +496,8 @@ test("MB-DIC-01: descartar una sugerencia no altera texto ni permite otra",async
   await expect(page.locator('[data-cronica-dimension="contexto"]')).toHaveAttribute("data-state","NO_NECESARIO");
   await expect(editor).toHaveValue("Avancé en el proyecto.");
   await editor.fill("Pasó algo.");
-  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(page.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","INDETERMINADO");
   await expect(suggestion).toHaveCount(0);
 });
 
