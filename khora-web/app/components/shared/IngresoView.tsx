@@ -1,9 +1,10 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as I from "lucide-react";
 import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
+import { analizarGuiaCronica, guiaCronicaBasica, memoriaSugerenciaInicial, transicionarSugerenciaCronica, GUIA_CRONICA_PAUSA_MS, type GuiaCronica, type MemoriaSugerenciaCronica, type SugerenciaCronica } from "@/lib/cronica/guia";
 import { formatearUbicacion, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
 import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
@@ -24,6 +25,9 @@ export type IngresoViewState = {
   ubicando?: boolean;
   ubicacionAviso?: string;
   cronicaChecklist?: CronicaTrack[];
+  cronicaRevisionCoherent?: boolean;
+  cronicaPartial?: string;
+  cronicaRecuperada?: boolean;
   procesando?: boolean;
   finalizando?: boolean;
   organizarComoDialogo?: boolean;
@@ -131,6 +135,43 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const manualCount=(v.cronicaChecklist||[]).filter(t=>getManual(t.id)!==null).length;
  const resolvedCount=(v.cronicaChecklist||[]).filter(t=>{const h=getManual(t.id);return h===null?t.resolved:h>0;}).length;
  const currentManual=manual.job&&manual.job.snapshot.owner===owner&&manual.job.snapshot.sessionId===session&&manual.job.snapshot.text===v.texto&&manual.job.snapshot.title===v.titulo&&manual.job.snapshot.mode===mode?manual.job:null;
+ // The four historical evidence tracks remain a separate diagnostic/feedback surface.
+ // Guide state is revision-scoped and has no effect on archival or persistence.
+ const guideKey=owner&&session?owner+"\0"+session:"";
+ const guideCoherent=v.cronicaRevisionCoherent!==false&&!v.cronicaPartial?.trim();
+ const guideQuiet=!recording&&!v.escuchando&&!v.chromeCaptionActivo&&!locked&&!v.recuperando;
+ const guideOffers=useRef(new Map<string,MemoriaSugerenciaCronica>());
+ const [guideRevision,setGuideRevision]=useState<{key:string;text:string;title:string;tracks:CronicaTrack[]|undefined;guide:GuiaCronica;visible:SugerenciaCronica|null}|null>(null);
+ const currentGuide=mode==="cronica"&&guideCoherent&&guideRevision?.key===guideKey&&guideRevision.text===v.texto&&guideRevision.title===v.titulo&&guideRevision.tracks===v.cronicaChecklist?guideRevision:null;
+ const guia=currentGuide?.guide??guiaCronicaBasica();
+ const guideSuggestion=guideQuiet&&!v.cronicaRecuperada&&!isReviewMode?currentGuide?.visible??null:null;
+ const guideMemory=guideOffers.current.get(guideKey);
+ useEffect(()=>{
+   if(mode!=="cronica")return;
+   // An offered question is never reissued after the owner resumes capture, edits its revision or archives.
+   const offered=guideOffers.current.get(guideKey);
+   const changed=guideRevision?.key===guideKey&&(guideRevision.text!==v.texto||guideRevision.title!==v.titulo);
+   if(offered?.ofrecida&&(!guideQuiet||!guideCoherent||changed)){
+     guideOffers.current.set(guideKey,{...offered,cerrada:true});
+     setGuideRevision(current=>current?.visible?{...current,visible:null}:current);
+   }
+   if(!guideCoherent)return;
+   const timer=setTimeout(()=>{
+     let result=guiaCronicaBasica();
+     try{result=analizarGuiaCronica(v.texto,v.titulo,v.cronicaChecklist);}catch{/* guidance never blocks capture */}
+     const memory=guideOffers.current.get(guideKey)??memoriaSugerenciaInicial();
+     const offer=transicionarSugerenciaCronica(memory,result.sugerencia,!!guideKey&&guideQuiet&&!v.cronicaRecuperada&&!isReviewMode);
+     if(guideKey&&offer.memoria.ofrecida!==null)guideOffers.current.set(guideKey,offer.memoria);
+     setGuideRevision({key:guideKey,text:v.texto,title:v.titulo,tracks:v.cronicaChecklist,guide:result,visible:offer.visible});
+   },GUIA_CRONICA_PAUSA_MS);
+   return ()=>clearTimeout(timer);
+ },[mode,guideKey,guideCoherent,guideQuiet,v.texto,v.titulo,v.cronicaChecklist,v.cronicaRecuperada,isReviewMode]);
+ const omitirGuia=()=>{
+   if(!guideKey||!guideSuggestion)return;
+   const memory=guideOffers.current.get(guideKey)??memoriaSugerenciaInicial();
+   guideOffers.current.set(guideKey,transicionarSugerenciaCronica(memory,guideSuggestion,false,true).memoria);
+   setGuideRevision(current=>current?.key===guideKey?{...current,visible:null}:current);
+ };
  return <main data-ui-id="ingreso.container" className={s.studio}>
   <header className={s.heading}>
    <div><p className={s.eyebrow}>ESPACIO DE CAPTURA</p><div className={s.feedbackTitleRow}><h1>Ingreso</h1>{fb("pantalla")}</div><p className={s.subtitle}>Dale espacio a lo que piensas.{owner&&<span className={s.srOnly}> Los pequeños puntos junto a los controles permiten aportar retroalimentación privada.</span>}</p></div>
@@ -144,8 +185,26 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
   </div>
   {mode==="verbatim_ocp"&&<p className={s.verbatimHint}>Instrucciones literales para los frentes de trabajo de OCP. Se archivan como Verbatim OCP, sin activar la publicación de Crónica ni enviar instrucciones a OCP.</p>}
   {v.mode==="cronica"&&<section className={s.cronicaPanel} data-ui-id="ingreso.cronica-checklist" aria-label="Checklist de Crónica">
-   <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div><span>{resolvedCount}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional&&getManual(track.id)===null)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional&&getManual(track.id)===null).length} provisionales</>}{manualCount>0&&<> · {manualCount} manuales</>}</span></div>
-   <p>Fecha y hora de captura automáticas. Las pistas se recalculan al dictar o editar. Marca o desmarca directamente; el pequeño punto abre su comentario. Las marcas corresponden a esta revisión y no bloquean el archivo.</p>
+   <div className={s.cronicaHeading}><div className={s.feedbackTitleRow}><h2>Crónica</h2>{fb("cronica")}</div></div>
+   <p>Registra lo que quieras conservar. Las pistas orientan, nunca condicionan el archivo.</p>
+   <ul className={s.cronicaGuide} aria-label="Orientación autobiográfica" data-analysis-current={currentGuide?"true":"false"}>
+    {([["contexto","Contexto"],["experiencia","Experiencia"],["perspectiva","Perspectiva"]] as const).map(([id,label])=>{
+      const rawStatus=guia.dimensiones[id];
+      // Silence a declined question and never demand attention during active speech.
+      const status=rawStatus==="PENDIENTE_UTIL"&&guia.sugerencia?.dimension===id&&guideMemory?.declinada&&guideMemory.ofrecida===guia.sugerencia.id?"NO_NECESARIO":rawStatus==="PENDIENTE_UTIL"&&!guideSuggestion?"INDETERMINADO":rawStatus;
+      const stateLabel=status==="SATISFECHO"?"Satisfecho":status==="NO_NECESARIO"?"No necesario":status==="PENDIENTE_UTIL"?"Por aclarar":"Sin determinar";
+      return <li key={id} data-cronica-dimension={id} data-state={status} className={status==="PENDIENTE_UTIL"?s.guideAttention:s.guideQuiet}>
+       <strong>{label}</strong><span aria-label={label+": "+stateLabel}>{status==="SATISFECHO"?<I.Check size={16} aria-hidden/>:status==="NO_NECESARIO"?<span aria-hidden>—</span>:status==="PENDIENTE_UTIL"?<span>Por aclarar</span>:<span aria-hidden>·</span>}</span>
+      </li>;
+    })}
+   </ul>
+   <div className={s.guideSuggestionSlot}>
+    {guideSuggestion&&<div className={s.guideSuggestion} data-cronica-suggestion role="status"><span>{guideSuggestion.pregunta}</span><button type="button" className={s.quiet} onClick={omitirGuia} aria-label="Omitir sugerencia">Omitir</button></div>}
+   </div>
+   <details className={s.cronicaEvidence} data-cronica-evidence>
+    <summary>Metadatos y evidencia de revisión</summary>
+    <p>Fecha y hora de captura automáticas; datos relatados separados. Evidencia y retroalimentación técnica de esta revisión, sin efecto sobre el archivo.</p>
+    <p><span>{resolvedCount}/4 pistas{(v.cronicaChecklist||[]).some(track=>track.provisional&&getManual(track.id)===null)&&<> · {(v.cronicaChecklist||[]).filter(track=>track.provisional&&getManual(track.id)===null).length} provisionales</>}{manualCount>0&&<> · {manualCount} manuales</>}</span> · Marcas manuales y evidencia técnica opcionales.</p>
    <ul>
         {(v.cronicaChecklist||[]).map(track=>{
       const human=getManual(track.id);
@@ -174,6 +233,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    {owner&&!hasFeedbackSession(session)&&<p role="status">Preparando la sesión de captura para conservar las marcas manuales.</p>}
    {manual.job&&<div className={s.manualStatus} role="status">{manual.sending?"Verificando marca manual…":manual.error||"Marca pendiente de confirmación."}{!manual.sending&&<><button type="button" className={s.quiet} onClick={manual.retry}>Reintentar marca</button><button type="button" className={s.quiet} onClick={manual.discard}>Descartar pendiente</button></>}</div>}
    <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Nombre, relato, dirección y coordenadas son independientes. Al iniciar dictado se intenta ubicar automáticamente; puedes quitar la ubicación. Solo una coincidencia precisa y no ambigua recupera un lugar conocido. Si falta la dirección, se pregunta al archivar y se permite omitirla. No hay rastreo en segundo plano. Las marcas provisionales no certifican el texto definitivo.</p>
+   </details>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
    <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>

@@ -146,3 +146,20 @@
   .feedbackDialog{border-color:CanvasText;box-shadow:none}
 }
 .verbatimHint{font-size:12px;color:var(--studio-muted);margin:0 0 14px;line-height:1.5}
+
+/* MB-DIC-01: stable, non-scoring autobiographical guidance. Legacy evidence is secondary. */
+.cronicaPanel .cronicaGuide{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.cronicaPanel .cronicaGuide li{min-height:42px;align-items:center;justify-content:space-between;padding:7px 10px;gap:5px;transition:none}
+.cronicaGuide li>strong{font-size:13px;font-weight:550;overflow-wrap:anywhere}
+.cronicaGuide li>span{display:flex;align-items:center;flex-shrink:0;font-size:11px}
+.cronicaGuide .guideQuiet{color:var(--studio-muted);border-color:transparent;background:transparent}
+.cronicaGuide .guideAttention{color:var(--khora-ink);border-color:var(--studio-line)}
+.guideSuggestionSlot{min-height:38px;display:flex;align-items:center}
+.guideSuggestion{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;font-size:13px;line-height:1.4}
+.guideSuggestion>span{min-width:0;overflow-wrap:anywhere}
+.guideSuggestion button{flex-shrink:0;min-height:32px}
+.cronicaEvidence{border-top:1px solid var(--studio-line);padding-top:8px;color:var(--studio-muted);font-size:12px}
+.cronicaEvidence>summary{cursor:pointer;min-height:32px;display:list-item;padding:6px 0}
+.cronicaEvidence>summary:focus-visible{outline:2px solid var(--khora-accent,var(--khora-ink));outline-offset:2px}
+.cronicaEvidence>p{margin:4px 0 8px}
+@media(max-width:680px){.cronicaPanel .cronicaGuide{grid-template-columns:repeat(3,minmax(0,1fr))}.cronicaPanel .cronicaGuide li{flex-direction:column;justify-content:center;min-height:56px;padding:6px 3px}.cronicaGuide li>strong{font-size:12px}.guideSuggestionSlot{min-height:56px}}

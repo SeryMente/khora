@@ -54,6 +54,7 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
 
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toHaveCount(0);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toBeVisible();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("1/4 pistas")).toBeVisible();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"] time')).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
@@ -91,6 +92,7 @@ test("UI Crónica incompleta y checkmark desactivado: permite archivar sin autor
   const checkpointSnapshots: any[] = [];
   await openIngreso(page, archiveRequests, checkpointSnapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const toggle = page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)");
   await expect(toggle).toBeChecked();
   await toggle.uncheck();
@@ -130,6 +132,7 @@ test("UI Crónica natural: actualización y revocación inmediata durante edici�
   const snapshots: any[] = [];
   await openIngreso(page, archiveRequests, snapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
   const row=(label:string)=>panel.locator("li").filter({has:page.getByText(label,{exact:true})});
@@ -150,6 +153,7 @@ test("UI Crónica natural: actualización y revocación inmediata durante edici�
 test("UI Crónica: cada pista muestra suficiencia progresiva reversible", async ({page})=>{
   await openIngreso(page,[],[]);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   const moment=page.getByRole("meter",{name:"Momento: suficiencia"});
   const place=page.getByRole("meter",{name:"Lugar: suficiencia"});
@@ -186,6 +190,7 @@ test.describe("Crónica ASR sintético",()=>{
     await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
     await openIngreso(page,[],[]);
     await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    await page.locator("[data-cronica-evidence] summary").click();
     await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
     await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText("Micrófono activo");
     const field=page.getByRole("textbox",{name:"Texto de la captura"});
@@ -225,6 +230,7 @@ test.describe("Crónica ASR sintético",()=>{
     await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
     await openIngreso(page,[],[]);
     await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    await page.locator("[data-cronica-evidence] summary").click();
     await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
     await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText("Micrófono activo");
     const field=page.getByRole("textbox",{name:"Texto de la captura"});
@@ -259,6 +265,7 @@ test.describe("Crónica ASR sintético",()=>{
     const snapshots:any[]=[];
     await openIngreso(page,[],snapshots);
     await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+    await page.locator("[data-cronica-evidence] summary").click();
     const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]'),editor=page.getByRole("textbox",{name:"Texto de la captura"});
     const row=(label:string)=>panel.locator("li").filter({has:page.getByText(label,{exact:true})});
     const timestamp=await panel.locator("time").getAttribute("datetime");
@@ -285,6 +292,7 @@ test.describe("Crónica ASR sintético",()=>{
 test("UI Crónica: test real sin puntuación, estado de interfaz no invalida el relato",async({page})=>{
   await openIngreso(page,[],[]);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const editor=page.getByRole("textbox",{name:"Texto de la captura"});
   await editor.fill("Esta es una grabación de prueba auténtica para el modo dictado me encuentro en cv Centro Vecinal fila 2 y no no se marcó el lugar son las 8:24 de la mañana empieza el turno aunque un poco tarde me siento animado me siento bien aunque fastidiado al mismo tiempo y no se marcó el campo momento");
   const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
@@ -331,6 +339,7 @@ test("Crónica: editar nombre y localizar dispositivo conserva metadato privado 
   const archiveRequests:any[]=[],snapshots:any[]=[];
   await openIngreso(page,archiveRequests,snapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const name=page.getByRole("textbox",{name:"Nombre del lugar"});
   await name.fill("Biblioteca sintética");
   await page.getByRole("button",{name:"Ubicar (dispositivo o IPv4)",exact:true}).click();
@@ -353,6 +362,7 @@ test("Crónica: si ubicación del dispositivo falla, consulta aproximación IPv4
     requests++;await route.fulfill({json:{position:{source:"ipv4",observedAt:"2026-12-07T10:00:00Z",city:"Ciudad sintética",region:"QUE",country:"MX"}}});
   });
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await page.getByRole("button",{name:"Ubicar (dispositivo o IPv4)",exact:true}).click();
   await expect(page.getByText("Ubicación IPv4 aproximada obtenida; puede corresponder a un proxy o VPN.",{exact:true})).toBeVisible();
   await expect.poll(()=>snapshots.some(s=>s.cronicaLugar?.position?.source==="ipv4")).toBe(true);
@@ -368,6 +378,7 @@ test("Crónica: inicio del dictado reconoce nombre y dirección sin copiar coord
   const snapshots:any[]=[];await openIngreso(page,[],snapshots);
   await page.route("**/api/dictado/lugares",async route=>route.fulfill({json:{places:[{id:"e88c02c1-e013-4c59-a9ee-c4b4e486a832",name:"Biblioteca sintética",anchor:{latitude:20,longitude:-100,accuracyM:9},address:"Calle sintética 12"}]}}));
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
   await expect(page.getByRole("textbox",{name:"Nombre del lugar"})).toHaveValue("Biblioteca sintética");
   await expect(page.getByRole("textbox",{name:"Dirección exacta"})).toHaveValue("Calle sintética 12");
@@ -376,6 +387,7 @@ test("Crónica: inicio del dictado reconoce nombre y dirección sin copiar coord
 test("Crónica: pregunta dirección antes de archivar; cancelar no bloquea ni inventa dato",async({page})=>{
   const requests:any[]=[],snapshots:any[]=[];await openIngreso(page,requests,snapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await fillAndConfirm(page,"Crónica sintética de prueba.");
   let asked=false;page.once("dialog",async d=>{asked=true;expect(d.message()).toContain("dirección exacta");expect(requests.length).toBe(0);await d.dismiss();});
   await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
@@ -385,6 +397,7 @@ test("Crónica: pregunta dirección antes de archivar; cancelar no bloquea ni in
 test("Crónica: dirección aportada al archivar se conserva en checkpoint y payload privado",async({page})=>{
   const requests:any[]=[],snapshots:any[]=[];await openIngreso(page,requests,snapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   await fillAndConfirm(page,"Crónica sintética de prueba.");
   page.once("dialog",async d=>d.accept("Calle sintética 44, localidad"));
   await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
@@ -402,6 +415,7 @@ test(`Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar
     return route.fulfill({json:{status:"sugerida",suggestion:{source:"geoapify",value:"Calle sintética 42, ciudad",positionAt:body.positionAt}}});
   });
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("[data-cronica-evidence] summary").click();
   const consent=page.getByRole("checkbox",{name:"Autorizar búsqueda de dirección con Geoapify"});await expect(consent).not.toBeChecked();
   await page.getByRole("button",{name:"Ubicar (dispositivo o IPv4)",exact:true}).click();
   await expect(page.getByText("Ubicación del dispositivo obtenida.",{exact:true})).toBeVisible();
@@ -428,3 +442,115 @@ test(`Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar
   expect(snapshots.some(s=>s.cronicaLugar?.suggestedAddress?.value==="Calle sintética 42, ciudad")).toBe(true);
 });
 }
+
+test("MB-DIC-01: guía principal de tres dimensiones, sugerencia reversible y archivo sin requisito adicional",async({page})=>{
+  const requests:any[]=[];
+  await openIngreso(page,requests,[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const panel=page.locator('[data-ui-id="ingreso.cronica-checklist"]');
+  const detail=panel.locator("[data-cronica-evidence]");
+  const dim=(id:string)=>panel.locator('[data-cronica-dimension="'+id+'"]');
+  const prompt=panel.locator("[data-cronica-suggestion]");
+  await expect(panel.locator("[data-cronica-dimension]")).toHaveCount(3);
+  await expect(detail).not.toHaveAttribute("open","");
+  await expect(panel.getByText("Momento",{exact:true})).toBeHidden();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  await editor.fill("Hoy descansé.");
+  await expect(dim("experiencia")).toHaveAttribute("data-state","SATISFECHO");
+  await expect(dim("perspectiva")).toHaveAttribute("data-state","NO_NECESARIO");
+  await expect(prompt).toHaveCount(0);
+  await editor.fill("Avancé en el proyecto.");
+  await expect(dim("contexto")).toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(prompt).toContainText("¿A qué proyecto te refieres?");
+  await editor.fill("Avancé en el proyecto Aurora.");
+  await expect(prompt).toHaveCount(0);
+  await expect(dim("contexto")).toHaveAttribute("data-state","SATISFECHO");
+  await editor.fill("Avancé en el proyecto.");
+  await expect(panel.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(dim("contexto")).toHaveAttribute("data-state","INDETERMINADO");
+  await expect(prompt).toHaveCount(0);
+  await editor.fill("Pasó algo.");
+  await expect(panel.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(dim("experiencia")).toHaveAttribute("data-state","INDETERMINADO");
+  await expect(prompt).toHaveCount(0);
+  await fillAndConfirm(page,"No recuerdo cuándo ocurrió.");
+  await expect(dim("experiencia")).not.toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(prompt).toHaveCount(0);
+  await page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)").uncheck();
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await expect(page.getByText("Captura archivada",{exact:true})).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].texto).toBe("No recuerdo cuándo ocurrió.");
+  expect(requests[0].autoPublish).toBe(false);
+});
+
+test("MB-DIC-01: descartar una sugerencia no altera texto ni permite otra",async({page})=>{
+  await openIngreso(page,[],[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  const suggestion=page.locator("[data-cronica-suggestion]");
+  await editor.fill("Avancé en el proyecto.");
+  await expect(suggestion).toContainText("¿A qué proyecto te refieres?");
+  await page.getByRole("button",{name:"Omitir sugerencia"}).click();
+  await expect(suggestion).toHaveCount(0);
+  await expect(page.locator('[data-cronica-dimension="contexto"]')).toHaveAttribute("data-state","NO_NECESARIO");
+  await expect(editor).toHaveValue("Avancé en el proyecto.");
+  await editor.fill("Pasó algo.");
+  await expect(page.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","INDETERMINADO");
+  await expect(suggestion).toHaveCount(0);
+});
+
+test("MB-DIC-01: una insuficiencia clara no interrumpe una captura ASR activa (sintético)",async({page})=>{
+  await page.addInitScript(()=>{
+    const w=window as any;const lab=w.__guiaASR={instances:[] as any[]};
+    class Recognition{
+      active=false;
+      onstart?:()=>void;onend?:()=>void;onresult?:(e:any)=>void;
+      constructor(){lab.instances.push(this);}
+      start(){this.active=true;setTimeout(()=>this.onstart?.(),0);}
+      stop(){this.active=false;setTimeout(()=>this.onend?.(),0);}
+      abort(){this.stop();}
+    }
+    w.SpeechRecognition=w.webkitSpeechRecognition=Recognition;
+  });
+  await page.route("**/api/eventos",route=>route.fulfill({json:{ok:true,results:[]}}));
+  await openIngreso(page,[],[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator('[data-ui-id="ingreso.btn-iniciar"]').click();
+  await expect(page.locator('[data-ui-id="ingreso.status-listening"]')).toContainText("Micrófono activo");
+  await page.evaluate(()=>{
+    const recognition=[...(window as any).__guiaASR.instances].reverse().find((r:any)=>r.active);
+    if(!recognition)throw Error("recognizer unavailable");
+    const result:any=[{transcript:"Avancé en el proyecto.",confidence:1}];result.isFinal=true;
+    recognition.onresult?.({resultIndex:0,results:[result]});
+  });
+  await expect(page.getByRole("textbox",{name:"Texto de la captura"})).toHaveValue("Avancé en el proyecto.");
+  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","SATISFECHO");
+  await expect(page.locator("[data-cronica-suggestion]")).toHaveCount(0);
+  await expect(page.locator('[data-cronica-dimension="contexto"]')).not.toHaveAttribute("data-state","PENDIENTE_UTIL");
+});
+
+test("MB-DIC-01 RQ02: orientación de relato natural, corrección y archivo libre",async({page})=>{
+  const requests:any[]=[];
+  await openIngreso(page,requests,[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  const suggestion=page.locator("[data-cronica-suggestion]");
+  const text="En el ensayo del grupo intervine de una manera distinta. Quiero registrar cuál fue mi aportación.";
+  await editor.fill(text);
+  await expect(suggestion).toContainText("¿En qué consistió tu intervención?");
+  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(editor).toHaveValue(text);
+  const resolved="En el ensayo del grupo propuse cambiar el ritmo de la segunda estrofa.";
+  await editor.fill(resolved);
+  await expect(suggestion).toHaveCount(0);
+  await expect(page.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await fillAndConfirm(page,resolved);
+  await page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)").uncheck();
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await expect(page.getByText("Captura archivada",{exact:true})).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].texto).toBe(resolved);
+  expect(requests[0].autoPublish).toBe(false);
+});
