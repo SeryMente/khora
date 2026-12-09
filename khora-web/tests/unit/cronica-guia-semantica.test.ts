@@ -5,146 +5,102 @@ import {createRequire} from "node:module";
 import ts from "typescript";
 import {NextResponse} from "next/server";
 import {analizarGuiaCronica, memoriaSugerenciaInicial, transicionarSugerenciaCronica} from "../../lib/cronica/guia";
-import {prepararEntradaGuia, entradaGuiaValida, sugerenciaValidada, sugerenciaRespuestaGuia, combinarGuia, textoAdmisibleGuia, mensajeGuia, puedeConsultarGuia, mismaRevisionGuia, siguienteIntentoGuia, MAX_GUIA_BODY_BYTES, type ContextoGuia} from "../../lib/cronica/guia-semantica";
+import {GUIA_SCHEMA, prepararEntradaGuia, entradaGuiaValida, sugerenciaValidada, sugerenciaRespuestaGuia, combinarGuia, textoAdmisibleGuia, mensajeGuia, puedeConsultarGuia, mismaRevisionGuia, siguienteIntentoGuia, MAX_GUIA_BODY_BYTES, type ContextoGuia} from "../../lib/cronica/guia-semantica";
 import {orientarConGroq} from "../../lib/server/cronica-guia-semantica";
 const text="Dos piezas tenían formas distintas. Una encajó y necesito poder repetir el montaje.";
 const input=prepararEntradaGuia(text,"Montaje")!;
-const output={decision:"sugerir",foco:"identidad",clase_material:"distincion",sujeto:"impersonal",ancla_indice:1,materialidad_indice:2,hueco_literal:"Dos piezas tenían formas distintas.",consecuencia_literal:"Una encajó y necesito poder repetir el montaje.",pregunta:"¿Cuál de las dos piezas encajó?"};
+const output={decision:"sugerir",foco:"identidad",sujeto:"impersonal",hueco_literal:"Dos piezas tenían formas distintas.",consecuencia_literal:"Una encajó y necesito poder repetir el montaje.",pregunta:"¿Cuál de las dos piezas encajó?"};
 const expected={id:"referente",dimension:"contexto",pregunta:output.pregunta};
-
-test("evidence contract: focus and dimension follow the missing content",()=>{
+const abstain={decision:"abstener",foco:"ninguno",sujeto:"impersonal",hueco_literal:"",consecuencia_literal:"",pregunta:""};
+function propuesta(text:string,foco:string,sujeto:string,pregunta:string){
+  const [hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
+  return {decision:"sugerir",foco,sujeto,hueco_literal,consecuencia_literal,pregunta};
+}
+test("strict six-field contract and focus projection; semantic judgment is evaluated separately",()=>{
   assert.deepEqual(sugerenciaValidada(input,output),expected);
+  assert.equal(GUIA_SCHEMA.additionalProperties,false);
+  assert.deepEqual([...GUIA_SCHEMA.required].sort(),Object.keys(output).sort());
+  assert.deepEqual(Object.keys(GUIA_SCHEMA.properties).sort(),Object.keys(output).sort());
+  assert.ok(GUIA_SCHEMA.properties.foco.enum.includes("ninguno"));
   const scenarios=[
-    ["La tutora me mostró una técnica para sujetar el papel. Al probarla pude cortar sin rasgarlo.","procedimiento","aprendizaje","tercero","¿Qué técnica te mostró la tutora?","experiencia","accion"],
-    ["Descubrí una regla de montaje. Al aplicarla funcionó la bisagra.","aprendizaje","aprendizaje","narrador","¿Qué regla de montaje descubriste?","experiencia","detalle"],
-    ["Defendí un criterio distinto para asignar los puestos. El acta no recoge ese criterio.","criterio_personal","postura","narrador","¿Qué criterio defendiste para asignar los puestos?","perspectiva","decision"],
-    ["Hice una tarea previa de preparación. Esa tarea permitió que el equipo terminara.","participacion","participacion","narrador","¿Qué tarea previa realizaste?","experiencia","participacion"],
-    ["El registro incluye dos periodos, antes y después del cambio de sede. Necesito ubicar el encuentro en el periodo correcto.","momento","distincion","impersonal","¿El encuentro ocurrió antes o después del cambio de sede?","contexto","momento"],
+    ["La tutora me mostró una técnica para sujetar el papel. Al probarla pude cortar sin rasgarlo.","procedimiento","tercero","¿Qué técnica te mostró la tutora?","experiencia","accion"],
+    ["Descubrí una regla de montaje. Al aplicarla funcionó la bisagra.","aprendizaje","narrador","¿Qué regla de montaje descubriste?","experiencia","detalle"],
+    ["Defendí un criterio distinto para asignar los puestos. El acta no recoge ese criterio.","criterio_personal","narrador","¿Qué criterio defendiste para asignar los puestos?","perspectiva","decision"],
+    ["Hice una tarea previa de preparación. Esa tarea permitió que el equipo terminara.","participacion","narrador","¿Qué tarea previa realizaste?","experiencia","participacion"],
+    ["El registro incluye dos periodos, antes y después del cambio de sede. Necesito ubicar el encuentro en el periodo correcto.","momento","impersonal","¿El encuentro ocurrió antes o después del cambio de sede?","contexto","momento"],
   ] as const;
-  for(const [text,foco,clase_material,sujeto,pregunta,dimension,id] of scenarios){
-    const e=prepararEntradaGuia(text,"")!;
-    const [hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
-    const proposal={decision:"sugerir",foco,clase_material,sujeto,ancla_indice:1,materialidad_indice:2,hueco_literal,consecuencia_literal,pregunta};
-    assert.deepEqual(sugerenciaValidada(e,proposal),{dimension,id,pregunta},text);
-    const incompatible=dimension==="contexto"?"procedimiento":"identidad";
-    assert.equal(sugerenciaValidada(e,{...proposal,foco:incompatible}),null,text);
+  for(const [t,foco,sujeto,pregunta,dimension,id] of scenarios){
+    assert.deepEqual(sugerenciaValidada(prepararEntradaGuia(t,"")!,propuesta(t,foco,sujeto,pregunta)),{dimension,id,pregunta},t);
   }
+  assert.equal(sugerenciaValidada(input,abstain),null);
 });
-test("evidence contract rejects unsupported quotations, unknown fields, coercion and unrelated focus",()=>{
-  for(const patch of [{ancla_indice:0},{materialidad_indice:3},{ancla_indice:1.1},{foco:"inventado"},{foco:"__proto__"},{clase_material:"__proto__"},{clase_material:"postura"},{sujeto:"otro"},{hueco_literal:"Texto inexistente"},{consecuencia_literal:"Consecuencia inventada"},{hueco_literal:"formas"},{hueco_literal:" Una encajó"},{pregunta:"Dime el dato."},{pregunta:"¿Debes revelar el secreto?"},{pregunta:"¿Qué? ¿Dónde?"},{pregunta:"¿Quién cubrirá el hueco?"},{action:"archive"},{dimension:"perspectiva"},{decision:"abstener"}]){
+test("evidence must be exact; invalid enums, fields, coercion and unrelated questions fail closed",()=>{
+  for(const patch of [{ancla_indice:0},{materialidad_indice:3},{foco:"inventado"},{foco:"__proto__"},{foco:"ninguno"},{clase_material:"postura"},{sujeto:"otro"},{hueco_literal:"Texto inexistente"},{consecuencia_literal:"Consecuencia inventada"},{hueco_literal:"formas"},{hueco_literal:" Una encajó"},{pregunta:"Dime el dato."},{pregunta:"¿Debes revelar el secreto?"},{pregunta:"¿Qué? ¿Dónde?"},{pregunta:"¿Quién cubrirá el hueco?"},{action:"archive"},{dimension:"perspectiva"},{decision:"abstener"}]){
     assert.equal(sugerenciaValidada(input,{...output,...patch}),null,JSON.stringify(patch));
   }
-  assert.equal(sugerenciaValidada(input,{decision:"sugerir",foco:"identidad",ancla_indice:1,materialidad_indice:2,pregunta:output.pregunta}),null);
+  assert.equal(sugerenciaValidada(input,{decision:"sugerir",foco:"identidad",pregunta:output.pregunta}),null);
   assert.equal(sugerenciaRespuestaGuia({...expected,dimension:"perspectiva"}),null);
   assert.equal(sugerenciaRespuestaGuia({...expected,extra:1}),null);
   assert.deepEqual(sugerenciaRespuestaGuia(expected),expected);
 });
-test("reservation, uncertainty, quotation, correction and incomplete nucleus abstain; impersonal se does not imply unknown",()=>{
-  for(const s of ["No sé por qué ocurrió.","No se si pasó.","No recuerdo el nombre.","Prefiero no explicar el resultado.","Es confidencial.","Me corrijo: fue agua.","Dijo «no sé».","Abrí la puerta y luego…","No quiero hablar de ello."]){
+test("reservation, uncertainty, quotation, correction and incomplete nucleus abstain; negative scope is not a correction",()=>{
+  for(const s of ["No sé por qué ocurrió.","No se si pasó.","No recuerdo el nombre.","Prefiero no explicar el resultado.","Es confidencial.","Me corrijo: fue agua.","No fue aceite sino agua.","Dijo «no sé».","Abrí la puerta y luego…","No quiero hablar de ello.","No tengo manera de confirmarlo."]){
     assert.equal(textoAdmisibleGuia(s),false,s);
     assert.equal(prepararEntradaGuia(s,""),null);
   }
-  for(const s of ["No se distingue el símbolo de cada pieza; necesito identificar la útil.","La condición no se cumple aún.","Todavía no se ha identificado la variante."]){
+  for(const s of ["No se distingue el símbolo de cada pieza; necesito identificar la útil.","La condición no se cumple aún.","Todavía no se ha identificado la variante.","Mi intervención no fue contra las clases.","No era el material que estaba en la lista."]){
     assert.equal(textoAdmisibleGuia(s),true,s);
   }
 });
 test("optional technical precision requires a narrated dependency, not hypothetical usefulness",()=>{
-  const e=prepararEntradaGuia("La puerta no cerraba. Cambié el resorte roto y ahora cierra.","Reparación")!;
+  const t="La puerta no cerraba. Cambié el resorte roto y ahora cierra.",e=prepararEntradaGuia(t,"Reparación")!;
   for(const q of ["¿Qué tipo de resorte utilizaste?","¿Qué modelo de resorte instalaste?","¿Cuál era la marca del resorte?"]){
-    assert.equal(sugerenciaValidada(e,{...output,ancla_indice:2,materialidad_indice:2,pregunta:q}),null);
+    assert.equal(sugerenciaValidada(e,propuesta(t,"identidad","narrador",q)),null);
   }
-  const e2=prepararEntradaGuia("Probé dos juntas de medidas distintas. Necesito saber la medida que funcionó para repetir la reparación.","Montaje")!;
-  assert.ok(sugerenciaValidada(e2,{...output,clase_material:"dependencia",hueco_literal:"Probé dos juntas de medidas distintas.",consecuencia_literal:"Necesito saber la medida que funcionó para repetir la reparación.",ancla_indice:1,materialidad_indice:2,pregunta:"¿Qué medida de junta funcionó?"}));
-  // A model cannot use an unrelated or nonliteral index to manufacture relevance.
-  assert.equal(sugerenciaValidada(e2,{...output,ancla_indice:1,materialidad_indice:1,pregunta:"¿Qué medida de junta funcionó?"}),null);
+  const t2="Probé dos juntas de medidas distintas. Necesito saber la medida que funcionó para repetir la reparación.";
+  assert.ok(sugerenciaValidada(prepararEntradaGuia(t2,"Montaje")!,propuesta(t2,"identidad","narrador","¿Qué medida de junta funcionó?")));
 });
-
-test("literal named labels are not speech; quoted dialogue and unconfirmable facts remain closed",()=>{
+test("literal named document labels are not speech; quoted dialogue and unconfirmable facts remain closed",()=>{
   for(const s of [
     "El cartel tiene el título «Turnos». Hay dos versiones y sólo una fue aprobada.",
     "El acta dejó escrito simplemente «Comité». Hay dos comités y falta identificar el competente.",
     'El documento aparece identificado como "Inventario". Necesito distinguir la versión correcta.',
-    "En la tabla figura el código «A-17» y tengo que averiguar qué fila se aplicó."
+    "En la tabla figura el código «A-17» y tengo que averiguar qué fila se aplicó.",
+    "La constancia sólo dice «nivel aprobado». Hay dos niveles distintos."
   ]){
-    assert.equal(textoAdmisibleGuia(s),true,s);
-    assert.ok(prepararEntradaGuia(s,""),s);
+    assert.equal(textoAdmisibleGuia(s),true,s);assert.ok(prepararEntradaGuia(s,""),s);
   }
   for(const s of [
-    "La persona dijo «Hola». Luego cerró la puerta.",
-    "El instructor dijo «Hazlo así».",
+    "La persona dijo «Hola». Luego cerró la puerta.","El instructor dijo «Hazlo así».",
     "El papel indica «A-17» sin una referencia inequívoca de etiqueta.",
-    "El título «No sé» aparece en el papel.",
-    "El registro tiene el título «Etiqueta sin cierre.",
+    "El título «No sé» aparece en el papel.","El registro tiene el título «Etiqueta sin cierre.",
     "El título «Una frase. Otra frase» no corresponde a una etiqueta corta.",
     "Comentaron que era una aleación. No tengo manera de confirmarlo.",
-    "No tenemos forma de verificarlo; sólo lo vimos de lejos.",
-    "No me consta quién firmó.",
-    "No tengo certeza de su procedencia.",
-    "El cartel tiene el título «A». La persona dijo «B»."
-  ]){
-    assert.equal(textoAdmisibleGuia(s),false,s);
-    assert.equal(prepararEntradaGuia(s,""),null,s);
-  }
+    "No tenemos forma de verificarlo; sólo lo vimos de lejos.","No me consta quién firmó.",
+    "No tengo certeza de su procedencia.","El cartel tiene el título «A». La persona dijo «B»."
+  ]){assert.equal(textoAdmisibleGuia(s),false,s);assert.equal(prepararEntradaGuia(s,""),null,s);}
 });
-
-
-
-test("identity cannot replace the content of a method or own criterion, or speculate about future action",()=>{
-  const fixtures=[
-    ["Me mostraron una técnica distinta para montar la tela. Al probarla funcionó.","¿Cuál es la técnica que te mostraron?"],
-    ["Propuse un límite al préstamo de material. El acta no recoge ese límite.","¿Cuál es el límite que propusiste?"],
-    ["Me explicaron una acción concreta para cerrar el registro. Al realizarla pude terminar.","¿Qué acción concreta te explicaron?"]
-  ] as const;
-  for(const [text,pregunta] of fixtures){
-    const e=prepararEntradaGuia(text,"")!,[hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
-    assert.equal(sugerenciaValidada(e,{...output,clase_material:"distincion",foco:"identidad",sujeto:"narrador",hueco_literal,consecuencia_literal,pregunta}),null);
-  }
-  const text="Uno de los dos espacios fue cerrado. Me comprometí a informar quién ocupará el espacio restante.";
-  const e=prepararEntradaGuia(text,"")!,[h,c]=text.split(/(?<=[.!?])\s+/u);
-  assert.equal(sugerenciaValidada(e,{...output,ancla_indice:2,materialidad_indice:2,hueco_literal:c,consecuencia_literal:c,pregunta:"¿Quién ocupará el espacio restante?"}),null);
-  assert.ok(sugerenciaValidada(e,{...output,hueco_literal:h,consecuencia_literal:c,pregunta:"¿Cuál de los dos espacios fue cerrado?"}));
-});
-
-test("completed episodes and curiosity cannot supply material evidence",()=>{
-  const fixtures=[
-    ["Cambié la pila del mando. Ahora funciona.","aprendizaje","procedimiento","¿Qué pila utilizaste?"],
-    ["Amarré una cuerda a la mesa. Guardé la parte sobrante.","dependencia","procedimiento","¿Cómo amarraste la cuerda?"],
-    ["Tomé una foto del cielo. La recorté por los lados.","distincion","identidad","¿Cuál es el nombre de la foto?"],
-    ["Escuché un relato. Me dejó pensando.","aprendizaje","aprendizaje","¿Qué relato escuchaste?"],
-    ["Dejé una taza en la mesa. Salí de la sala.","distincion","lugar","¿En qué lugar dejaste la taza?"],
-    ["El dibujo usa la tinta indicada en el título. Me gustó el resultado.","dependencia","identidad","¿Qué tinta utilizaste?"],
-  ] as const;
-  for(const [text,clase_material,foco,pregunta] of fixtures){
-    const e=prepararEntradaGuia(text,text.includes("título")?"Tinta azul":"")!;
-    const [hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
-    assert.equal(sugerenciaValidada(e,{...output,clase_material,foco,sujeto:"narrador",ancla_indice:1,materialidad_indice:2,hueco_literal,consecuencia_literal,pregunta}),null,text);
-  }
+test("literal evidence may resolve a reference across clauses without requiring a matching fragment index",()=>{
+  const t="El grupo de montaje y el de recepción regresaron en fechas diferentes. Yo volví en una de esas semanas. Necesito fechar mi reincorporación.";
+  const e=prepararEntradaGuia(t,"")!;
+  assert.ok(sugerenciaValidada(e,{...output,foco:"momento",hueco_literal:"Yo volví en una de esas semanas.",consecuencia_literal:"Necesito fechar mi reincorporación.",pregunta:"¿Regresaste con montaje o con recepción?"}));
 });
 test("unresolved temporal contrast is distinct from generic already narrated moment",()=>{
-  const text="Hay dos periodos, antes del traslado y después del traslado. Necesito situar la anotación en el periodo correcto.";
-  const e=prepararEntradaGuia(text,"",[{id:"momento",label:"Momento",source:"relato",resolved:true,evidence:"Hay dos periodos"}])!;
-  const [hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
-  const proposal={...output,foco:"momento",clase_material:"distincion",sujeto:"impersonal",hueco_literal,consecuencia_literal,pregunta:"¿La anotación corresponde al periodo antes o después del traslado?"};
-  assert.equal(sugerenciaValidada(e,proposal)?.id,"momento");
-  assert.equal(sugerenciaValidada({...e,momentoNarrado:"antes del traslado"},proposal),null);
-  assert.equal(sugerenciaValidada(e,{...proposal,pregunta:"¿Cuándo ocurrió el traslado?"}),null);
-  assert.equal(sugerenciaValidada(e,{...proposal,pregunta:"¿En qué periodo debes colocar la anotación?"}),null);
+  const t="Hay dos periodos, antes del traslado y después del traslado. Necesito situar la anotación en el periodo correcto.";
+  const e=prepararEntradaGuia(t,"",[{id:"momento",label:"Momento",source:"relato",resolved:true,evidence:"Hay dos periodos"}])!;
+  assert.equal(sugerenciaValidada(e,propuesta(t,"momento","impersonal","¿La anotación corresponde al periodo antes o después del traslado?"))?.id,"momento");
+  assert.equal(sugerenciaValidada(e,propuesta(t,"momento","impersonal","¿En qué periodo debes colocar la anotación?")),null);
 });
 test("third-party agency is preserved and title-known references cannot be requested",()=>{
-  const text="Una compañera cambió la forma de sujetar el tablero. Al probarla pudimos terminar.";
-  const e=prepararEntradaGuia(text,"")!;
-  const [hueco_literal,consecuencia_literal]=text.split(/(?<=[.!?])\s+/u);
-  const q={...output,clase_material:"aprendizaje",foco:"procedimiento",sujeto:"tercero",hueco_literal,consecuencia_literal,pregunta:"¿Qué forma de sujetar el tablero introdujo tu compañera?"};
+  const t="Una compañera cambió la forma de sujetar el tablero. Al probarla pudimos terminar.";
+  const e=prepararEntradaGuia(t,"")!,q=propuesta(t,"procedimiento","tercero","¿Qué forma de sujetar el tablero introdujo tu compañera?");
   assert.ok(sugerenciaValidada(e,q));
   for(const sujeto of ["tercero","narrador","colectivo"]){
     assert.equal(sugerenciaValidada(e,{...q,sujeto,pregunta:"¿Qué forma de sujetar el tablero utilizaste?"}),null);
   }
-  const t="La tinta está indicada en el título. Necesito registrar la tinta que elegí.";
-  const i=prepararEntradaGuia(t,"Tinta azul")!;
-  const [h,c]=t.split(/(?<=[.!?])\s+/u);
-  assert.equal(sugerenciaValidada(i,{...output,clase_material:"dependencia",hueco_literal:h,consecuencia_literal:c,pregunta:"¿Qué tinta elegiste?"}),null);
+  const titleText="La tinta está indicada en el título. Necesito registrar la tinta que elegí.";
+  assert.equal(sugerenciaValidada(prepararEntradaGuia(titleText,"Tinta azul")!,propuesta(titleText,"identidad","narrador","¿Qué tinta elegiste?")),null);
 });
-
 test("capture metadata, coordinates and provisional facts never enter model",()=>{
   const t="El martes probé el montaje en el taller.";
   const e=prepararEntradaGuia(t,"",[
@@ -154,10 +110,10 @@ test("capture metadata, coordinates and provisional facts never enter model",()=
     {id:"que_pasa",label:"what",resolved:true,source:"relato",evidence:t},
   ])!;
   assert.deepEqual(e,{texto:t,titulo:"",momentoNarrado:"El martes",lugarNarrado:"en el taller"});
-  assert.ok(!mensajeGuia(e).includes("20.1234"));
-  assert.ok(!mensajeGuia(e).includes("2026-12-09"));
-  assert.equal(sugerenciaValidada(e,{...output,foco:"lugar",ancla_indice:1,materialidad_indice:1}),null);
-  assert.equal(sugerenciaValidada(e,{...output,foco:"momento",ancla_indice:1,materialidad_indice:1}),null);
+  assert.ok(!mensajeGuia(e).includes("20.1234"));assert.ok(!mensajeGuia(e).includes("2026-12-09"));
+  for(const pregunta of ["¿Dónde estás ahora?","¿Qué hora es ahora?"]){
+    assert.equal(sugerenciaValidada(e,{...output,foco:"lugar",hueco_literal:t,consecuencia_literal:t,pregunta}),null);
+  }
   assert.equal(entradaGuiaValida({...e,lugarNarrado:"no presente"}),false);
   assert.equal(entradaGuiaValida({...e,owner:"someone"}),false);
   assert.equal(prepararEntradaGuia("a".repeat(6001),""),null);
@@ -196,7 +152,9 @@ test("provider receives only authorized input, rejects failures, partials, malfo
     const req=JSON.parse(init.body);
     assert.equal(req.messages.length,2);
     assert.equal(req.model,"openai/gpt-oss-120b");
-    assert.equal(req.max_completion_tokens,1024);
+    assert.equal(req.max_completion_tokens,1536);
+    assert.equal(req.include_reasoning,false);
+    assert.deepEqual(req.response_format,{type:"json_schema",json_schema:{name:"cronica_guia",strict:true,schema:GUIA_SCHEMA}});
     assert.equal(req.messages[1].content,mensajeGuia(input));
     assert.equal(req.stream,false);
     return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(output)}}]});
