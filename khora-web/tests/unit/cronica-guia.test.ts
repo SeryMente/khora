@@ -112,3 +112,42 @@ test("la mera falta de precisión o un fragmento interrumpido no justifican una 
   assert.notEqual(analizarGuiaCronica("Estoy...").dimensiones.experiencia,"SATISFECHO");
   assert.equal(analizarGuiaCronica("Avancé en el proyecto. Prefiero reservarlo.").sugerencia,null);
 });
+
+test("MB-D04: una actividad genérica concluida no obliga a identificar proyecto ni completar datos",()=>{
+ for(const t of ["Ayer terminé un proyecto.","Hoy completé un informe.","Terminamos una actividad."]){
+  const g=analizarGuiaCronica(t);
+  assert.equal(g.sugerencia,null,t);
+  assert.equal(g.dimensiones.experiencia,"SATISFECHO",t);
+  assert.equal(g.dimensiones.perspectiva,"NO_NECESARIO",t);
+ }
+ assert.equal(analizarGuiaCronica("Ayer avancé en el proyecto.").sugerencia?.id,"proyecto");
+});
+test("MB-D04: distinguir valoración explícita, referente ausente y relato suficiente",()=>{
+ const v=analizarGuiaCronica("Lo de ayer fue complicado.");
+ assert.equal(v.sugerencia?.id,"acontecimiento");
+ assert.equal(v.dimensiones.experiencia,"PENDIENTE_UTIL");
+ assert.equal(v.dimensiones.perspectiva,"SATISFECHO");
+ const fragment=analizarGuiaCronica("Estaba pensando en esto, pero...");
+ assert.equal(fragment.sugerencia?.id,"referente");
+ assert.equal(fragment.dimensiones.experiencia,"INDETERMINADO");
+ for(const t of ["Ayer terminé un proyecto.","Empecé a escribir una carta y...","Estaba pensando en esto, pero prefiero reservarlo.","Lo de ayer fue complicado. No quiero hablar de ello."]){
+  assert.equal(analizarGuiaCronica(t).sugerencia,null,t);
+ }
+});
+test("MB-D04: expectativa e interacción relatada son experiencias sin afirmar hechos ajenos",()=>{
+ const futuro=analizarGuiaCronica("Creo que mañana me mudaré.");
+ assert.equal(futuro.dimensiones.experiencia,"SATISFECHO");
+ assert.equal(futuro.dimensiones.perspectiva,"SATISFECHO");
+ assert.equal(futuro.sugerencia,null);
+ const relato=analizarGuiaCronica("Hoy alguien me habló de un problema.");
+ assert.equal(relato.dimensiones.experiencia,"SATISFECHO");
+ assert.equal(relato.dimensiones.perspectiva,"NO_NECESARIO");
+ assert.equal(relato.sugerencia,null);
+});
+test("contexto relativo anclado no equipara captura a acontecimiento ni identifica un referente",()=>{
+ const capture:CronicaTrack[]=[{id:"fecha_hora",label:"Fecha y hora",resolved:true,evidence:"2026-12-08T21:00:00Z",source:"captura"}];
+ assert.equal(analizarGuiaCronica("Hoy descansé.","",capture).dimensiones.contexto,"SATISFECHO");
+ assert.equal(analizarGuiaCronica("Ayer terminé un proyecto.","",capture).sugerencia,null);
+ assert.equal(analizarGuiaCronica("Ayer avancé en el proyecto.","",capture).sugerencia?.id,"proyecto");
+ assert.equal(analizarGuiaCronica("Me gustó la película.","",capture).dimensiones.contexto,"NO_NECESARIO");
+});

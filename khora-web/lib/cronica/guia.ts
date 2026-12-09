@@ -42,6 +42,15 @@ const PARTICIPACION_INCOMPLETA = /^(?:(?:hoy|ayer|anoche)\s+)?(?:tuve|he tenido)
 const EXPERIENCIA_ADICIONAL = /^(?:(?:hoy|ayer|anteayer|anoche|esta manana|esta tarde)\s+)?(?:cocine|cocinamos|redacte|redactamos|recibi|recibimos|revise|revisamos|viaje|viajamos|escuche|escuchamos|empece|empezamos|aprendi|aprendimos|me interesa|he cambiado|cambie|modifique|he modificado|me contaron|me dijeron|nos dijeron)\b/u;
 const VERBO_INCOMPLETO = /^(?:(?:hoy|ayer|anoche)\s+)?(?:estoy|estaba|quiero|prefiero|me senti|me siento|decidi|considero|pienso|creo|recibi|empece)$/u;
 
+// Completion of an indefinite task can be a self-contained, deliberately generic record.
+const CIERRE_GENERICO = /^(?:(?:hoy|ayer|anteayer|anoche|esta manana|esta tarde)\s+)?(?:(?:yo|nosotros|nosotras)\s+)?(?:termine|terminamos|complete|completamos|conclui|concluimos|finalice|finalizamos)\s+(?:un|una)\s+(?:proyecto|documento|informe|actividad|obra)$/u;
+// A valuation with no named experience is not the experience itself.
+const VALORACION_SIN_NUCLEO = /^(?:lo de (?:hoy|ayer|anteayer|anoche)|aquello|eso)\s+(?:fue|era|ha sido|es)\s+(?:complicad[oa]|dificil|important[e]|relevante|decisiv[oa]|agradable|desagradable|interesante|preocupante|sorprendente)$/u;
+// An unresolved demonstrative PLUS a truncated thought is stronger evidence than ellipsis alone.
+const PENSAMIENTO_SIN_REFERENTE = /^(?:(?:hoy|ayer|anoche)\s+)?(?:estaba pensando|estabamos pensando|pense|pensamos|estoy pensando)\s+en\s+(?:esto|eso|aquello)[,;]\s*(?:pero|aunque)$/u;
+const INTERACCION_RELATADA = /^(?:(?:hoy|ayer|anteayer|anoche|esta manana|esta tarde)\s+)?(?:alguien|una persona|un amigo|una amiga|un colega|una colega)\s+me\s+(?:hablo|conto|dijo)\s+\S/u;
+const ANCLA_RELATIVA = /^(?:hoy|ayer|anteayer|anoche|esta manana|esta tarde|esta noche|manana)(?:\s|$)|^(?:creo que|pienso que|espero que)\s+(?:manana|hoy)\s+/u;
+
 function confirmada(tracks: readonly CronicaTrack[], id: CronicaTrack["id"]) {
   const t = tracks.find(t => t.id === id);
   return t?.resolved && !t.provisional && t.evidence ? t : undefined;
@@ -76,7 +85,10 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
   const reservado = RESERVA.test(norm);
   const abstener = reservado || REPARACION.test(norm) || /[¿?"«»“”]/u.test(raw);
   const generico = GENERICO.exec(sentence);
-  const acontecimiento = ACONTECIMIENTO.test(sentence);
+  const cierreGenerico = CIERRE_GENERICO.test(sentence);
+  const valoracionSinNucleo = VALORACION_SIN_NUCLEO.test(sentence);
+  const pensamientoSinReferente = PENSAMIENTO_SIN_REFERENTE.test(sentence);
+  const acontecimiento = ACONTECIMIENTO.test(sentence) || valoracionSinNucleo;
   const posicion = POSICION_INCOMPLETA.exec(sentence);
   const vinculo = VINCULO_INCOMPLETO.test(sentence) || POSICION_REFERENTE.test(sentence);
   const noticia = NOTICIA_INCOMPLETA.test(sentence);
@@ -90,17 +102,18 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
   const lugar = confirmada(tracks, "lugar");
   const fecha = confirmada(tracks, "fecha_hora");
   const contextoReferido = Boolean(momento ||
+    (fecha?.source === "captura" && ANCLA_RELATIVA.test(sentence)) ||
     (lugar && (lugar.source === "relato" || (lugar.reportedEvidence && !lugar.reportedProvisional))) ||
     (fecha && (fecha.source === "relato" || (fecha.reportedEvidence && !fecha.reportedProvisional))) ||
     (!generico && REFERENTE.test(raw)) ||
     /\b(?:en|sobre|para|con)\s+\p{Lu}[\p{L}\p{N}-]+/u.test(raw));
-  const experiencia = Boolean(!acontecimiento && !posicion && !participacion && !VERBO_INCOMPLETO.test(sentence) && (confirmada(tracks, "que_pasa") || EXPERIENCIA.test(sentence) || EXPERIENCIA_ADICIONAL.test(sentence) || generico || vinculo || noticia || reunion));
-  const perspectiva = Boolean(!posicion && !/[¿?"«»“”]/u.test(raw) && !REPARACION.test(norm) && (PERSPECTIVA.test(sentence) || POSICION_REFERENTE.test(sentence) || VINCULO_INCOMPLETO.test(sentence)));
+  const perspectiva = Boolean(!posicion && !/[¿?"«»“”]/u.test(raw) && !REPARACION.test(norm) && (PERSPECTIVA.test(sentence) || POSICION_REFERENTE.test(sentence) || VINCULO_INCOMPLETO.test(sentence) || valoracionSinNucleo));
+  const experiencia = Boolean(!acontecimiento && !posicion && !participacion && !pensamientoSinReferente && !VERBO_INCOMPLETO.test(sentence) && (confirmada(tracks, "que_pasa") || EXPERIENCIA.test(sentence) || EXPERIENCIA_ADICIONAL.test(sentence) || generico || cierreGenerico || vinculo || noticia || reunion || perspectiva || INTERACCION_RELATADA.test(sentence)));
   base.dimensiones.contexto = contextoReferido ? "SATISFECHO" : (experiencia || reservado ? "NO_NECESARIO" : "INDETERMINADO");
   base.dimensiones.experiencia = experiencia ? "SATISFECHO" : reservado ? "NO_NECESARIO" : "INDETERMINADO";
   base.dimensiones.perspectiva = perspectiva ? "SATISFECHO" : experiencia || reservado ? "NO_NECESARIO" : "INDETERMINADO";
   if (abstener || tituloPuedeAclarar) return base;
-  if (generico) {
+  if (generico && !cierreGenerico) {
     const id = generico[1] === "proyecto" ? "proyecto" : ["documento", "informe"].includes(generico[1]) ? "documento" : generico[1] === "obra" ? "obra" : "actividad";
     base.sugerencia = pregunta(id);
   } else if (participacion) {
@@ -109,7 +122,7 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
     base.sugerencia = pregunta("noticia");
   } else if (reunion) {
     base.sugerencia = pregunta("reunion");
-  } else if (vinculo) {
+  } else if (vinculo || pensamientoSinReferente) {
     base.sugerencia = pregunta("referente");
   } else if (acontecimiento) {
     base.sugerencia = pregunta("acontecimiento");
