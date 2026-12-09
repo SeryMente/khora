@@ -17,8 +17,13 @@ const {PGlite}=await import(pathToFileURL(modulePath).href);const pg=new PGlite(
 const query=async(sql:string,params?:any[])=>{if(!params?.length&&sql.includes(';')){const results=await pg.exec(sql);const r=results.at(-1)||{rows:[]};return {...r,rowCount:r.affectedRows??r.rows.length};}const r=await pg.query(sql,params);return {...r,rowCount:r.affectedRows??r.rows.length};};
 setDbForTesting({query,connect:async()=>({query,release(){}})});
 try{
- await pg.exec(`CREATE TABLE volcado(id UUID PRIMARY KEY,usuario TEXT,titulo TEXT,audio_url TEXT,audio_bytes INTEGER,duracion_seg INTEGER,fuente TEXT,pulido_aplicado BOOLEAN,audio_partes JSONB,session_id TEXT,estado_transcripcion TEXT);`);
+ // Use the same canonical schema bootstrap as ingreso-recuperacion-postgres.
+ const volcados=await readFile('lib/server/volcados.ts','utf8');
+ const baseDDL=volcados.match(/"(CREATE TABLE IF NOT EXISTS volcado \([^\n]+?)"\.replace/)?.[1];
+ assert.ok(baseDDL,'canonical volcado DDL required');await pg.exec(baseDDL.replace('(%ARCHIVADO%)',"'archivado'"));
  const dictado=await readFile('lib/server/dictado.ts','utf8');const schema=dictado.match(/const SESSION_TABLES_SQL = `([\s\S]*?)`;/)?.[1];assert.ok(schema);await pg.exec(schema!);
+ const alters=dictado.match(/const ALTERS = \[([\s\S]*?)\];/)?.[1];assert.ok(alters,'canonical dictado ALTERS required');
+ for(const match of alters.matchAll(/"([^"]+)"/g))await pg.exec(match[1]);
  for(let n=0;n<2;n++)for(const file of ['030_custodia_continua.sql','031_custodia_reconciliacion.sql','036_checkpoint_vigente.sql'])await pg.exec(await readFile('db/migrations/'+file,'utf8'));checks++;
  const sessionId=randomUUID();const original={sessionId,revisionId:randomUUID(),clientAt:200,texto:'Texto íntegro\n  manual 😀',parcial:'parcial',titulo:'',fuenteEntrada:'texto',duracionSeg:0,audioPartes:[]};
  const post=(s:any)=>POST(new NextRequest('http://localhost/api/dictado/checkpoint',{method:'POST',body:JSON.stringify(s),headers:{'content-type':'application/json'}}));
