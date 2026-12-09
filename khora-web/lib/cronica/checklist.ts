@@ -90,7 +90,7 @@ export function analizarChecklistCronica(text: string, provisionalTail = "", rev
   const tracks:CronicaTrack[]=[
     {id:"fecha_hora",label:"Fecha y hora",resolved:Boolean(captureTime||eventTime),evidence:captureTime||eventTime,
       ...(captureTime?{source:"captura" as const,...(eventTime?{reportedEvidence:eventTime}:{})}:eventTime?{source:"relato" as const}:{})},
-    {id:"lugar",label:"Lugar",resolved:Boolean(placeEvidence),evidence:placeEvidence,...(placeSource?{source:placeSource}:{}),...(name&&place&&name!==place?{reportedEvidence:place}:{})},
+    {id:"lugar",label:"Lugar",resolved:Boolean(placeEvidence),evidence:placeEvidence,...(placeSource?{source:placeSource}:{}),...(place&&placeSource!=="relato"?{reportedEvidence:place}:{})},
     {id:"momento",label:"Momento",resolved:Boolean(moment),evidence:moment,...(moment?{source:"relato" as const}:{})},
     {id:"que_pasa",label:"Contenido del relato",resolved:Boolean(what),evidence:what,...(what?{source:"relato" as const}:{})},
   ];

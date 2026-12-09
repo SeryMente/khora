@@ -7,6 +7,7 @@ import {NextResponse} from "next/server";
 import {analizarGuiaCronica, memoriaSugerenciaInicial, transicionarSugerenciaCronica} from "../../lib/cronica/guia";
 import {GUIA_SCHEMA, prepararEntradaGuia, entradaGuiaValida, sugerenciaValidada, sugerenciaRespuestaGuia, combinarGuia, textoAdmisibleGuia, mensajeGuia, puedeConsultarGuia, mismaRevisionGuia, siguienteIntentoGuia, MAX_GUIA_BODY_BYTES, type ContextoGuia} from "../../lib/cronica/guia-semantica";
 import {orientarConGroq} from "../../lib/server/cronica-guia-semantica";
+import {analizarChecklistCronica,previsualizarChecklistCronica} from "../../lib/cronica/checklist";
 const text="Dos piezas tenían formas distintas. Una encajó y necesito poder repetir el montaje.";
 const input=prepararEntradaGuia(text,"Montaje")!;
 const output={decision:"sugerir",foco:"identidad",sujeto:"impersonal",hueco_literal:"Dos piezas tenían formas distintas.",consecuencia_literal:"Una encajó y necesito poder repetir el montaje.",pregunta:"¿Cuál de las dos piezas encajó?"};
@@ -207,4 +208,42 @@ test("route is off by default, authenticated, owner-bound, origin-bound, bounded
     for(let i=0;i<6;i++){const r=await POST(req());assert.equal(r.status,200);assert.equal(r.headers.get("cache-control"),"no-store");assert.deepEqual(await r.json(),{sugerencia:expected});}
     assert.equal((await POST(req())).status,429);assert.equal(calls,6);
   }finally{for(const k of keys){if(old[k]===undefined)delete process.env[k];else process.env[k]=old[k];}}
+});
+
+test("reported indirect questions cannot establish a personal position; actual proposal remains eligible",()=>{
+  const t="Propuse otro plazo para entregar los planos. Aceptaba el trabajo completo. Luego me preguntaron si estaba en contra del trabajo.";
+  const e=prepararEntradaGuia(t,"")!;
+  const distorted={decision:"sugerir",foco:"posicion_propia",sujeto:"narrador",hueco_literal:"estaba en contra del trabajo",consecuencia_literal:"Luego me preguntaron si estaba en contra del trabajo.",pregunta:"¿Por qué estabas en contra del trabajo?"};
+  assert.equal(sugerenciaValidada(e,distorted),null);
+  const own={...distorted,foco:"criterio_personal",hueco_literal:"Propuse otro plazo para entregar los planos.",consecuencia_literal:"Propuse otro plazo para entregar los planos.",pregunta:"¿Qué plazo propusiste para entregar los planos?"};
+  assert.ok(sugerenciaValidada(e,own));
+  assert.equal(sugerenciaValidada(e,{...own,sujeto:"tercero"}),null);
+  assert.equal(sugerenciaValidada(e,{...own,pregunta:distorted.pregunta}),null);
+  const shared="Acordamos conservar una regla distinta para el uso del patio. El acta solo conserva el resultado de la votación.";
+  const group=prepararEntradaGuia(shared,"")!;
+  assert.ok(sugerenciaValidada(group,{...own,sujeto:"colectivo",hueco_literal:"Acordamos conservar una regla distinta para el uso del patio.",consecuencia_literal:"El acta solo conserva el resultado de la votación.",pregunta:"¿Qué regla para el uso del patio acordaron conservar?"}));
+  const denial="No estaba en contra del trabajo. Propuse otro plazo para entregar los planos.";
+  const de=prepararEntradaGuia(denial,"")!;
+  assert.equal(sugerenciaValidada(de,{...distorted,hueco_literal:"No estaba en contra del trabajo.",consecuencia_literal:"Propuse otro plazo para entregar los planos."}),null);
+  assert.equal(sugerenciaValidada(de,{...distorted,hueco_literal:"estaba en contra del trabajo",consecuencia_literal:"Propuse otro plazo para entregar los planos."}),null);
+  const affirmed="Estaba en contra del trabajo. La nota no recoge el motivo que determinó mi voto.";
+  assert.ok(sugerenciaValidada(prepararEntradaGuia(affirmed,"")!,{...distorted,hueco_literal:"Estaba en contra del trabajo.",consecuencia_literal:"La nota no recoge el motivo que determinó mi voto."}));
+  assert.equal(sugerenciaValidada(e,{...own,pregunta:"¿Por qué estabas a favor del trabajo?"}),null);
+  const reported="Nos preguntaron por qué rechazábamos el calendario. El relato no recoge una postura propia.";
+  const r=prepararEntradaGuia(reported,"")!;
+  assert.equal(sugerenciaValidada(r,{...distorted,hueco_literal:"rechazábamos el calendario",consecuencia_literal:"Nos preguntaron por qué rechazábamos el calendario.",pregunta:"¿Por qué rechazabas el calendario?"}),null);
+});
+test("narrated date and place survive captured clock/address without disclosing private observation",()=>{
+  const t="Ayer a las ocho. Estoy en la biblioteca. Me siento motivado.";
+  const clock="2026-12-09T22:00:00Z",loc={name:"",position:null,address:{value:"Calle de captura privada 17",source:"manual" as const}};
+  const c=analizarChecklistCronica(t,"",true,clock,loc),e=prepararEntradaGuia(t,"",c.tracks)!;
+  assert.equal(e.momentoNarrado,"Ayer a las ocho");
+  assert.equal(e.lugarNarrado,"en la biblioteca");
+  assert.equal(c.tracks[1].evidence,loc.address.value);
+  assert.equal(c.tracks[1].reportedEvidence,"en la biblioteca");
+  assert.ok(!mensajeGuia(e).includes(clock));assert.ok(!mensajeGuia(e).includes(loc.address.value));
+  const provisional=previsualizarChecklistCronica(t,t,true,clock,loc);
+  const pe=prepararEntradaGuia(t,"",provisional.tracks)!;
+  assert.equal(pe.momentoNarrado,null);assert.equal(pe.lugarNarrado,null);
+  assert.equal(entradaGuiaValida({...e,momentoNarrado:"2026-11-21"}),false);
 });
