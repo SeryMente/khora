@@ -1,0 +1,67 @@
+name: Custodia C93 native PostgreSQL portability
+on:
+  push:
+    branches: [custodia/c93-native-portability-ci-only]
+permissions:
+  contents: read
+jobs:
+  portability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      source:
+        image: postgres:17
+        env:
+          POSTGRES_USER: custodia_ci
+          POSTGRES_PASSWORD: custodia_ci
+          POSTGRES_DB: custodia_source
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U custodia_ci -d custodia_source" --health-interval 5s --health-timeout 5s --health-retries 12
+      target:
+        image: postgres:17
+        env:
+          POSTGRES_USER: custodia_ci
+          POSTGRES_PASSWORD: custodia_ci
+          POSTGRES_DB: custodia_target
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U custodia_ci -d custodia_target" --health-interval 5s --health-timeout 5s --health-retries 12
+    defaults:
+      run:
+        working-directory: khora-web
+    env:
+      PLAYWRIGHT_TEST_RUN: "1"
+      AUTH_SECRET: "c93-synthetic-only"
+      X_KHORA_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+      OIDC_ISSUER_URL: "http://127.0.0.1:8080/realms/mock"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: khora-web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Export, restore and verify between independent native servers
+        shell: bash
+        env:
+          SOURCE_CONTAINER: ${{ job.services.source.id }}
+          TARGET_CONTAINER: ${{ job.services.target.id }}
+        run: |
+          set -euo pipefail
+          unset BLOB_READ_WRITE_TOKEN KHORA_B2_MASTER_APPLICATION_KEY KHORA_B2_APPLICATION_KEY VERCEL_TOKEN
+          work="$(mktemp -d "$RUNNER_TEMP/c93.XXXXXX")"
+          trap 'rm -rf -- "$work"' EXIT
+          source_url='postgresql://custodia_ci:custodia_ci@localhost:5432/custodia_source'
+          target_url='postgresql://custodia_ci:custodia_ci@localhost:5433/custodia_target'
+          test "$SOURCE_CONTAINER" != "$TARGET_CONTAINER"
+          DATABASE_URL="$source_url" node --import tsx --import ./tests/unit/setup.ts tests/integration/custodia-native-portability-c93.ts seed "$work/manifest.json" "$work/source.bin"
+          docker exec "$SOURCE_CONTAINER" pg_dump -U custodia_ci -d custodia_source --format=custom --no-owner --no-privileges > "$work/fixture.dump"
+          test -s "$work/fixture.dump"
+          docker exec -i "$TARGET_CONTAINER" pg_restore -U custodia_ci -d custodia_target --exit-on-error --single-transaction --no-owner --no-privileges < "$work/fixture.dump"
+          cp "$work/source.bin" "$work/target.bin"
+          cmp "$work/source.bin" "$work/target.bin"
+          DATABASE_URL="$target_url" node --import tsx --import ./tests/unit/setup.ts tests/integration/custodia-native-portability-c93.ts restore "$work/manifest.json" "$work/target.bin"
+          DATABASE_URL="$source_url" node --import tsx --import ./tests/unit/setup.ts tests/integration/custodia-native-portability-c93.ts audit-source "$work/manifest.json" "$work/source.bin"
+          echo 'PASS_NATIVE_DUMP_RESTORE_INDEPENDENT_WRITER_SOURCE_UNCHANGED'
