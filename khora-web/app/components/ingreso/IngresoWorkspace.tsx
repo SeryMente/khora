@@ -466,6 +466,10 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         if(r.status===409&&d.error==="sesion_sellada") {
           if(sesionIdRef.current===current.sessionId&&ownerRef.current===owner){setArchivado(true);setCustodiaEstado(localSaved?"Sesión sellada en servidor; revisión local preservada sin confirmación de contenido.":"Sesión sellada; copia local no confirmada. Conserva esta página.");}return;
         }
+        if(r.status===409&&d.error==="checkpoint_obsoleto"){
+          if(sesionIdRef.current===current.sessionId&&ownerRef.current===owner)setCustodiaEstado(localSaved?"Hay un checkpoint remoto más reciente; el punto local no lo sustituye.":"Hay un checkpoint remoto más reciente; la copia local no está confirmada.");
+          return;
+        }
         if(!r.ok||d.revisionId!==current.revisionId||d.sessionId!==current.sessionId||ownerRef.current!==owner||d.sha256!==await sha256TextoLocal(current.texto+(current.parcial?"\n\n"+current.parcial:"")))throw new Error("checkpoint_no_confirmado");
         confirmed={owner,sessionId:current.sessionId,revisionId:current.revisionId,snapshotJson:submitted,sha256:d.sha256};
         ultimoCheckpointTextoRef.current=signature;
@@ -512,7 +516,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         const revision={...snapshot,revisionId:recoveryAttemptRef.current.revision,clientAt:snapshot.clientAt,audioPartes:parts.sort((a,b)=>a.parte-b.parte)};
         if(snapshot.corteAudio)revision.audioPartes=revision.audioPartes.filter(x=>x.parte<=snapshot.corteAudio!.hastaParte);
         const saved=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(revision),signal:AbortSignal.timeout(15000)});
-        const receipt=await saved.json();if(!saved.ok||receipt.revisionId!==revision.revisionId)throw Error("No se confirmó el punto local en el servidor. El original sigue en este dispositivo.");
+        const receipt=await saved.json();if(!saved.ok||receipt.revisionId!==revision.revisionId)throw Error(receipt.error==="checkpoint_obsoleto"?"El servidor conserva un punto más reciente. El punto local no lo sustituye; el original sigue en este dispositivo.":"No se confirmó el punto local en el servidor. El original sigue en este dispositivo.");
         sourceRevision=revision.revisionId;
       }
       if(!sourceRevision)throw Error("Esta captura aún no tiene un punto textual recuperable.");
@@ -678,11 +682,16 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         await confirmarAudioLocal(audioOwner,sesionId,parteActual,part.sha256).catch(()=>setCustodiaDetalle("Audio confirmado en servidor; actualización del recibo local pendiente."));
         if(sesionIdRef.current===sesionId&&evaluarAudioRecuperado(partesSubidasRef.current.filter(p=>p.parte<=parteActual),parteActual).ok){
           const cut:CapturaSnapshot={sessionId:sesionId,...cutRevision,texto:cutView.texto,parcial:cutView.parcial,titulo:cutView.titulo,fuenteEntrada:fuenteEntradaSesionRef.current||"microfono",duracionSeg:endMs/1000,audioPartes:partesSubidasRef.current.filter(p=>p.parte<=parteActual),corteAudio:{hastaParte:parteActual,finMs:endMs},recuperadaDe:recuperadaDeRef.current,...metadataCronica(cutView.texto,cutView.parcial,cutView.cronicaRevisionCoherent)};
-          // Immutable boundary evidence is additional; a late acknowledgement cannot replace the editor.
+          // Preserve local boundary evidence; an obsolete cut must not replace the current remote checkpoint.
           const cutTask=(checkpointEnCursoRef.current||Promise.resolve()).catch(()=>undefined).then(async()=>{
             await guardarSnapshotLocal(ownerRef.current,cut,true);
             const response=await fetch("/api/dictado/checkpoint",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(cut),signal:AbortSignal.timeout(15000)});
-            const receipt=await response.json();if(!response.ok||receipt.revisionId!==cut.revisionId)throw Error("corte_no_confirmado");
+            const receipt=await response.json();
+            if(response.status===409&&receipt.error==="checkpoint_obsoleto"){
+              if(sesionIdRef.current===sesionId)setCustodiaEstado("Audio confirmado; el corte anterior se conserva localmente y no reemplaza el punto remoto vigente.");
+              return;
+            }
+            if(!response.ok||receipt.revisionId!==cut.revisionId||receipt.sessionId!==cut.sessionId||receipt.sha256!==await sha256TextoLocal(cut.texto+(cut.parcial?"\n\n"+cut.parcial:"")))throw Error("corte_no_confirmado");
           });checkpointEnCursoRef.current=cutTask;
           await cutTask.catch(()=>setCustodiaEstado("Audio conservado; punto conjunto pendiente de confirmación"));
         }
