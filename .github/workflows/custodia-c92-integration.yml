@@ -1,0 +1,49 @@
+name: Custodia C92 PostgreSQL isolation
+on:
+  push:
+    branches: [custodia/c92-integration-ci-only]
+permissions:
+  contents: read
+jobs:
+  checkpoint-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: khora-web
+    env:
+      PLAYWRIGHT_TEST_RUN: "1"
+      AUTH_SECRET: "synthetic-c92-secret-not-production"
+      X_KHORA_KEY: "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+      OIDC_ISSUER_URL: "http://127.0.0.1:8080/realms/mock"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: khora-web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Install pinned isolated PostgreSQL WASM fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          deps="$(mktemp -d "$RUNNER_TEMP/custodia-c92.XXXXXX")"
+          npm install --prefix "$deps" --no-save --ignore-scripts --no-audit --no-fund @electric-sql/pglite@0.3.16
+          entry="$(cd "$deps" && node --input-type=module -e 'import {fileURLToPath} from "node:url"; console.log(fileURLToPath(import.meta.resolve("@electric-sql/pglite")))')"
+          test -f "$entry"
+          printf 'PGLITE_MODULE=%s\n' "$entry" >> "$GITHUB_ENV"
+          printf 'PGlite fixture version: 0.3.16\n'
+      - name: Run exact integration suites without production access
+        shell: bash
+        run: |
+          set -uo pipefail
+          unset DATABASE_URL KHORA_READONLY_DATABASE_URL KHORA_B2_MASTER_APPLICATION_KEY KHORA_B2_APPLICATION_KEY BLOB_READ_WRITE_TOKEN VERCEL_TOKEN
+          rc1=0
+          rc2=0
+          node --import tsx --import ./tests/unit/setup.ts tests/integration/custodia-postgres.ts || rc1=$?
+          node --import tsx --import ./tests/unit/setup.ts tests/integration/ingreso-recuperacion-postgres.ts || rc2=$?
+          printf 'custodia-postgres=%s ingreso-recuperacion-postgres=%s\n' "$rc1" "$rc2"
+          test "$rc1" -eq 0 && test "$rc2" -eq 0
