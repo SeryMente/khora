@@ -28,6 +28,10 @@ const REPARACION = /\b(?:me corrijo|corrijo|rectifico|quise decir|en realidad|pe
 const EXPERIENCIA = /^(?:(?:hoy|ayer|anteayer|esta manana|esta tarde|esta noche|anoche)\s+)?(?:descanse|descansamos|dormi|dormimos|comi|comimos|camine|caminamos|trabaje|trabajamos|avance|avanzamos|continue|continuamos|termine|terminamos|retome|retomamos|segui|seguimos|lei|leimos|escribi|escribimos|hice|hicimos|vi|vimos|observe|observamos|pense|pensamos|recorde|recordamos|fui|fuimos|llegue|llegamos|decidi|decidimos|tome una decision|tomamos una decision|me senti|me siento|estoy|estaba|quiero|prefiero|me gusto|me gusta|no me gusto|no me gusta)\b/u;
 const PERSPECTIVA = /(?:^|[.!;]\s+)(?:(?:hoy|ayer|anoche|esta manana|esta tarde)\s+)?(?:yo\s+)?(?:me gust[oa]|no me gust[oa]|me senti|me siento|prefiero|decidi|mi decision (?:fue|es)|mi opinion (?:fue|es)|considero|creo que|pienso que|me parece|me preocupa|me alegra|quiero|tengo dudas|no estoy de acuerdo|estoy de acuerdo|observe que|note que|percibi)\s+\S|(?:^|[.!;]\s+)(?:me gusta|me gusto|no me gusta|no me gusto)\b/u;
 const GENERICO = /^(?:(?:hoy|ayer|anteayer|esta manana|esta tarde|anoche)\s+)?(?:(?:yo|nosotros|nosotras)\s+)?(?:avance|avanzamos|trabaje|trabajamos|continue|continuamos|segui|seguimos|retome|retomamos|termine|terminamos|progrese|progresamos|estuve trabajando|estuvimos trabajando|he estado trabajando|hemos estado trabajando|he avanzado|hemos avanzado|hice cambios|hicimos cambios|hice ajustes|hicimos ajustes|me dedique|nos dedicamos)(?:\s+(?:un poco|mucho|bastante|algo))?\s+(?:(?:en|con|a)\s+)?(?:al|el|la|un|una|este|esta|ese|esa|mi|nuestro|nuestra)\s+(proyecto|documento|informe|actividad|obra)$/u;
+// Normalize a leading, punctuated discourse marker only in the analysis copy.
+const quitarMuletillas = (s: string) => s.replace(/^(?:(?:bueno|este|eh|em|mmm|pues|a ver|o sea|digamos|entonces)\s*[,;]\s*)+/u, "").trim();
+const TITULO_GENERICO = /^(?:(?:cronica|registro|dictado)(?: de (?:hoy|ayer|trabajo))?|dia de trabajo|trabajo de (?:hoy|ayer)|jornada de trabajo|resumen del dia)$/u;
+const CONTINUACION_GENERICA = /^(?:(?:todavia|aun|ahora)\s+)?(?:necesito|necesitamos|tengo que|tenemos que|falta|queda|debo|debemos)\s+(?:terminar|revisar|completar|continuar|finalizar|mejorar|ajustar)\s+(?:el diseno|la revision|el borrador|la documentacion|las pruebas|la implementacion|el trabajo|el informe|el documento|la actividad|la tarea)$/u;
 const ACONTECIMIENTO = /^(?:(?:hoy|ayer|anteayer|anoche)\s+)?(?:paso algo|ocurrio algo|sucedio algo|me paso algo|nos paso algo|quiero dejar constancia de lo ocurrido)$/u;
 const POSICION_INCOMPLETA = /^mi (decision|opinion|preferencia)(?: sobre [\p{L}\p{N} -]{1,60})? (?:fue|es)$/u;
 const REFERENTE = /\b(?:proyecto|obra|actividad|documento|informe)\s+(?:[\p{Lu}\p{N}][\p{L}\p{N}-]+|de(?:l)?\s+(?!hoy\b|ayer\b|esto\b|eso\b|aquello\b)[\p{L}\p{N}][\p{L}\p{N}-]*)/u;
@@ -81,10 +85,13 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
   const raw = texto.trim();
   if (!raw) return base;
   const norm = normalizar(raw);
-  const sentence = norm.replace(/[.!?:…]+$/u, "").trim();
+  const sentence = quitarMuletillas(norm.replace(/[.!?:…]+$/u, "").trim());
   const reservado = RESERVA.test(norm);
   const abstener = reservado || REPARACION.test(norm) || /[¿?"«»“”]/u.test(raw);
-  const generico = GENERICO.exec(sentence);
+  const clausulas = sentence.split(/[.!…]+\s+/u).map(quitarMuletillas);
+  // Only extend a generic first clause when every following clause is demonstrably generic.
+  // A potentially identifying continuation must suppress the question, not be discarded.
+  const generico = GENERICO.exec(sentence) ?? (clausulas.length > 1 && clausulas.slice(1).every(c => CONTINUACION_GENERICA.test(c)) ? GENERICO.exec(clausulas[0]) : null);
   const cierreGenerico = CIERRE_GENERICO.test(sentence);
   const valoracionSinNucleo = VALORACION_SIN_NUCLEO.test(sentence);
   const pensamientoSinReferente = PENSAMIENTO_SIN_REFERENTE.test(sentence);
@@ -97,7 +104,7 @@ export function analizarGuiaCronica(texto: string, titulo = "", tracks: readonly
   // A title can contain the missing referent; do not prompt on a potentially answered question.
   // It is not itself evidence of what occurred.
   const title = normalizar(titulo).replace(/[.!?:…]+$/u, "").trim();
-  const tituloPuedeAclarar = Boolean(title && title !== sentence && !/^(?:cronica|registro|dictado)(?: de hoy| de ayer)?$/u.test(title));
+  const tituloPuedeAclarar = Boolean(title && title !== sentence && !TITULO_GENERICO.test(title));
   const momento = confirmada(tracks, "momento");
   const lugar = confirmada(tracks, "lugar");
   const fecha = confirmada(tracks, "fecha_hora");

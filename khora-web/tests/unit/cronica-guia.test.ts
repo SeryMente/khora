@@ -151,3 +151,31 @@ test("contexto relativo anclado no equipara captura a acontecimiento ni identifi
  assert.equal(analizarGuiaCronica("Ayer avancé en el proyecto.","",capture).sugerencia?.id,"proyecto");
  assert.equal(analizarGuiaCronica("Me gustó la película.","",capture).dimensiones.contexto,"NO_NECESARIO");
 });
+
+test("MB-D20/D21: muletillas iniciales y continuación genérica no identifican un referente",()=>{
+ for(const [t,title,id] of [
+  ["Avancé en el proyecto. Todavía necesito terminar el diseño.","","proyecto"],
+  ["Bueno, hoy avancé en el proyecto.","","proyecto"],
+  ["Avancé en el proyecto.","Día de trabajo","proyecto"],
+  ["Hoy trabajé en el documento. Aún falta revisar el borrador.","","documento"],
+  ["Eh, pues, trabajamos en la actividad.","Registro de trabajo","actividad"],
+ ] as const){
+  const g=analizarGuiaCronica(t,title);
+  assert.equal(g.sugerencia?.id,id,t);
+  assert.equal(g.dimensiones.contexto,"PENDIENTE_UTIL",t);
+ }
+});
+test("MB-D20/D21: preservar abstención ante aclaración posible, reserva y contexto suficiente",()=>{
+ for(const [t,title] of [
+  ["Avancé en el proyecto. Es Aurora.",""],
+  ["Avancé en el proyecto. Todavía necesito terminar el diseño de Aurora.",""],
+  ["Avancé en el proyecto. Todavía necesito terminar el diseño. No quiero dar detalles.",""],
+  ["Avancé en el proyecto. Me corrijo: Aurora.",""],
+  ["Avancé en el proyecto. Revisé el diseño para Aurora.",""],
+  ["Avancé en el proyecto.","Aurora"],
+  ["Bueno, hoy descansé.",""],
+  ["Mi colega dijo: «Bueno, hoy avancé en el proyecto».",""],
+  ["Este proyecto me interesa.",""],
+  ["Avancé en el proyecto. ¿Necesito terminar el diseño?",""],
+ ] as const)assert.equal(analizarGuiaCronica(t,title).sugerencia,null,t);
+});
