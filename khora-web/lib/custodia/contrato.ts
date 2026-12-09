@@ -33,6 +33,7 @@ export type CapturaSnapshot = {
   /** Modality and optional Crónica metadata; encrypted in the same snapshot. */
   mode?: ModoIngreso;
   autoPublish?: boolean;
+  publicationContract?: import("../cronica/publicacion").PersonalPublicationContract;
   publicationIntentId?: string;
   eventTime?: string | null;
   capturedAt?: string;

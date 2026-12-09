@@ -9,6 +9,7 @@ import { CronicaContextoTemporalSchema } from "@/lib/cronica/contexto-temporal";
 import { recordarLugarArchivado, type CatalogoResultado } from "@/lib/server/cronica-lugares";
 import { generarTituloConGarantia, generarTituloFallback, generarTituloDeUltimoRecurso } from "../../../lib/server/titulos";
 
+import { isPersonalPublicationContract } from "@/lib/cronica/publicacion";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -22,6 +23,7 @@ export async function POST(req: Request) {
     const c = await req.json();
     const mode = c?.mode === "dictado" || c?.mode === "cronica" || c?.mode === "verbatim_ocp" ? c.mode : undefined;
     if (c?.mode !== undefined && mode === undefined) return NextResponse.json({ detail: "modalidad_no_admitida" }, { status: 400 });
+    if(c?.publicationContract!==undefined&&(mode!=="cronica"||!isPersonalPublicationContract(c.publicationContract)))return NextResponse.json({detail:"contrato_publicacion_invalido"},{status:400});
     if (mode === "cronica" && (
       typeof c?.autoPublish !== "boolean" ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(c?.publicationIntentId ?? "")) ||
@@ -82,6 +84,7 @@ export async function POST(req: Request) {
       ...(mode === "cronica" ? {
         mode,
         autoPublish: c.autoPublish,
+        ...(c.publicationContract!==undefined?{publicationContract:c.publicationContract}:{}),
         publicationIntentId: c.publicationIntentId,
         eventTime: c.eventTime ?? null,
         capturedAt: c.capturedAt,
@@ -97,6 +100,7 @@ export async function POST(req: Request) {
     if(mode==="cronica"&&lugar?.success)catalogoLugar=await recordarLugarArchivado(session.user.email,sessionId).catch(()=>"pendiente" as const);
     return NextResponse.json({ ...r, titulo: tituloResolver, mp3Estado, ...(catalogoLugar?{catalogoLugar}:{}) }, { status: 201 });
   } catch (e) {
+    if(e instanceof Error&&["cronica_consentimiento_dual_requerido","cronica_consentimiento_checkpoint_pendiente"].includes(e.message))return NextResponse.json({detail:"Consentimiento de ambos destinos sin confirmar. Actualiza Ingreso y confirma ambos destinos, o desmarca publicación y archiva en privado."},{status:409});
     return NextResponse.json(
       { detail: "no se pudo archivar el dictado", causa: String(e) },
       { status: 500 }

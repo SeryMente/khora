@@ -12,6 +12,7 @@ import { persistirHandoffIntegracion, type HandoffIntegracionReceipt } from "./h
 import { lugarConfirmado, type CronicaLugar } from "../cronica/lugar";
 import { CronicaContextoTemporalSchema, type CronicaContextoTemporal } from "../cronica/contexto-temporal";
 import { construirEvidenciaCronica, jsonCanonico, type CronicaEvidence } from "./cronica-evidencia";
+import { isPersonalPublicationContract, type PersonalPublicationContract } from "../cronica/publicacion";
 
 const ALTERS = [
   "ALTER TABLE volcado ADD COLUMN IF NOT EXISTS audio_url TEXT",
@@ -132,6 +133,7 @@ export type EntradaDictado = {
   fuenteEntrada?: "texto" | "microfono" | "chrome_live_caption" | "audio_archivo" | "dialogo" | null;
   mode?: ModoIngreso;
   autoPublish?: boolean;
+  publicationContract?: PersonalPublicationContract;
   publicationIntentId?: string;
   eventTime?: string | null;
   capturedAt?: string;
@@ -385,12 +387,17 @@ async function guardarDictadoConSesion(
       const declaredTime=CronicaContextoTemporalSchema.safeParse(entrada.cronicaContextoTemporal),confirmedTime=CronicaContextoTemporalSchema.safeParse(saved?.cronicaContextoTemporal);
       if(entrada.cronicaLugar!==undefined&&(!declared||!confirmed||saved?.mode!=="cronica"||jsonCanonico(declared)!==jsonCanonico(confirmed)))throw Error("cronica_lugar_checkpoint_pendiente");
       if(entrada.cronicaContextoTemporal!==undefined&&(!declaredTime.success||!confirmedTime.success||saved?.mode!=="cronica"||jsonCanonico(declaredTime.data)!==jsonCanonico(confirmedTime.data)))throw Error("cronica_contexto_checkpoint_pendiente");
-      if(saved?.mode==="cronica"&&saved.texto===entrada.texto&&saved.publicationIntentId===entrada.publicationIntentId&&saved.autoPublish===entrada.autoPublish&&saved.capturedAt===entrada.capturedAt&&(saved.eventTime??null)===(entrada.eventTime??null)&&jsonCanonico(declared)===jsonCanonico(confirmed)&&jsonCanonico(declaredTime.success?declaredTime.data:null)===jsonCanonico(confirmedTime.success?confirmedTime.data:null)){
+      if(saved?.mode==="cronica"&&(!isPersonalPublicationContract(entrada.publicationContract)||(saved.sessionId===sessionId&&saved.revisionId===row.revision_id&&!saved.parcial?.trim()))&&saved.texto===entrada.texto&&saved.publicationIntentId===entrada.publicationIntentId&&saved.autoPublish===entrada.autoPublish&&saved.publicationContract===entrada.publicationContract&&saved.capturedAt===entrada.capturedAt&&(saved.eventTime??null)===(entrada.eventTime??null)&&jsonCanonico(declared)===jsonCanonico(confirmed)&&jsonCanonico(declaredTime.success?declaredTime.data:null)===jsonCanonico(confirmedTime.success?confirmedTime.data:null)){
         const clientAt=Number(row.client_at),receivedAt=new Date(row.creado_en);
         if(typeof row.revision_id==="string"&&/^[0-9a-f-]{36}$/i.test(row.revision_id)&&Number.isSafeInteger(clientAt)&&clientAt>=0&&Number.isFinite(receivedAt.getTime()))cronicaCheckpoint={revisionId:row.revision_id,clientAt,receivedAt:receivedAt.toISOString()};
       }
     }
     const volcadoVinculado = sesionRes.rows[0].volcado_id as string | null;
+    // Old requests may replay an existing archive but never create a newly queued legacy publication.
+    if(!volcadoVinculado&&entrada.mode==="cronica"&&entrada.autoPublish===true){
+      if(!isPersonalPublicationContract(entrada.publicationContract))throw Error("cronica_consentimiento_dual_requerido");
+      if(!cronicaCheckpoint)throw Error("cronica_consentimiento_checkpoint_pendiente");
+    }
     if (volcadoVinculado) {
       const existenteRes = await client.query(
         `SELECT id, texto, texto_original, sha256, chars, audio_partes, estado, session_id, origen, modalidad
@@ -521,6 +528,7 @@ async function guardarDictadoConSesion(
         capturedAt: entrada.capturedAt!,
         owner: entrada.usuario!,
         autoPublish: entrada.autoPublish!,
+        publicationContract:entrada.publicationContract,
       });
     }
     await client.query("COMMIT");
@@ -585,6 +593,7 @@ export async function guardarDictado(entrada: EntradaDictado) {
   const sessionId = typeof entrada.sessionId === "string" ? entrada.sessionId.trim() || null : null;
   if (!sessionId) throw new Error("Custodia inválida: toda captura requiere sessionId.");
   if (entrada.mode !== undefined && leerModalidadIngreso(entrada.mode) === null) throw new Error("dictado_mode_invalid");
+  if(entrada.publicationContract!==undefined&&(entrada.mode!=="cronica"||!isPersonalPublicationContract(entrada.publicationContract)))throw Error("dictado_cronica_publication_contract_invalid");
   if (entrada.mode === "cronica") {
     if (typeof entrada.autoPublish !== "boolean" || !entrada.publicationIntentId || !entrada.usuario || !entrada.capturedAt || (entrada.eventTime !== null && typeof entrada.eventTime !== "string")) {
       throw new Error("dictado_cronica_handoff_contract_invalid");

@@ -89,9 +89,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [resultado, setResultado] = useState("");
   const [archivado, setArchivado] = useState(false);
   const [modoRegistro, setModoRegistro] = useState<ModoIngreso>("dictado");
-  const [autoPublish, setAutoPublishState] = useState(true);
+  const [autoPublish, setAutoPublishState] = useState(false);
   const modoRegistroRef = useRef<ModoIngreso>("dictado");
-  const autoPublishRef = useRef(true);
+  const autoPublishRef = useRef(false);
   const publicationIntentIdRef = useRef("");
   const capturedAtRef = useRef("");
   const cronicaContextoTemporalRef = useRef<CronicaContextoTemporal|null>(null);
@@ -176,6 +176,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     return {
       mode: "cronica" as const,
       autoPublish: autoPublishRef.current,
+      publicationContract: "personal_dual_v1" as const,
       publicationIntentId: publicationIntentIdRef.current,
       eventTime,
       ...(capturedAtRef.current ? { capturedAt: capturedAtRef.current } : {}),
@@ -451,7 +452,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     const v = vistaVivaRef.current;
     const current: CapturaSnapshot = { sessionId:sesionIdRef.current, ...nuevaRevision(), texto:v.texto, parcial:v.parcial, titulo:v.titulo, fuenteEntrada:fuenteEntradaSesionRef.current || "texto", duracionSeg:duracionRef.current, audioPartes:[...partesSubidasRef.current], recuperadaDe:recuperadaDeRef.current, ...metadataCronica(v.texto,v.parcial,v.cronicaRevisionCoherent) };
     if(!current.texto && !current.parcial && !current.audioPartes.length && !activoRef.current && !current.cronicaLugar) return;
-    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationIntentId,current.eventTime,current.capturedAt,current.cronicaLugar,current.cronicaContextoTemporal]);
+    const signature=JSON.stringify([current.texto,current.parcial,current.titulo,current.audioPartes,current.mode,current.autoPublish,current.publicationContract,current.publicationIntentId,current.eventTime,current.capturedAt,current.cronicaLugar,current.cronicaContextoTemporal]);
     if(!forzar && signature===ultimoCheckpointTextoRef.current)return;
     const owner=ownerRef.current;
     let confirmed:CheckpointLocalConfirmado|undefined;
@@ -531,7 +532,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       await guardarSnapshotLocal(ownerRef.current,recovery);
       sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;
       modoRegistroRef.current=normalizarModoIngreso(recovery.mode);setModoRegistro(modoRegistroRef.current);
-      autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
+      autoPublishRef.current=false;setAutoPublishState(false);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
       historicalTimeMissingRef.current=!recovery.capturedAt;sincronizarCapturedAt(recovery.capturedAt||null);
       const recoveredTimeContext=CronicaContextoTemporalSchema.safeParse(recovery.cronicaContextoTemporal);
@@ -1627,7 +1628,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
     sesionIdRef.current = "";
     modoRegistroRef.current = "dictado";setModoRegistro("dictado");
-    autoPublishRef.current = true;setAutoPublishState(true);
+    autoPublishRef.current = false;setAutoPublishState(false);
     publicationIntentIdRef.current = "";historicalTimeMissingRef.current=false;sincronizarCapturedAt(null);
     cancelarUbicacion();sincronizarLugar(null);ubicacionAutomaticaRef.current="";geoapifyIntentoRef.current="";setCatalogoPendiente(false);setCatalogoAviso("");
     parteConsecutivaRef.current = 1;
@@ -1761,7 +1762,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
 
   const cambiarModalidad = (next: ModoIngreso) => {
     if (guardando || archivado) return;
-    if(next!=="cronica"){cancelarUbicacion();catalogoEpoch.current++;setLugaresConocidos([]);setCatalogoAviso("");}
+    if(next!=="cronica"){autoPublishRef.current=false;setAutoPublishState(false);cancelarUbicacion();catalogoEpoch.current++;setLugaresConocidos([]);setCatalogoAviso("");}
     modoRegistroRef.current = next;
     setModoRegistro(next);
     if (next === "cronica") {

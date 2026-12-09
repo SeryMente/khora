@@ -8,6 +8,7 @@ import { formatearUbicacion, type CronicaLugar, type LugarConocido } from "@/lib
 import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
 import { manualLevel, isTrackTarget, type FeedbackTarget } from "@/lib/contracts/ingreso-feedback";
+import { ConsentimientosPersonal } from "../ingreso/ConsentimientosPersonal";
 export type IngresoViewState = {
   feedbackOwner?: string;
   feedbackSession?: string;
@@ -176,10 +177,11 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
    <p className={s.cronicaTiming}>La hora de captura y la hora relatada se conservan por separado. Nombre, relato, dirección y coordenadas son independientes. Al iniciar dictado se intenta ubicar automáticamente; puedes quitar la ubicación. Solo una coincidencia precisa y no ambigua recupera un lugar conocido. Si falta la dirección, se pregunta al archivar y se permite omitirla. No hay rastreo en segundo plano. Las marcas provisionales no certifican el texto definitivo.</p>
   </section>}
   {v.mode==="cronica"&&<label className={s.cronicaPublish}>
-   <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish!==false} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>
-   <span>Publicar automáticamente al archivar (Crónica y microblog)</span>
-  </label>}
-  <section className={s.sheet} aria-label="Captura actual">
+   <input type="checkbox" data-ui-id="ingreso.cronica-auto-publish" checked={v.autoPublish===true} disabled={locked} onChange={event=>a.onAutoPublishChange?.(event.target.checked)}/>
+   <span>Autorizar publicación en OGP Microblog y página de Facebook (ambos destinos)</span>
+   </label>}
+   {v.mode==="cronica"&&!isReviewMode&&!!owner&&<ConsentimientosPersonal key={owner} owner={owner} archived={v.archivado}/>}
+   <section className={s.sheet} aria-label="Captura actual">
    <div className={s.capturebar}>
     <div className={s.micgroup}>
      {!recording?<button data-ui-id="ingreso.btn-iniciar" className={s.primary} disabled={locked||v.editando||v.custodiaReady===false||v.conAudio||!!v.dialogoSesion} onClick={a.onIniciar}><I.Mic size={19}/>Iniciar dictado</button>:

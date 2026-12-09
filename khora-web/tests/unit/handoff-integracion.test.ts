@@ -24,7 +24,7 @@ function fakeDatabase(): { client: HandoffQueryable; rows: any[]; inserts: numbe
       if (sql.includes("INSERT INTO integration_handoff")) {
         inserts += 1;
         const [intent_id, session_id, volcado_id, version, source_sha256, event_time, captured_at, state,
-          auto_publish, publication_authorized, mode, representations, destinations, owner] = values;
+          auto_publish, publication_authorized, mode, representations, destinations, owner, publication_contract=null, consent_checkpoint_revision=null] = values;
         const existing = rows.find(row => row.intent_id === intent_id && row.session_id === session_id);
         if (existing) return { rows: [], rowCount: 0 };
         if (rows.some(row => row.session_id === session_id && row.volcado_id === volcado_id &&
@@ -36,7 +36,7 @@ function fakeDatabase(): { client: HandoffQueryable; rows: any[]; inserts: numbe
         rows.push({
           intent_id, session_id, volcado_id, version, source_sha256, event_time,
           captured_at: new Date(captured_at), state, auto_publish, publication_authorized,
-          mode, representations: JSON.parse(representations), destinations, owner,
+          mode, representations: JSON.parse(representations), destinations, owner, publication_contract, consent_checkpoint_revision,
         });
         return { rows: [{ intent_id }], rowCount: 1 };
       }
@@ -158,5 +158,53 @@ test("Crónica v1: relectura de un asiento histórico no lo reclasifica ni crea 
     const empty=fakeDatabase();
     await assert.rejects(()=>persistirHandoffIntegracion(empty.client,{...identity,evidence,replayOnly:true}),/readback_missing/);
     assert.equal(empty.rows.length,0);
+  }finally{if(previous===undefined)delete process.env.X_KHORA_KEY;else process.env.X_KHORA_KEY=previous;}
+});
+
+function personalInput(autoPublish=true){
+  const originalText="Registro sintético de una decisión material.";
+  const identity={...input,sourceSha256:createHash("sha256").update(originalText).digest("hex")};
+  const {autoPublish:ignored,...evidenceIdentity}=identity;
+  const evidence=construirEvidenciaCronica({...evidenceIdentity,originalText,timeContext:null,
+    checkpoint:{revisionId:"a8732c39-8566-4f11-879c-b358cc701e75",clientAt:123,receivedAt:"2026-11-15T17:31:00.000Z"},
+    capturePlace:null,durationSeconds:null,inputSource:"texto"});
+  return {...identity,autoPublish,publicationContract:"personal_dual_v1" as const,evidence};
+}
+test("Personal: explicit versioned consent produces both destinations; exact replay never changes the row",async()=>{
+  const previous=process.env.X_KHORA_KEY;process.env.X_KHORA_KEY="b".repeat(64);
+  try{
+    const db=fakeDatabase(),p=personalInput(),first=await persistirHandoffIntegracion(db.client,p);
+    assert.equal(first.publicationContract,"personal_dual_v1");
+    assert.equal(first.publicationAuthorized,true);
+    assert.deepEqual(db.rows[0].destinations,["ogp_microblog","facebook_page"]);
+    assert.equal(db.rows[0].publication_contract,"personal_dual_v1");
+    assert.equal(db.rows[0].consent_checkpoint_revision,p.evidence.checkpoint?.revisionId);
+    assert.deepEqual(db.rows[0].representations.microblog.targets,db.rows[0].destinations);
+    assert.equal(db.rows[0].representations.microblog.private_evidence,"never_publish");
+    const serialized=JSON.stringify(db.rows[0]);
+    assert.deepEqual(await persistirHandoffIntegracion(db.client,{...p,replayOnly:true}),first);
+    assert.equal(JSON.stringify(db.rows[0]),serialized);
+    await assert.rejects(()=>persistirHandoffIntegracion(db.client,{...p,autoPublish:false,replayOnly:true}),/idempotency_conflict/);
+    await assert.rejects(()=>persistirHandoffIntegracion(db.client,{...p,publicationContract:undefined,replayOnly:true}),/idempotency_conflict/);
+    const legacy=fakeDatabase();
+    const firstLegacy=await persistirHandoffIntegracion(legacy.client,{...p,publicationContract:undefined});
+    assert.deepEqual(legacy.rows[0].destinations,["facebook_page"]);
+    await assert.rejects(()=>persistirHandoffIntegracion(legacy.client,{...p,replayOnly:true}),/idempotency_conflict/);
+    assert.deepEqual(await persistirHandoffIntegracion(legacy.client,{...p,publicationContract:undefined,replayOnly:true}),firstLegacy);
+  }finally{if(previous===undefined)delete process.env.X_KHORA_KEY;else process.env.X_KHORA_KEY=previous;}
+});
+test("Personal: opt-out archives privately; missing evidence or checkpoint cannot queue",async()=>{
+  const previous=process.env.X_KHORA_KEY;process.env.X_KHORA_KEY="b".repeat(64);
+  try{
+    const db=fakeDatabase(),p=personalInput(false),r=await persistirHandoffIntegracion(db.client,p);
+    assert.equal(r.state,"disabled");
+    assert.equal(r.publicationAuthorized,false);
+    assert.deepEqual(db.rows[0].destinations,[]);
+    assert.equal(db.rows[0].consent_checkpoint_revision,null);
+    assert.deepEqual(await persistirHandoffIntegracion(db.client,{...p,replayOnly:true}),r);
+    const denied=fakeDatabase(),active=personalInput();
+    await assert.rejects(()=>persistirHandoffIntegracion(denied.client,{...active,evidence:undefined}),/personal_evidence_required/);
+    await assert.rejects(()=>persistirHandoffIntegracion(denied.client,{...active,evidence:{...active.evidence,checkpoint:null}}),/personal_checkpoint_required/);
+    assert.equal(denied.rows.length,0);
   }finally{if(previous===undefined)delete process.env.X_KHORA_KEY;else process.env.X_KHORA_KEY=previous;}
 });

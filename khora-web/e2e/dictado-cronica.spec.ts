@@ -47,7 +47,7 @@ async function fillAndConfirm(page: any, value: string) {
   await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeEnabled();
 }
 
-test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado por defecto", async ({ page }) => {
+test("UI Crónica: cuatro pistas, hora relatada separada y handoff dual con consentimiento explícito", async ({ page }) => {
   const archiveRequests: any[] = [];
   const checkpointSnapshots: any[] = [];
   await openIngreso(page, archiveRequests, checkpointSnapshots);
@@ -57,8 +57,9 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]')).toBeVisible();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("1/4 pistas")).toBeVisible();
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"] time')).toHaveAttribute("datetime", /^\d{4}-\d{2}-\d{2}T/);
-  const toggle = page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)");
-  await expect(toggle).toBeChecked();
+  const toggle = page.getByLabel("Autorizar publicación en OGP Microblog y página de Facebook (ambos destinos)");
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
 
   await fillAndConfirm(page, textComplete);
   const checklist = page.locator('[data-ui-id="ingreso.cronica-checklist"]');
@@ -79,6 +80,7 @@ test("UI Crónica: cuatro pistas, hora relatada separada y handoff autorizado po
   expect(archiveRequests).toHaveLength(1);
   expect(archiveRequests[0].mode).toBe("cronica");
   expect(archiveRequests[0].autoPublish).toBe(true);
+  expect(archiveRequests[0].publicationContract).toBe('personal_dual_v1');
   expect(archiveRequests[0].publicationIntentId).toBe(snapshot.publicationIntentId);
   expect(archiveRequests[0].eventTime).toBe(snapshot.eventTime);
   expect(archiveRequests[0].capturedAt).toBe(snapshot.capturedAt);
@@ -91,9 +93,8 @@ test("UI Crónica incompleta y checkmark desactivado: permite archivar sin autor
   const checkpointSnapshots: any[] = [];
   await openIngreso(page, archiveRequests, checkpointSnapshots);
   await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
-  const toggle = page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)");
-  await expect(toggle).toBeChecked();
-  await toggle.uncheck();
+  const toggle = page.getByLabel("Autorizar publicación en OGP Microblog y página de Facebook (ambos destinos)");
+  await expect(toggle).not.toBeChecked();
   await fillAndConfirm(page, "No sé si mañana pasará algo.");
   await expect(page.locator('[data-ui-id="ingreso.cronica-checklist"]').getByText("1/4 pistas")).toBeVisible();
   const archive = page.locator('[data-ui-id="ingreso.btn-archivar"]');
@@ -103,6 +104,7 @@ test("UI Crónica incompleta y checkmark desactivado: permite archivar sin autor
   await post;
   expect(archiveRequests[0].mode).toBe("cronica");
   expect(archiveRequests[0].autoPublish).toBe(false);
+  expect(archiveRequests[0].publicationContract).toBe('personal_dual_v1');
   expect(archiveRequests[0].publicationIntentId).toMatch(/^[0-9a-f-]{36}$/i);
   expect(archiveRequests[0].capturedAt).toBeTruthy();
   expect(archiveRequests[0].eventTime).toBeNull();
@@ -428,3 +430,18 @@ test(`Crónica: Geoapify requiere consentimiento; propone dirección sin afirmar
   expect(snapshots.some(s=>s.cronicaLugar?.suggestedAddress?.value==="Calle sintética 42, ciudad")).toBe(true);
 });
 }
+
+test("MB-COORD: retirar consentimiento de ambos destinos exige confirmacion del servidor",async({page})=>{
+  const identity={intentId:"5293ebc4-74d7-4ee4-aa1a-73ce0b9d0cab",sessionId:"fixture-consent",volcadoId:"8ac26f30-df72-45c9-8d9a-e34f7c45d75a",version:1,sourceSha256:"a".repeat(64)};
+  const bodies:unknown[]=[];
+  await page.route("**/api/dictado/publicacion**",async route=>{
+    if(route.request().method()==="GET")return route.fulfill({json:{items:[{...identity,title:"Fixture Personal",archivedAt:"2026-12-09T12:00:00Z"}],nextCursor:null}});
+    bodies.push(route.request().postDataJSON());return route.fulfill({json:{status:"REVOKED",revokedAt:"2026-12-09T12:10:00Z"}});
+  });
+  await openIngreso(page,[],[]);await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  await page.locator("summary").filter({hasText:"Consentimientos de publicaci"}).click();
+  await expect(page.getByText("Fixture Personal",{exact:false})).toBeVisible();
+  await page.getByRole("button",{name:"Retirar consentimiento",exact:true}).click();
+  await expect(page.getByRole("status").filter({hasText:"Consentimiento retirado para ambos destinos"})).toBeVisible();
+  expect(bodies).toEqual([identity]);await expect(page.getByRole("button",{name:"Retirar consentimiento",exact:true})).toHaveCount(0);
+});
