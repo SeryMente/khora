@@ -5,6 +5,7 @@ import { AudioActivity } from "../ingreso/AudioActivity";
 import s from "../ingreso/ingreso-studio.module.css";
 import type { CronicaTrack } from "@/lib/cronica/checklist";
 import { analizarGuiaCronica, guiaCronicaBasica, memoriaSugerenciaInicial, transicionarSugerenciaCronica, GUIA_CRONICA_PAUSA_MS, type GuiaCronica, type MemoriaSugerenciaCronica, type SugerenciaCronica } from "@/lib/cronica/guia";
+import { combinarGuia, consultarGuiaSemantica, prepararEntradaGuia, puedeConsultarGuia, mismaRevisionGuia, siguienteIntentoGuia, GUIA_SEMANTICA_IDLE_MS, type ContextoGuia, type IntentoGuia } from "@/lib/cronica/guia-semantica";
 import { formatearUbicacion, type CronicaLugar, type LugarConocido } from "@/lib/cronica/lugar";
 import { normalizarModoIngreso, ETIQUETA_VERBATIM_OCP, type ModoIngreso } from "@/lib/custodia/contrato";
 import { FeedbackIcon, IngresoFeedbackDialog, useIngresoFeedbackRows, useManualIngresoMarks, hasFeedbackSession, type FeedbackSnapshot } from "../ingreso/IngresoFeedback";
@@ -141,31 +142,56 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const guideCoherent=v.cronicaRevisionCoherent!==false&&!v.cronicaPartial?.trim();
  const guideQuiet=!recording&&!v.escuchando&&!v.chromeCaptionActivo&&!locked&&!v.recuperando;
  const guideOffers=useRef(new Map<string,MemoriaSugerenciaCronica>());
+ const semanticEnabled=process.env.NEXT_PUBLIC_CRONICA_GUIA_SEMANTICA_ENABLED==="true";
+ const semanticAttempts=useRef(new Map<string,IntentoGuia>());
+ const semanticState:ContextoGuia={key:guideKey,mode,quiet:guideQuiet,coherent:v.cronicaRevisionCoherent===true&&!v.cronicaPartial?.trim(),editing:v.editando,recovered:!!v.cronicaRecuperada,review:isReviewMode,text:v.texto,title:v.titulo,tracks:v.cronicaChecklist};
+ const latestSemanticState=useRef(semanticState);
+ latestSemanticState.current=semanticState;
  const [guideRevision,setGuideRevision]=useState<{key:string;text:string;title:string;tracks:CronicaTrack[]|undefined;guide:GuiaCronica;visible:SugerenciaCronica|null}|null>(null);
  const currentGuide=mode==="cronica"&&guideCoherent&&guideRevision?.key===guideKey&&guideRevision.text===v.texto&&guideRevision.title===v.titulo&&guideRevision.tracks===v.cronicaChecklist?guideRevision:null;
  const guia=currentGuide?.guide??guiaCronicaBasica();
- const guideSuggestion=guideQuiet&&!v.cronicaRecuperada&&!isReviewMode?currentGuide?.visible??null:null;
+ const guideSuggestion=guideQuiet&&!v.cronicaRecuperada&&!isReviewMode&&(!semanticEnabled||(!v.editando&&semanticState.coherent))?currentGuide?.visible??null:null;
  const guideMemory=guideOffers.current.get(guideKey);
  useEffect(()=>{
-   if(mode!=="cronica")return;
-   // An offered question is never reissued after the owner resumes capture, edits its revision or archives.
-   const offered=guideOffers.current.get(guideKey);
-   const changed=guideRevision?.key===guideKey&&(guideRevision.text!==v.texto||guideRevision.title!==v.titulo);
-   if(offered?.ofrecida&&(!guideQuiet||!guideCoherent||changed)){
-     guideOffers.current.set(guideKey,{...offered,cerrada:true});
-     setGuideRevision(current=>current?.visible?{...current,visible:null}:current);
-   }
-   if(!guideCoherent)return;
-   const timer=setTimeout(()=>{
-     let result=guiaCronicaBasica();
-     try{result=analizarGuiaCronica(v.texto,v.titulo,v.cronicaChecklist);}catch{/* guidance never blocks capture */}
-     const memory=guideOffers.current.get(guideKey)??memoriaSugerenciaInicial();
-     const offer=transicionarSugerenciaCronica(memory,result.sugerencia,!!guideKey&&guideQuiet&&!v.cronicaRecuperada&&!isReviewMode);
-     if(guideKey&&offer.memoria.ofrecida!==null)guideOffers.current.set(guideKey,offer.memoria);
-     setGuideRevision({key:guideKey,text:v.texto,title:v.titulo,tracks:v.cronicaChecklist,guide:result,visible:offer.visible});
-   },GUIA_CRONICA_PAUSA_MS);
-   return ()=>clearTimeout(timer);
- },[mode,guideKey,guideCoherent,guideQuiet,v.texto,v.titulo,v.cronicaChecklist,v.cronicaRecuperada,isReviewMode]);
+    // An offered question is never reissued after capture resumes or the revision changes.
+    const offered=guideOffers.current.get(guideKey);
+    const changed=guideRevision?.key===guideKey&&(guideRevision.text!==v.texto||guideRevision.title!==v.titulo||(semanticEnabled&&guideRevision.tracks!==v.cronicaChecklist));
+    if(offered?.ofrecida&&(mode!=="cronica"||!guideQuiet||!guideCoherent||changed||(semanticEnabled&&(v.editando||!semanticState.coherent)))){
+      guideOffers.current.set(guideKey,{...offered,cerrada:true});
+      setGuideRevision(current=>current?.visible?{...current,visible:null}:current);
+    }
+    if(mode!=="cronica"||!guideCoherent)return;
+    const controller=new AbortController();
+    const snapshot=semanticState;
+    const timer=setTimeout(async()=>{
+      let result=guiaCronicaBasica();
+      try{result=analizarGuiaCronica(v.texto,v.titulo,v.cronicaChecklist);}catch{/* guidance never blocks capture */}
+      const memory=guideOffers.current.get(guideKey)??memoriaSugerenciaInicial();
+      const publish=(g:GuiaCronica)=>{
+        if(controller.signal.aborted)return;
+        const offer=transicionarSugerenciaCronica(guideOffers.current.get(guideKey)??memoriaSugerenciaInicial(),g.sugerencia,!!guideKey&&guideQuiet&&!v.cronicaRecuperada&&!isReviewMode);
+        if(guideKey&&offer.memoria.ofrecida!==null)guideOffers.current.set(guideKey,offer.memoria);
+        setGuideRevision({key:guideKey,text:v.texto,title:v.titulo,tracks:v.cronicaChecklist,guide:g,visible:offer.visible});
+      };
+      // Disabled pilot preserves the certified local behaviour. Enabled pilot keeps
+      // base A on failure/abstention, without falling back to unsolicited lexical B.
+      if(!semanticEnabled){publish(result);return;}
+      if(!mismaRevisionGuia(snapshot,latestSemanticState.current)||controller.signal.aborted)return;
+      if(memory.ofrecida!==null&&!memory.cerrada&&!changed&&currentGuide?.visible)return;
+      publish(combinarGuia(result,null));
+      if(!puedeConsultarGuia(snapshot,memory))return;
+      const entrada=prepararEntradaGuia(snapshot.text,snapshot.title,snapshot.tracks);
+      if(!entrada)return;
+      const intento=siguienteIntentoGuia(semanticAttempts.current.get(guideKey),snapshot);
+      if(!intento)return;
+      semanticAttempts.current.set(guideKey,intento);
+      const suggestion=await consultarGuiaSemantica(entrada,controller.signal);
+      const now=latestSemanticState.current;
+      if(controller.signal.aborted||!mismaRevisionGuia(snapshot,now)||!puedeConsultarGuia(now,guideOffers.current.get(guideKey)??memoriaSugerenciaInicial()))return;
+      publish(combinarGuia(result,suggestion));
+    },semanticEnabled?GUIA_SEMANTICA_IDLE_MS:GUIA_CRONICA_PAUSA_MS);
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[mode,guideKey,guideCoherent,guideQuiet,v.texto,v.titulo,v.cronicaChecklist,v.cronicaRecuperada,isReviewMode,semanticEnabled,v.cronicaRevisionCoherent,v.editando]);
  const omitirGuia=()=>{
    if(!guideKey||!guideSuggestion)return;
    const memory=guideOffers.current.get(guideKey)??memoriaSugerenciaInicial();

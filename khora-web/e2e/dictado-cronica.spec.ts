@@ -554,3 +554,35 @@ test("MB-DIC-01 RQ02: orientación de relato natural, corrección y archivo libr
   expect(requests[0].texto).toBe(resolved);
   expect(requests[0].autoPublish).toBe(false);
 });
+
+test("MB-DIC-01 semántica: piloto explícito, respuesta de revisión y archivo libre", async({page})=>{
+  const archives:any[]=[],calls:any[]=[];
+  const pilot=process.env.NEXT_PUBLIC_CRONICA_GUIA_SEMANTICA_ENABLED==="true";
+  await page.route("**/api/dictado/guia",async route=>{
+    calls.push(route.request().postDataJSON());
+    return route.fulfill({json:{sugerencia:{id:"referente",dimension:"contexto",pregunta:"¿Cuál de las dos piezas encajó?"}}});
+  });
+  await openIngreso(page,archives,[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const text="Dos piezas tenían formas distintas. Una encajó y necesito poder repetir el montaje.";
+  await fillAndConfirm(page,text);
+  const list=page.getByRole("list",{name:"Orientación autobiográfica"});
+  await expect(list).toHaveAttribute("data-analysis-current","true");
+  const suggestion=page.locator("[data-cronica-suggestion]");
+  if(!pilot){
+    await expect(suggestion).toHaveCount(0);
+    expect(calls).toHaveLength(0);
+  }else{
+    await expect(suggestion).toContainText("¿Cuál de las dos piezas encajó?");
+    expect(calls).toHaveLength(1);
+    expect(calls[0].texto).toBe(text);
+    expect(Object.keys(calls[0]).sort()).toEqual(["lugarNarrado","momentoNarrado","texto","titulo"]);
+    await page.getByRole("button",{name:"Omitir sugerencia"}).click();
+    await expect(suggestion).toHaveCount(0);
+    await fillAndConfirm(page,text+" La pieza redonda encajó.");
+    await expect(list).toHaveAttribute("data-analysis-current","true");
+    await expect(suggestion).toHaveCount(0);
+    expect(calls).toHaveLength(1);
+  }
+  await expect(page.locator('[data-ui-id="ingreso.btn-archivar"]')).toBeEnabled();
+});
