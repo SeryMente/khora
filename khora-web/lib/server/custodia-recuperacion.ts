@@ -30,7 +30,7 @@ export async function catalogoRecuperacion(req:NextRequest,email:string){
  const rows=q.rows.slice(0,limit);return json({owner:email,items:rows.map((x:any)=>{const s=x.snapshot?JSON.parse(descifrarTexto(x.snapshot)):{};return {sessionId:x.session_id,revisionId:x.revision_id||null,savedAt:x.saved_at,title:s.titulo||'',mode:s.mode,preview:(s.texto||s.parcial||'').slice(0,160),chars:(s.texto||'').length+(s.parcial||'').length,duration:s.duracionSeg||0,audioParts:s.corteAudio?.hastaParte??(s.audioPartes?.length||0),paired:!!s.corteAudio,throughPart:s.corteAudio?.hastaParte||null};}),nextCursor:q.rows.length>limit?encode([rows.at(-1).saved_at,rows.at(-1).session_id]):null});
  }catch(e){return json({error:e instanceof Error&&e.message==='cursor_invalido'?'cursor_invalido':'catalogo_no_disponible'},e instanceof Error&&e.message==='cursor_invalido'?400:503);}
 }
-/** Fork an explicitly selected checkpoint, never overwrite the original session/history. */
+/** Fork the current selected checkpoint; never overwrite the source session or its audio. */
 export async function recuperarCheckpoint(req:NextRequest,email:string){
  if(req.headers.get('origin')!==req.nextUrl.origin)return json({error:'origen_no_permitido'},403);
  const parsed=z.object({sourceSessionId:uuid,revisionId:uuid,sessionId:uuid}).strict().safeParse(await req.json().catch(()=>null));
@@ -42,6 +42,15 @@ export async function recuperarCheckpoint(req:NextRequest,email:string){
  const owner=await c.query(`SELECT session_id,estado,volcado_id FROM dictado_session WHERE session_id=$1 AND COALESCE(custodia_owner,checkpoint_usuario)=$2 FOR UPDATE`,[p.sourceSessionId,email]);
  if(!owner.rows.length){await c.query('ROLLBACK');return json({error:'no_encontrado'},404);}
  if(owner.rows[0].estado==='complete'){await c.query('ROLLBACK');return json({error:'sesion_sellada',id:owner.rows[0].volcado_id},409);}
+ // A confirmed fork survives replacement of the selected source checkpoint.
+ const existing=await c.query(`SELECT custodia_owner,estado FROM dictado_session WHERE session_id=$1 FOR UPDATE`,[p.sessionId]);
+ if(existing.rows.length){
+  if(existing.rows[0].estado==='complete'){await c.query('ROLLBACK');return json({error:'sesion_sellada'},409);}
+  const old=await c.query(`SELECT snapshot FROM dictado_checkpoint WHERE session_id=$1 AND usuario=$2 ORDER BY client_at DESC,creado_en DESC,revision_id DESC LIMIT 1`,[p.sessionId,email]);
+  const saved=old.rows[0]?JSON.parse(descifrarTexto(old.rows[0].snapshot)):null;
+  if(existing.rows[0].custodia_owner!==email||saved?.recuperadaDe?.sessionId!==p.sourceSessionId||saved?.recuperadaDe?.revisionId!==p.revisionId){await c.query('ROLLBACK');return json({error:'conflicto_recuperacion'},409);}
+  await c.query('COMMIT');return json({owner:email,recovery:saved,idempotent:true});
+ }
  const rev=await c.query(`SELECT snapshot FROM dictado_checkpoint WHERE revision_id=$1 AND session_id=$2 AND usuario=$3`,[p.revisionId,p.sourceSessionId,email]);
  if(!rev.rows.length){await c.query('ROLLBACK');return json({error:'revision_no_encontrada'},404);}
  const original=JSON.parse(descifrarTexto(rev.rows[0].snapshot));
@@ -51,14 +60,6 @@ export async function recuperarCheckpoint(req:NextRequest,email:string){
  const total=original.corteAudio?.hastaParte??(Array.isArray(original.audioPartes)?original.audioPartes.length:0);
  const parts=all.filter((x:any)=>x.parte<=total);
  if(total>0&&!evaluarCustodiaAudio(parts.map((x:any)=>({part_index:x.parte,bytes:x.bytes,sha256:x.sha256,estado_verificacion:x.verificado?'verificado':'pendiente'})),total).ok){await c.query('ROLLBACK');return json({error:'audio_no_verificado'},409);}
- const existing=await c.query(`SELECT custodia_owner,estado FROM dictado_session WHERE session_id=$1 FOR UPDATE`,[p.sessionId]);
- if(existing.rows.length){
-  if(existing.rows[0].estado==='complete'){await c.query('ROLLBACK');return json({error:'sesion_sellada'},409);}
-  const old=await c.query(`SELECT snapshot FROM dictado_checkpoint WHERE session_id=$1 AND usuario=$2 ORDER BY creado_en LIMIT 1`,[p.sessionId,email]);
-  const saved=old.rows[0]?JSON.parse(descifrarTexto(old.rows[0].snapshot)):null;
-  if(existing.rows[0].custodia_owner!==email||saved?.recuperadaDe?.sessionId!==p.sourceSessionId||saved?.recuperadaDe?.revisionId!==p.revisionId){await c.query('ROLLBACK');return json({error:'conflicto_recuperacion'},409);}
-  await c.query('COMMIT');return json({owner:email,recovery:saved,idempotent:true});
- }
  const snapshot={...original,sessionId:p.sessionId,revisionId:randomUUID(),clientAt:Date.now(),audioPartes:parts,recuperadaDe:{sessionId:p.sourceSessionId,revisionId:p.revisionId}};
  await c.query(`INSERT INTO dictado_session(session_id,estado,custodia_owner,checkpoint_usuario,checkpoint_en,checkpoint_text,checkpoint_sha256) VALUES($1,'checkpoint',$2,$2,now(),$3,$4)`,[p.sessionId,email,cifrarTexto((snapshot.texto||'')+(snapshot.parcial?'\n\n'+snapshot.parcial:'')),createHash('sha256').update((snapshot.texto||'')+(snapshot.parcial?'\n\n'+snapshot.parcial:'')).digest('hex')]);
  // References reuse the existing encrypted originals; no download, recoding or deletion.
