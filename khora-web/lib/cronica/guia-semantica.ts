@@ -13,9 +13,28 @@ const reservation = /\b(?:no (?:lo |la )?(?:quiero|deseo|puedo|recuerdo|voy a (?
 const repair = /\b(?:me corrijo|rectifico|quise decir|corrijo|en realidad|perdon|no fue|no era|no es eso)\b/u;
 const unknown = (s: string) => /\bno\s+(?:(?:lo|la)\s+)?sé(?![\p{L}\p{M}])/iu.test(s.normalize("NFC")) || /\bno\s+(?:(?:lo|la)\s+)?se\s+(?:(?:por\s+)?que|cual(?:es)?|quien(?:es)?|cuando|donde|como|si|con certeza|con seguridad)\b/u.test(normalizar(s));
 const truncated = (s: string) => /(?:\b(?:y|pero|luego|entonces|aunque|porque)\s*)[.…]+\s*$/iu.test(s.trim());
+const declaracionNoVerificable = /\b(?:no (?:tengo|tenemos|tenia|teniamos|hay) (?:manera|modo|forma|medios|posibilidad) de (?:confirmar|verificar|comprobar|determinar|identificar|saber|averiguar|corroborar)(?:lo|la|los|las)?|no (?:me|nos) consta|no (?:tengo|tenemos) (?:certeza|seguridad))\b/u;
+// A named label is evidence in the current narrative, not a quote attributed
+// to another speaker. Accept only short, balanced labels with an explicit
+// naming marker. All ambiguous quotations and questions remain fail-closed.
+function citasAdmisibles(s:string):boolean {
+  if(/[¿?]/u.test(s))return false;
+  const quotes=/«([^«»“”"]*)»|“([^«»“”"]*)”|"([^«»“”"]*)"/gu;
+  let cursor=0;
+  for(const m of s.matchAll(quotes)){
+    const i=m.index??0;
+    if(/[«»“”"]/u.test(s.slice(cursor,i)))return false;
+    const label=(m[1]??m[2]??m[3]??"").trim();
+    if(!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _/-]{0,79}$/u.test(label)||label.split(/\s+/u).length>6)return false;
+    const prefix=normalizar(s.slice(Math.max(cursor,i-100),i));
+    if(!/\b(?:titulo|nombre|rotulo|etiqueta|codigo|identificador|(?:dejo|dejaron|queda|quedo|quedaba|figura|figuraba|aparece|aparecia) escrit[oa](?: simplemente| solo| unicamente)?|identificad[oa] como|titulad[oa]|denominad[oa]|llamad[oa])\s*:?\s*$/u.test(prefix))return false;
+    cursor=i+m[0].length;
+  }
+  return !/[«»“”"]/u.test(s.slice(cursor));
+}
 export function textoAdmisibleGuia(s: string): boolean {
   return typeof s === "string" && s.trim().length > 0 && s.length <= MAX_GUIA_TEXT &&
-    !reservation.test(normalizar(s)) && !repair.test(normalizar(s)) && !unknown(s) && !truncated(s) && !/[¿?"«»“”]/u.test(s);
+    !reservation.test(normalizar(s)) && !repair.test(normalizar(s)) && !unknown(s) && !declaracionNoVerificable.test(normalizar(s)) && !truncated(s) && citasAdmisibles(s);
 }
 export type EntradaGuiaSemantica = {texto: string; titulo: string; momentoNarrado: string | null; lugarNarrado: string | null};
 type Foco = keyof typeof FOCOS;

@@ -44,6 +44,35 @@ test("optional technical precision requires a narrated dependency, not hypotheti
   // A model cannot use an unrelated or nonliteral index to manufacture relevance.
   assert.equal(sugerenciaValidada(e2,{...output,ancla_indice:1,materialidad_indice:1,pregunta:"¿Qué medida de junta funcionó?"}),null);
 });
+
+test("literal named labels are not speech; quoted dialogue and unconfirmable facts remain closed",()=>{
+  for(const s of [
+    "El cartel tiene el título «Turnos». Hay dos versiones y sólo una fue aprobada.",
+    "El acta dejó escrito simplemente «Comité». Hay dos comités y falta identificar el competente.",
+    'El documento aparece identificado como "Inventario". Necesito distinguir la versión correcta.',
+    "En la tabla figura el código «A-17» y tengo que averiguar qué fila se aplicó."
+  ]){
+    assert.equal(textoAdmisibleGuia(s),true,s);
+    assert.ok(prepararEntradaGuia(s,""),s);
+  }
+  for(const s of [
+    "La persona dijo «Hola». Luego cerró la puerta.",
+    "El instructor dijo «Hazlo así».",
+    "El papel indica «A-17» sin una referencia inequívoca de etiqueta.",
+    "El título «No sé» aparece en el papel.",
+    "El registro tiene el título «Etiqueta sin cierre.",
+    "El título «Una frase. Otra frase» no corresponde a una etiqueta corta.",
+    "Comentaron que era una aleación. No tengo manera de confirmarlo.",
+    "No tenemos forma de verificarlo; sólo lo vimos de lejos.",
+    "No me consta quién firmó.",
+    "No tengo certeza de su procedencia.",
+    "El cartel tiene el título «A». La persona dijo «B»."
+  ]){
+    assert.equal(textoAdmisibleGuia(s),false,s);
+    assert.equal(prepararEntradaGuia(s,""),null,s);
+  }
+});
+
 test("capture metadata, coordinates and provisional facts never enter model",()=>{
   const t="El martes probé el montaje en el taller.";
   const e=prepararEntradaGuia(t,"",[
