@@ -179,3 +179,59 @@ test("MB-D20/D21: preservar abstención ante aclaración posible, reserva y cont
   ["Avancé en el proyecto. ¿Necesito terminar el diseño?",""],
  ] as const)assert.equal(analizarGuiaCronica(t,title).sugerencia,null,t);
 });
+
+test("orientación contextual: intención explícita, pregunta subordinada y antecedente en discurso",()=>{
+  const examples=[
+    ["Volví a una de las asignaturas pendientes. Necesito precisar cuál retomé.","curso","contexto"],
+    ["En la reunión intervine de forma distinta. Quisiera dejar constancia de cuál fue mi aportación.","participacion","experiencia"],
+    ["Comparé varias rutas y tengo una preferencia. Necesito recordar cuál prefiero.","preferencia","perspectiva"],
+    ["En el trayecto pasó algo decisivo. Lo que sucedió fue…","acontecimiento","experiencia"],
+    ["El incidente ocurrió la semana pasada. Necesito precisar cuándo ocurrió.","momento","contexto"],
+    ["Quiero identificar el proyecto para distinguirlo de los demás.","proyecto","contexto"],
+    ["Recibí una contestación. Quiero documentar qué respuesta obtuve.","respuesta","experiencia"],
+  ] as const;
+  for(const [text,id,dimension] of examples){
+    const result=analizarGuiaCronica(text);
+    assert.equal(result.sugerencia?.id,id,text);
+    assert.equal(result.dimensiones[dimension],"PENDIENTE_UTIL",text);
+    assert.equal(transicionarSugerenciaCronica(memoriaSugerenciaInicial(),result.sugerencia,false).visible,null);
+  }
+});
+test("orientación contextual: una afirmación, respuesta presente, ambigüedad o reserva no son vacíos",()=>{
+  for(const t of [
+    "Quiero registrar que llegué temprano.",
+    "Quiero recordar qué curso retomé: matemáticas.",
+    "Quiero anotar qué curso retomé. Fue Historia.",
+    "Retomé el curso de francés. Quiero registrar cuál retomé.",
+    "Mi decisión fue tomar el tren. Quiero recordar cuál elegí.",
+    "Me respondieron que sí. Necesito registrar qué respuesta recibí.",
+    "Llegué a casa. Mi amiga quiere registrar qué hizo.",
+    "Mi amiga dijo que quiere recordar qué curso retomó.",
+    "Quiero recordar qué pasó y qué decisión tomé.",
+    "Empecé a ordenar mis cuadernos y…",
+    "Quisiera anotar cuál fue mi intervención, pero es privada.",
+    "Necesito registrar qué dijo el mensaje. No lo voy a revelar.",
+    "No quiero registrar qué curso retomé.",
+  ])assert.equal(analizarGuiaCronica(t).sugerencia,null,t);
+  assert.equal(analizarGuiaCronica("Quiero anotar qué día ocurrió.","Incidente del 5 de noviembre").sugerencia,null);
+});
+test("orientación contextual: fecha capturada no responde por fecha narrada",()=>{
+  const t="El incidente ocurrió la semana pasada. Necesito precisar cuándo ocurrió.";
+  const capture:CronicaTrack[]=[{id:"fecha_hora",label:"Fecha y hora",resolved:true,evidence:"2026-12-09T16:00:00Z",source:"captura"}];
+  assert.equal(analizarGuiaCronica(t,"",capture).sugerencia?.id,"momento");
+  assert.equal(analizarGuiaCronica(t,"",[{...capture[0],reportedEvidence:"2026-12-02"}]).sugerencia,null);
+});
+
+test("orientación contextual: identidad explícita y relleno de foco no deben producir redundancia",()=>{
+  for(const text of [
+    "Quiero identificar el proyecto Aurora.",
+    "Quiero identificar el curso de francés.",
+    "Ayer me caí y me lastimé el brazo. Lo que quiero conservar es lo que ocurrió allí.",
+    "Mi aportación fue redactar el acta. Quiero registrar cuál fue mi intervención.",
+    "La señal decía salida. Quiero recordar qué decía.",
+    "Sustituí la bombilla. Quiero anotar qué parte cambié.",
+    "Quiero recordar qué hice ayer y fui al cine.",
+  ]) assert.equal(analizarGuiaCronica(text).sugerencia,null,text);
+  assert.equal(analizarGuiaCronica("Volví al borrador que revisamos ayer. Necesito identificarlo.").sugerencia?.id,"documento");
+  assert.equal(analizarGuiaCronica("Participé en la jornada. Quiero que el registro distinga mi aportación del trabajo de los demás.").sugerencia?.id,"participacion");
+});

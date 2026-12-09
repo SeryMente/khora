@@ -530,3 +530,27 @@ test("MB-DIC-01: una insuficiencia clara no interrumpe una captura ASR activa (s
   await expect(page.locator("[data-cronica-suggestion]")).toHaveCount(0);
   await expect(page.locator('[data-cronica-dimension="contexto"]')).not.toHaveAttribute("data-state","PENDIENTE_UTIL");
 });
+
+test("MB-DIC-01 RQ02: orientación de relato natural, corrección y archivo libre",async({page})=>{
+  const requests:any[]=[];
+  await openIngreso(page,requests,[]);
+  await page.locator('[data-ui-id="ingreso.modalidad-cronica"]').click();
+  const editor=page.getByRole("textbox",{name:"Texto de la captura"});
+  const suggestion=page.locator("[data-cronica-suggestion]");
+  const text="En el ensayo del grupo intervine de una manera distinta. Quiero registrar cuál fue mi aportación.";
+  await editor.fill(text);
+  await expect(suggestion).toContainText("¿En qué consistió tu intervención?");
+  await expect(page.locator('[data-cronica-dimension="experiencia"]')).toHaveAttribute("data-state","PENDIENTE_UTIL");
+  await expect(editor).toHaveValue(text);
+  const resolved="En el ensayo del grupo propuse cambiar el ritmo de la segunda estrofa.";
+  await editor.fill(resolved);
+  await expect(suggestion).toHaveCount(0);
+  await expect(page.getByRole("list",{name:"Orientación autobiográfica"})).toHaveAttribute("data-analysis-current","true");
+  await fillAndConfirm(page,resolved);
+  await page.getByLabel("Publicar automáticamente al archivar (Crónica y microblog)").uncheck();
+  await page.locator('[data-ui-id="ingreso.btn-archivar"]').click();
+  await expect(page.getByText("Captura archivada",{exact:true})).toBeVisible();
+  expect(requests).toHaveLength(1);
+  expect(requests[0].texto).toBe(resolved);
+  expect(requests[0].autoPublish).toBe(false);
+});
