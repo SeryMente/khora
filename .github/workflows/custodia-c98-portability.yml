@@ -95,6 +95,10 @@ jobs:
         env:
           C101_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
         run: node --import tsx tests/integration/c101-transcription-postgres.ts
+      - name: Verify exact import receipt on disposable PostgreSQL
+        env:
+          C108_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+        run: node --import tsx tests/integration/c108-import-receipt-postgres.ts
       - name: Verify TLS on disposable PostgreSQL with real certificates
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

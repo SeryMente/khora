@@ -65,8 +65,27 @@ export async function importAndTranscribeAudio(args:{file:File;sessionId:string;
  if(!finalizeResponse)throw Error("No se confirmó la finalización de la carga.");
  const finalized=await readJson(finalizeResponse);if(!finalizeResponse.ok||(transport===2&&finalized.transportVersion!==2)||finalized.provider!=="b2"||typeof finalized.url!=="string"||!finalized.url.trim()||finalized.verificado!==true||finalized.bytes!==stagingFile.size||typeof finalized.sha256!=="string"||finalized.sha256.toLowerCase()!==stageSha256)throw new Error(finalized.detail||"No se pudo verificar la carga temporal cifrada en Backblaze B2");
  const stagingBlob={url:finalized.url};
- const storedResponse=await fetch("/api/audio/importar/procesar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:args.sessionId,stagingUrl:stagingBlob.url,keyBase64:bytesToBase64(rawKey),ivBase64:bytesToBase64(iv),originalName:args.file.name})});
- const stored=await readJson(storedResponse);
+ let storedResponse:Response|undefined,stored:Record<string,any>={},ambiguous=false;
+ try{
+  storedResponse=await fetch("/api/audio/importar/procesar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:args.sessionId,stagingUrl:stagingBlob.url,keyBase64:bytesToBase64(rawKey),ivBase64:bytesToBase64(iv),originalName:args.file.name}),...(transport===2?{signal:AbortSignal.timeout(55000)}:{})});
+  stored=await readJson(storedResponse);
+  ambiguous=[408,500,502,503,504].includes(storedResponse.status);
+ }catch(error){
+  if(transport!==2)throw error;
+  ambiguous=true;
+ }
+ // A lost processing ACK can mean the row was committed. Ask only for the
+ // canonical receipt, once, never resend the staging key or process again.
+ if(transport===2&&ambiguous&&(!args.isCurrent||args.isCurrent())){
+  try{
+   const recovery=await fetch("/api/audio/importar/recibo",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:args.sessionId,bytes:args.file.size,sha256:originalSha256,originalName:args.file.name.trim()||"audio"}),signal:AbortSignal.timeout(40000)});
+   const candidate=await readJson(recovery);
+   if(recovery.ok&&candidate.recuperado===true&&candidate.verificado===true&&candidate.sessionId===args.sessionId&&candidate.audioBytes===args.file.size&&candidate.sha256===originalSha256&&candidate.originalName===(args.file.name.trim()||"audio")&&candidate.estado==="audio_almacenado"&&typeof candidate.audioUrl==="string"&&candidate.audioUrl.trim()&&typeof candidate.mimeType==="string"&&candidate.mimeType){
+    storedResponse=recovery;stored=candidate;
+   }
+  }catch{/* Ambiguous state is preserved. No retry of the writer or STT. */}
+ }
+ if(!storedResponse)return{ok:false,data:{sessionId:args.sessionId,stagingUrl:stagingBlob.url,audioBytes:args.file.size,sha256:originalSha256,verificado:false,recuperable:true,estadoTranscripcion:"fallido",detail:"No se confirmó el registro del audio. Se conserva el original local; no se repitió el procesamiento."}};
  const originalVerified=stored.verificado===true&&stored.sessionId===args.sessionId&&typeof stored.audioUrl==="string"&&stored.audioUrl.trim().length>0&&stored.audioBytes===args.file.size&&typeof stored.sha256==="string"&&stored.sha256.toLowerCase()===originalSha256;
  if(storedResponse.ok&&!originalVerified)return{ok:false,data:{...stored,sessionId:args.sessionId,stagingUrl:stagingBlob.url,audioBytes:args.file.size,sha256:originalSha256,verificado:false,recuperable:typeof stored.audioUrl==="string"||typeof stored.stagingUrl==="string",estadoTranscripcion:"fallido",detail:"El recibo del audio importado no coincide con el original. Se conserva el archivo local; no archives esta captura hasta reconciliar la custodia."}};
  if(!storedResponse.ok)return{ok:false,data:{...stored,sessionId:args.sessionId,stagingUrl:typeof stored.stagingUrl==="string"?stored.stagingUrl:stagingBlob.url,audioBytes:typeof stored.audioBytes==="number"?stored.audioBytes:args.file.size,sha256:typeof stored.sha256==="string"?stored.sha256:undefined,verificado:false,recuperable:stored.recuperable===true||typeof stored.audioUrl==="string"||typeof stored.stagingUrl==="string",detail:stored.detail||"No se pudo verificar el audio importado. El archivo local original se conserva; no archives esta captura hasta completar la verificación."}};
