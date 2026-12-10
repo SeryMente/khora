@@ -298,3 +298,50 @@ test('historical B2 verification lists and downloads one immutable file version 
     }
   }
 });
+
+test('C104 B2 adapter negotiates portable ID, exact readback and finalize replay after cleanup',async()=>{
+ const names=['KHORA_B2_MASTER_APPLICATION_KEY_ID','KHORA_B2_MASTER_APPLICATION_KEY','KHORA_B2_BUCKET_NAME','KHORA_B2_BUCKET_ID','KHORA_B2_REGION','KHORA_OBJECT_STORAGE'];
+ const before=Object.fromEntries(names.map(k=>[k,process.env[k]]));const originalFetch=globalThis.fetch;
+ const stored=new Map<string,Buffer>(),writes:string[]=[],reads:string[]=[],deleted:string[]=[];
+ let loseAck=true;
+ const size=2*1024*1024,bytes=Buffer.alloc(size+16,0x51),digest=createHash('sha256').update(bytes).digest('hex'),id=createStagingUploadId(2);
+ assert.match(id,/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+ const finalKey='khora/staging/audio/'+session+'/'+id+'.khstaging',key=(i:number)=>'khora/staging/chunks/'+session+'/'+id+'/'+i+'.part';
+ try{
+  process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID='c104-fixture-id';process.env.KHORA_B2_MASTER_APPLICATION_KEY='c104-fixture-secret';
+  process.env.KHORA_B2_BUCKET_NAME=c.bucket;process.env.KHORA_B2_BUCKET_ID='bucket-123';process.env.KHORA_B2_REGION=c.region;process.env.KHORA_OBJECT_STORAGE='b2';
+  globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
+   const url=String(input),h=new Headers(init?.headers),json=(x:unknown,status=200)=>Response.json(x,{status});
+   if(url.endsWith('/b2api/v4/b2_authorize_account'))return json({accountId:'c104-fixture-id',authorizationToken:'c104-account-token',apiInfo:{storageApi:{apiUrl:'https://api.test.b2',downloadUrl:'https://f001.test.b2',allowed:{capabilities:['listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}});
+   if(url.endsWith('/b2api/v4/b2_get_upload_url'))return json({bucketId:'bucket-123',uploadUrl:'https://pod.test.b2/b2api/v4/b2_upload_file',authorizationToken:'c104-upload-token'});
+   if(url.endsWith('/b2api/v4/b2_upload_file')){
+    assert.equal(h.get('Authorization'),'c104-upload-token');const k=decodeURIComponent(h.get('X-Bz-File-Name')||'');const body=Buffer.from(init?.body as Uint8Array);
+    assert.equal(h.get('X-Bz-Content-Sha1'),createHash('sha1').update(body).digest('hex'));assert.equal(h.get('X-Bz-Server-Side-Encryption'),'AES256');
+    writes.push(k);stored.set(k,body);
+    if(loseAck){loseAck=false;throw new TypeError('fixture ACK lost after commit');}
+    return json({fileName:k,fileId:'fixture:'+k,contentLength:body.length});
+   }
+   if(url.startsWith('https://f001.test.b2/file/')){
+    assert.equal(h.get('Authorization'),'c104-account-token');const k=new URL(url).pathname.split('/').slice(3).map(decodeURIComponent).join('/');reads.push(k);const body=stored.get(k);return body?new Response(new Uint8Array(body),{headers:{'Content-Length':String(body.length)}}):new Response(null,{status:404});
+   }
+   if(url.endsWith('/b2api/v4/b2_list_file_versions')){
+    const body=JSON.parse(String(init?.body));assert.equal(h.get('Authorization'),'c104-account-token');assert.ok([key(0),key(1)].includes(body.prefix));
+    return json({files:stored.has(body.prefix)?[{fileName:body.prefix,fileId:'fixture:'+body.prefix,action:'upload'}]:[],nextFileName:null,nextFileId:null});
+   }
+   if(url.endsWith('/b2api/v4/b2_delete_file_version')){
+    const body=JSON.parse(String(init?.body));assert.ok([key(0),key(1)].includes(body.fileName));assert.equal(body.fileId,'fixture:'+body.fileName);deleted.push(body.fileName);stored.delete(body.fileName);return json({fileName:body.fileName,fileId:body.fileId});
+   }
+   throw Error('unexpected fixture request '+url);
+  }) as typeof fetch;
+  const first=await putStagingChunk(session,id,0,bytes.subarray(0,size));
+  assert.deepEqual(first,{index:0,bytes:size,sha256:createHash('sha256').update(bytes.subarray(0,size)).digest('hex'),transportVersion:2});
+  assert.deepEqual(await putStagingChunk(session,id,0,bytes.subarray(0,size)),first);
+  await assert.rejects(putStagingChunk(session,id,0,Buffer.alloc(size,1)),/integrity_conflict/);
+  await putStagingChunk(session,id,1,bytes.subarray(size));
+  const final=await finalizeStagingUpload(session,id,bytes.length,2,digest);
+  assert.equal(final.bytes,bytes.length);assert.equal(final.sha256,digest);assert.equal('transportVersion' in final?final.transportVersion:null,2);
+  assert.deepEqual(stored.get(finalKey),bytes);assert.deepEqual(writes,[key(0),key(1),finalKey]);assert.deepEqual(deleted,[key(0),key(1)]);
+  reads.length=0;assert.deepEqual(await finalizeStagingUpload(session,id,bytes.length,2,digest),final);assert.deepEqual(reads,[finalKey]);
+  await assert.rejects(finalizeStagingUpload(session,id,bytes.length,2,'0'.repeat(64)),/integrity_conflict/);assert.deepEqual(writes,[key(0),key(1),finalKey]);
+ }finally{globalThis.fetch=originalFetch;for(const k of names){if(before[k]===undefined)delete process.env[k];else process.env[k]=before[k];}}
+});

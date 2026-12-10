@@ -1,5 +1,7 @@
 /** Native Backblaze B2 transport. Master credentials and account token remain server-only. */
 import { createHash, randomUUID } from 'node:crypto';
+import { LEGACY_STAGING_CHUNK_BYTES, PORTABLE_STAGING_CHUNK_BYTES, stagingChunkBytes, stagingTransportVersion, stagingLayout } from '../audio/staging-transport';
+import { ensureStagingBytes, finalizePortableStage } from './staging-portable';
 import { del as delBlob, get as getBlob } from '@vercel/blob';
 import { b2ObjectUrl, parseB2ObjectUrl, legacyBlobUrl, parseLegacyBlobReference, safeObjectKey, stagingKeyForSession } from '../storage/object-reference';
 
@@ -318,11 +320,12 @@ export async function putEncryptedObject(pathname:string,data:Buffer,options:{ac
   return {url,pathname:unique.slice('khora/'.length),contentType:'application/octet-stream',bytes:readback.length,sha256:readbackHash,readbackVerified:true};
 }
 /** The server mints the opaque upload ID. Browser never receives B2 account/upload tokens. */
-export function createStagingUploadId() { return randomUUID(); }
-export const STAGING_CHUNK_BYTES = 4 * 1024 * 1024;
+export function createStagingUploadId(version:1|2=1) { const id=randomUUID();return version===2?id.slice(0,14)+'8'+id.slice(15):id; }
+export const STAGING_CHUNK_BYTES = LEGACY_STAGING_CHUNK_BYTES;
+export { PORTABLE_STAGING_CHUNK_BYTES };
 function stagingChunkKey(sessionId:string,uploadId:string,index:number) {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if(!uuid.test(sessionId)||!uuid.test(uploadId)||!Number.isInteger(index)||index<0||index>8) throw new Error('storage_staging_invalid');
+  if(!uuid.test(sessionId)||!uuid.test(uploadId)||!Number.isInteger(index)||index<0||index>(stagingTransportVersion(uploadId)===2?12:8)) throw new Error('storage_staging_invalid');
   return safeObjectKey(`khora/staging/chunks/${sessionId}/${uploadId}/${index}.part`);
 }
 async function uploadB2Bytes(key:string,data:Buffer) {
@@ -331,10 +334,21 @@ async function uploadB2Bytes(key:string,data:Buffer) {
   try { await uploadFile(target.uploadUrl,target.authorizationToken,key,data); }
   catch(error) { if((error as Error & {status?:number}).status === undefined || (error as Error & {status?:number}).status! < 500) throw new Error('storage_b2_write_failed'); target=await uploadUrl(auth); await uploadFile(target.uploadUrl,target.authorizationToken,key,data).catch(()=>{throw new Error('storage_b2_write_failed');}); }
 }
+// Private B2 adapter: one write attempt; reconcile its exact readback before ACK.
+function portableStageIO(){
+ const c=storageLocation();
+ return {read:(key:string)=>fetchStoredObject(b2ObjectUrl(key,c)),writeOnce:async(key:string,data:Buffer)=>{
+  const auth=await authorize(),target=await uploadUrl(auth);await uploadFile(target.uploadUrl,target.authorizationToken,key,data);
+ }};
+}
 export async function putStagingChunk(sessionId:string,uploadId:string,index:number,data:Buffer) {
   if(!b2Enabled()) throw new Error('storage_b2_not_enabled');
-  if(data.length<=0||data.length>STAGING_CHUNK_BYTES) throw new Error('storage_staging_chunk_invalid');
+  const chunkBytes=stagingChunkBytes(uploadId);
+  if(chunkBytes===null||data.length<=0||data.length>chunkBytes) throw new Error('storage_staging_chunk_invalid');
   const key=stagingChunkKey(sessionId,uploadId,index);
+  if(stagingTransportVersion(uploadId)===2){
+   const receipt=await ensureStagingBytes(portableStageIO(),key,data);return {index,bytes:receipt.bytes,sha256:receipt.sha256,transportVersion:2 as const};
+  }
   await uploadB2Bytes(key,data);
   return {index,bytes:data.length};
 }
@@ -349,8 +363,17 @@ async function deleteExactB2Versions(auth:B2Auth,key:string) {
 }
 export async function finalizeStagingUpload(sessionId:string,uploadId:string,totalBytes:number,chunkCount:number,expectedSha256:string) {
   if(!b2Enabled()) throw new Error('storage_b2_not_enabled');
-  if(!Number.isSafeInteger(totalBytes)||totalBytes<=16||totalBytes>24*1024*1024+32||!Number.isSafeInteger(chunkCount)||chunkCount!==Math.ceil(totalBytes/STAGING_CHUNK_BYTES)||!/^([a-f0-9]{64})$/i.test(expectedSha256)) throw new Error('storage_staging_invalid');
-  const c=storageLocation(),parts:Buffer[]=[];
+  if(!stagingLayout(uploadId,totalBytes,chunkCount)||!/^([a-f0-9]{64})$/i.test(expectedSha256)) throw new Error('storage_staging_invalid');
+  const c=storageLocation();
+  if(stagingTransportVersion(uploadId)===2){
+   // Validate session and index before any provider I/O.
+   stagingChunkKey(sessionId,uploadId,0);
+   const finalKey=safeObjectKey('khora/staging/audio/'+sessionId+'/'+uploadId+'.khstaging');
+   const receipt=await finalizePortableStage(portableStageIO(),{uploadId,totalBytes,count:chunkCount,digest:expectedSha256,finalKey,chunkKey:index=>stagingChunkKey(sessionId,uploadId,index)});
+   if(!receipt.reused){try{const auth=await authorize();for(let index=0;index<chunkCount;index++)await deleteExactB2Versions(auth,stagingChunkKey(sessionId,uploadId,index));}catch{console.warn('[storage] temporary chunk cleanup pending');}}
+   return {url:b2ObjectUrl(finalKey,c),bytes:receipt.bytes,sha256:receipt.sha256,transportVersion:2 as const};
+  }
+  const parts:Buffer[]=[];
   for(let index=0;index<chunkCount;index++) {
     const key=stagingChunkKey(sessionId,uploadId,index);
     const response=await fetchStoredObject(b2ObjectUrl(key,c));

@@ -1,4 +1,5 @@
-import { putStagingChunk, STAGING_CHUNK_BYTES, b2Enabled } from "@/lib/server/object-storage";
+import { expectedStagingChunk } from "@/lib/audio/staging-transport";
+import { putStagingChunk, b2Enabled } from "@/lib/server/object-storage";
 import { reclamarSesion } from "@/lib/server/custodia-schema";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -31,20 +32,19 @@ export async function POST(request: Request) {
     const chunkCount = Number(countValue);
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
     if (!uuid.test(sessionId) || !uuid.test(uploadId) || !Number.isSafeInteger(totalBytes) || totalBytes <= 16 || totalBytes > MAX_STAGED_AUDIO_BYTES ||
-        !Number.isInteger(chunkCount) || chunkCount !== Math.ceil(totalBytes / STAGING_CHUNK_BYTES) ||
-        !Number.isInteger(index) || index < 0 || index >= chunkCount) {
+        expectedStagingChunk(uploadId,totalBytes,chunkCount,index)===null) {
       return NextResponse.json({ detail: "Parte de carga invalida" }, { status: 400 });
     }
-    const expected = index === chunkCount - 1 ? totalBytes - index * STAGING_CHUNK_BYTES : STAGING_CHUNK_BYTES;
-    if (file.size !== expected || file.size > STAGING_CHUNK_BYTES) {
+    const expected = expectedStagingChunk(uploadId,totalBytes,chunkCount,index);
+    if (expected===null||file.size !== expected) {
       return NextResponse.json({ detail: "Tamano de parte invalido" }, { status: 413 });
     }
 
     await reclamarSesion(sessionId, session.user.email);
-    await putStagingChunk(sessionId, uploadId, index, Buffer.from(await file.arrayBuffer()));
-    return NextResponse.json({ ok: true, index, bytes: file.size }, { headers: { "Cache-Control": "no-store" } });
+    const receipt=await putStagingChunk(sessionId, uploadId, index, Buffer.from(await file.arrayBuffer()));
+    return NextResponse.json({ ok: true, ...receipt }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json({ detail: error instanceof Error ? error.message : String(error) },
-      { status: 503, headers: { "Cache-Control": "no-store" } });
+      { status: error instanceof Error&&error.message==="storage_staging_integrity_conflict"?409:503, headers: { "Cache-Control": "no-store" } });
   }
 }

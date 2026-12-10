@@ -1,4 +1,5 @@
 import { transcribeStoredSession,type BoundTranscriptionResult } from "./authoritative-transcription";
+import { stagingTransportVersion,stagingChunkBytes } from "../audio/staging-transport";
 export const MAX_IMPORT_AUDIO_BYTES = 24 * 1024 * 1024;
 const ALLOWED_EXTENSIONS = new Set(["mp3", "m4a", "mp4", "wav", "webm", "ogg", "flac"]);
 function bytesToBase64(bytes:Uint8Array):string{let binary="";for(const byte of bytes)binary+=String.fromCharCode(byte);return btoa(binary);}
@@ -12,15 +13,18 @@ export async function importAndTranscribeAudio(args:{file:File;sessionId:string;
  const original=await args.file.arrayBuffer();const originalSha256=toHex(await crypto.subtle.digest("SHA-256",original));
  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,original);
  const stagingFile=new File([encrypted],"audio-importado.khstaging",{type:"application/octet-stream"});
- const policyResponse=await fetch("/api/audio/importar/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"storage-policy",sessionId:args.sessionId,bytes:stagingFile.size})});
+ const policyResponse=await fetch("/api/audio/importar/token",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({kind:"storage-policy",sessionId:args.sessionId,bytes:stagingFile.size,transportVersion:2})});
  const policy=await readJson(policyResponse);if(!policyResponse.ok)throw new Error(policy.detail||"No se pudo preparar el almacenamiento cifrado");
- if(policy.provider!=="b2"||typeof policy.uploadId!=="string"||!Number.isSafeInteger(policy.chunkSize)||policy.chunkSize<=0||policy.chunkSize>4*1024*1024)throw new Error("Backblaze B2 no está habilitado; no se guardará el nuevo registro en otro proveedor");
+ const transport=stagingTransportVersion(policy.uploadId);
+ if(policy.provider!=="b2"||transport===null||policy.chunkSize!==stagingChunkBytes(policy.uploadId)||(transport===2?policy.transportVersion!==2:policy.transportVersion!==undefined&&policy.transportVersion!==1))throw new Error("No se confirmó un protocolo de custodia B2 compatible; se conserva el original.");
  const chunkCount=Math.ceil(stagingFile.size/policy.chunkSize);
- // A transport chunk is independent of audio boundaries. Preserve the existing 4 MiB staging protocol.
+ // Transport size is independent of audio boundaries. A legacy server may explicitly return its old layout; never reinterpret an existing v2 upload.
  for(let index=0;index<chunkCount;index++){
   const start=index*policy.chunkSize,end=Math.min(start+policy.chunkSize,stagingFile.size);const form=new FormData();
   form.append("sessionId",args.sessionId);form.append("uploadId",policy.uploadId);form.append("index",String(index));form.append("totalBytes",String(stagingFile.size));form.append("chunkCount",String(chunkCount));
-  form.append("chunk",stagingFile.slice(start,end),`chunk-${index}.part`);
+  const chunk=stagingFile.slice(start,end);
+  form.append("chunk",chunk,`chunk-${index}.part`);
+  const expectedChunkSha=transport===2?toHex(await crypto.subtle.digest("SHA-256",await chunk.arrayBuffer())):undefined;
   // Retrying exactly the same encrypted chunk is safe; finalization/processing are not blindly retried.
   let accepted=false;let lastError:unknown;
   for(let attempt=0;attempt<3;attempt++){
@@ -28,7 +32,7 @@ export async function importAndTranscribeAudio(args:{file:File;sessionId:string;
    try{chunkResponse=await fetch("/api/audio/importar/parte",{method:"POST",body:form,signal:AbortSignal.timeout(55000)});}catch(cause){lastError=cause;if(attempt<2){await new Promise(r=>setTimeout(r,250*2**attempt));continue;}break;}
    const chunkResult=await readJson(chunkResponse);
    if(chunkResponse.ok){
-    if(chunkResult.ok!==true||chunkResult.index!==index||chunkResult.bytes!==end-start)throw new Error("El recibo de la parte no coincide con la carga cifrada.");
+    if(chunkResult.ok!==true||chunkResult.index!==index||chunkResult.bytes!==end-start||(transport===2&&(chunkResult.transportVersion!==2||chunkResult.sha256!==expectedChunkSha)))throw new Error("El recibo de la parte no coincide con la carga cifrada.");
     accepted=true;break;
    }
    lastError=new Error(chunkResult.detail||"No se pudo transferir la parte a custodia");
@@ -47,8 +51,19 @@ export async function importAndTranscribeAudio(args:{file:File;sessionId:string;
   if(!accepted)throw lastError instanceof Error?lastError:new Error("No se pudo transferir la parte a custodia");
  }
  const stageSha256=toHex(await crypto.subtle.digest("SHA-256",encrypted));
- const finalizeResponse=await fetch("/api/audio/importar/finalizar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:args.sessionId,uploadId:policy.uploadId,bytes:stagingFile.size,chunkCount,sha256:stageSha256})});
- const finalized=await readJson(finalizeResponse);if(!finalizeResponse.ok||finalized.provider!=="b2"||typeof finalized.url!=="string"||!finalized.url.trim()||finalized.verificado!==true||finalized.bytes!==stagingFile.size||typeof finalized.sha256!=="string"||finalized.sha256.toLowerCase()!==stageSha256)throw new Error(finalized.detail||"No se pudo verificar la carga temporal cifrada en Backblaze B2");
+ const finalizeBody=JSON.stringify({sessionId:args.sessionId,uploadId:policy.uploadId,bytes:stagingFile.size,chunkCount,sha256:stageSha256});
+ let finalizeResponse:Response|undefined;
+ // Only v2 finalization is replayable. Same upload/length/digest, never a new upload or processing retry.
+ for(let n=0;n<(transport===2?2:1);n++){
+  try{finalizeResponse=await fetch("/api/audio/importar/finalizar",{method:"POST",headers:{"Content-Type":"application/json"},body:finalizeBody,...(transport===2?{signal:AbortSignal.timeout(55000)}:{})});}
+  catch(error){if(transport!==2||n===1)throw error;await new Promise(r=>setTimeout(r,250));continue;}
+  if(transport!==2||n===1||![408,429,502,503,504].includes(finalizeResponse.status))break;
+  const retry=finalizeResponse.headers.get("Retry-After");let delay=250;
+  if(retry){const ms=/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();if(!Number.isFinite(ms)||ms>2000)break;delay=Math.max(delay,ms,0);}
+  await finalizeResponse.body?.cancel().catch(()=>undefined);await new Promise(r=>setTimeout(r,delay));
+ }
+ if(!finalizeResponse)throw Error("No se confirmó la finalización de la carga.");
+ const finalized=await readJson(finalizeResponse);if(!finalizeResponse.ok||(transport===2&&finalized.transportVersion!==2)||finalized.provider!=="b2"||typeof finalized.url!=="string"||!finalized.url.trim()||finalized.verificado!==true||finalized.bytes!==stagingFile.size||typeof finalized.sha256!=="string"||finalized.sha256.toLowerCase()!==stageSha256)throw new Error(finalized.detail||"No se pudo verificar la carga temporal cifrada en Backblaze B2");
  const stagingBlob={url:finalized.url};
  const storedResponse=await fetch("/api/audio/importar/procesar",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sessionId:args.sessionId,stagingUrl:stagingBlob.url,keyBase64:bytesToBase64(rawKey),ivBase64:bytesToBase64(iv),originalName:args.file.name})});
  const stored=await readJson(storedResponse);

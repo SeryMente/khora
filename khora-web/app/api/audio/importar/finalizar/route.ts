@@ -1,4 +1,5 @@
-import { finalizeStagingUpload, b2Enabled, STAGING_CHUNK_BYTES } from "@/lib/server/object-storage";
+import { stagingLayout } from "@/lib/audio/staging-transport";
+import { finalizeStagingUpload, b2Enabled } from "@/lib/server/object-storage";
 import { reclamarSesion } from "@/lib/server/custodia-schema";
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
@@ -19,17 +20,17 @@ export async function POST(request: Request) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body?.sessionId || "") ||
         !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body?.uploadId || "") ||
         !Number.isSafeInteger(body?.bytes) || body.bytes <= 16 || body.bytes > MAX_STAGED_AUDIO_BYTES ||
-        !Number.isInteger(body?.chunkCount) || body.chunkCount !== Math.ceil(body.bytes / STAGING_CHUNK_BYTES) ||
+        !stagingLayout(body.uploadId,body.bytes,body.chunkCount) ||
         !/^[a-f0-9]{64}$/i.test(body?.sha256 || "")) {
       return NextResponse.json({ detail: "Finalizacion de carga invalida" }, { status: 400 });
     }
 
     await reclamarSesion(body.sessionId, session.user.email);
     const staged = await finalizeStagingUpload(body.sessionId, body.uploadId, body.bytes, body.chunkCount, body.sha256);
-    return NextResponse.json({ provider: "b2", url: staged.url, bytes: staged.bytes, sha256: staged.sha256, verificado: true },
+    return NextResponse.json({ provider: "b2", url: staged.url, bytes: staged.bytes, sha256: staged.sha256, verificado: true, ...("transportVersion" in staged?{transportVersion:staged.transportVersion}:{}) },
       { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return NextResponse.json({ detail: error instanceof Error ? error.message : String(error) },
-      { status: 503, headers: { "Cache-Control": "no-store" } });
+      { status: error instanceof Error&&["storage_staging_integrity_conflict","storage_staging_integrity_failed"].includes(error.message)?409:503, headers: { "Cache-Control": "no-store" } });
   }
 }
