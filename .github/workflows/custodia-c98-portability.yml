@@ -46,6 +46,8 @@ jobs:
           BRANCH: ${{ github.ref_name }}
           CONTEXT: production
       - run: npx playwright install --with-deps chromium
+      - name: Synthetic cross-origin local custody cut (no mic or provider)
+        run: node tests/browser/custodia-portable-origins.mjs
       - name: Native Next runtime, provenance and focused UX regression
         run: |
           set -euo pipefail
