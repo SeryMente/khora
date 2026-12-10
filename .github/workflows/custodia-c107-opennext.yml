@@ -1,0 +1,96 @@
+name: Custodia C107 OpenNext offline gate
+on:
+  push:
+    branches: ["custodia/c98-portabilidad-ci-only"]
+    paths:
+      - ".github/workflows/custodia-c107-opennext.yml"
+      - "khora-web/**"
+permissions:
+  contents: read
+jobs:
+  opennext-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CI: "true"
+      NETLIFY_TELEMETRY_DISABLED: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+      AUTH_SECRET: synthetic-c107-offline-not-production-123456789
+      OIDC_ISSUER_URL: https://identity.example.invalid
+      OIDC_CLIENT_ID: c107-fixture-client
+      OIDC_CLIENT_SECRET: synthetic-c107-fixture-only
+      MCP_OAUTH_CLIENT_ID: mock-client-id
+      MCP_OAUTH_CLIENT_SECRET: mock-client-secret
+      MCP_OAUTH_REDIRECT_URIS: http://localhost:3000/callback
+      MCP_JWT_SECRET: synthetic-c107-jwt-fixture-only-123456
+      MCP_ALLOWED_EMAIL: fixture@example.invalid
+      MCP_CANONICAL_URL: http://localhost:3000/api/mcp
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:3999
+      DATABASE_URL: postgres://localhost:5432/mock
+      KHORA_READONLY_DATABASE_URL: postgres://localhost:5432/mock
+      KHORA_B2_PREFLIGHT: "0"
+      KHORA_EXPERIENCE_VERIFY_STORAGE: "0"
+      COMMIT_REF: ${{ github.sha }}
+      BRANCH: ${{ github.ref_name }}
+      CONTEXT: production
+      NETLIFY: "true"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: khora-web/package-lock.json
+      - name: Assert isolated branch and synthetic inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = custodia/c98-portabilidad-ci-only
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "${NETLIFY_AUTH_TOKEN:-}${NETLIFY_SITE_ID:-}${SITE_ID:-}${PLAYWRIGHT_TEST_RUN:-}${PLAYWRIGHT_TEST_BYPASS:-}${NEXT_PUBLIC_PLAYWRIGHT_TEST:-}${KHORA_UI_REVIEW_MODE:-}"
+          test ! -e .netlify/state.json
+          test ! -e khora-web/.netlify/state.json
+          test ! -e netlify.toml
+          test ! -e khora-web/netlify.toml
+          test "$AUTH_SECRET" = synthetic-c107-offline-not-production-123456789
+          test "$DATABASE_URL" = postgres://localhost:5432/mock
+          test "$KHORA_B2_PREFLIGHT" = 0
+          test "$KHORA_EXPERIENCE_VERIFY_STORAGE" = 0
+          test -z "${KHORA_B2_MASTER_APPLICATION_KEY:-}${KHORA_B2_APPLICATION_KEY:-}${X_KHORA_KEY:-}${GROQ_API_KEY:-}${NETLIFY_NEXT_PLUGIN_SKIP:-}"
+          sha256sum khora-web/package-lock.json > "$RUNNER_TEMP/c107-lock.sha"
+      - name: Install exact product dependencies
+        working-directory: khora-web
+        run: npm ci
+      - name: Install exact tool versions outside product lockfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/c107-netlify-tools"
+          npm install --prefix "$RUNNER_TEMP/c107-netlify-tools" --save-exact --no-audit --no-fund netlify-cli@27.25.0 @netlify/plugin-nextjs@5.16.11
+          node -e 'const a=require(process.argv[1]);const b=require(process.argv[2]);if(a.version!=="27.25.0"||b.version!=="5.16.11")process.exit(1);console.log("C107_TOOL_VERSIONS",a.version,b.version)' "$RUNNER_TEMP/c107-netlify-tools/node_modules/netlify-cli/package.json" "$RUNNER_TEMP/c107-netlify-tools/node_modules/@netlify/plugin-nextjs/package.json"
+          mkdir -p khora-web/node_modules/@netlify
+          test ! -e khora-web/node_modules/@netlify/plugin-nextjs
+          ln -s "$RUNNER_TEMP/c107-netlify-tools/node_modules/@netlify/plugin-nextjs" khora-web/node_modules/@netlify/plugin-nextjs
+          node -e 'const fs=require("fs"),p="khora-web/package.json",x=JSON.parse(fs.readFileSync(p));x.devDependencies["@netlify/plugin-nextjs"]="5.16.11";fs.writeFileSync(p,JSON.stringify(x,null,2)+"\n")'
+          sha256sum -c "$RUNNER_TEMP/c107-lock.sha"
+      - name: Compile and package OpenNext locally (no deploy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > netlify.toml <<'TOML'
+          [build]
+            base = "khora-web"
+            command = "npm run build"
+            publish = ".next"
+          [[plugins]]
+            package = "@netlify/plugin-nextjs"
+          TOML
+          "$RUNNER_TEMP/c107-netlify-tools/node_modules/.bin/netlify" build --offline --context production
+      - name: Verify adapter output and absence of secret fixture in public assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum -c "$RUNNER_TEMP/c107-lock.sha"
+          node khora-web/scripts/verify-c107-opennext.mjs
