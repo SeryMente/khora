@@ -247,3 +247,26 @@ test("narrated date and place survive captured clock/address without disclosing 
   assert.equal(pe.momentoNarrado,null);assert.equal(pe.lugarNarrado,null);
   assert.equal(entradaGuiaValida({...e,momentoNarrado:"2026-11-21"}),false);
 });
+
+test("attribution veto applies to every dimension; reject indirect question premises rather than the asserted alternative",()=>{
+  const t="Propuse un sistema distinto para distribuir las herramientas. Voté en contra del plan final, pero sí apoyaba organizar el taller. Después me preguntaron por qué estaba en contra de organizar el taller.";
+  const e=prepararEntradaGuia(t,"")!;
+  const p={decision:"sugerir",foco:"causa",sujeto:"narrador",hueco_literal:"estaba en contra de organizar el taller",consecuencia_literal:"Después me preguntaron por qué estaba en contra de organizar el taller.",pregunta:"¿Podrías precisar la razón por la que se te consideró en contra de organizar el taller?"};
+  for(const foco of GUIA_SCHEMA.properties.foco.enum.filter(x=>x!=="ninguno"))assert.equal(sugerenciaValidada(e,{...p,foco}),null,foco);
+  const alternative={...p,foco:"criterio_personal",hueco_literal:"Propuse un sistema distinto para distribuir las herramientas.",consecuencia_literal:"Voté en contra del plan final, pero sí apoyaba organizar el taller.",pregunta:"¿Qué sistema propusiste para distribuir las herramientas?"};
+  assert.ok(sugerenciaValidada(e,alternative));
+  for(const foco of ["causa","identidad","posicion_propia"])assert.equal(sugerenciaValidada(e,{...alternative,foco,pregunta:"¿Por qué estabas en contra de organizar el taller en esa reunión?"}),null);
+});
+test("a limited document label does not attest a missing detail; neutral factual distinction remains eligible",()=>{
+  const t="Me dijeron cuál de dos categorías habían aceptado, la roja o la azul. El recibo solo dice «categoría aceptada». La categoría determina el trámite siguiente.";
+  const e=prepararEntradaGuia(t,"")!;
+  const p={decision:"sugerir",foco:"identidad",sujeto:"tercero",hueco_literal:"Me dijeron cuál de dos categorías habían aceptado, la roja o la azul.",consecuencia_literal:"La categoría determina el trámite siguiente.",pregunta:"¿Qué categoría te aceptaron?"};
+  assert.ok(sugerenciaValidada(e,p));
+  for(const pregunta of ["¿Qué categoría figura como aceptada en el recibo?","¿Cuál de las categorías consta en el recibo?"])assert.equal(sugerenciaValidada(e,{...p,pregunta}),null);
+});
+test("question phrasing must not appropriate the narrator's voice",()=>{
+  const t="Entendí mal un símbolo. La técnica me explicó su significado y pude montar la pieza.";
+  const e=prepararEntradaGuia(t,"")!,p={decision:"sugerir",foco:"aprendizaje",sujeto:"narrador",hueco_literal:"Entendí mal un símbolo.",consecuencia_literal:"La técnica me explicó su significado y pude montar la pieza.",pregunta:"¿Qué significaba el símbolo que entendiste mal?"};
+  assert.ok(sugerenciaValidada(e,p));
+  assert.equal(sugerenciaValidada(e,{...p,pregunta:"¿Qué significaba el símbolo que entendí mal?"}),null);
+});
