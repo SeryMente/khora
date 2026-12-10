@@ -27,7 +27,7 @@ try{
  await c.query("SET LOCAL search_path TO pg_temp, pg_catalog");
  await c.query("CREATE TEMP TABLE volcado(id uuid PRIMARY KEY, usuario text, session_id text UNIQUE, audio_partes jsonb, audio_url text)");
  await c.query("CREATE TEMP TABLE dictado_session(session_id text PRIMARY KEY, volcado_id uuid UNIQUE REFERENCES volcado(id), custodia_owner text, checkpoint_usuario text)");
- await c.query("CREATE TEMP TABLE dictado_audio_parte(session_id text NOT NULL REFERENCES dictado_session(session_id), volcado_id uuid REFERENCES volcado(id), part_index int NOT NULL, blob_url text NOT NULL, blob_path text, start_ms bigint, end_ms bigint, fuente_audio text, UNIQUE(session_id,part_index))");
+ await c.query("CREATE TEMP TABLE dictado_audio_parte(session_id text NOT NULL REFERENCES dictado_session(session_id), volcado_id uuid REFERENCES volcado(id), part_index int NOT NULL, blob_url text NOT NULL, blob_path text, start_ms bigint, end_ms bigint, fuente_audio text, bytes bigint, sha256 text, estado_verificacion text, UNIQUE(session_id,part_index))");
  const vols=[
   [ids[0],a,"sa","a-legacy"],
   [ids[1],b,"sb","b-legacy"],

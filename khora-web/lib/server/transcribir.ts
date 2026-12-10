@@ -200,7 +200,7 @@ export function construirPromptSTT(glosario: Record<string, string>): string {
 export async function transcribirAudioConGroq(
   audioBuffer: Buffer,
   filename = "dictado.webm",
-  opciones?: { verboseJson?: boolean; windowOffsetMs?: number; language?: string | null; preserveVerbatim?: boolean; allowEmpty?: boolean; mimeType?: string; model?: string }
+  opciones?: { verboseJson?: boolean; windowOffsetMs?: number; language?: string | null; preserveVerbatim?: boolean; allowEmpty?: boolean; mimeType?: string; model?: string; signal?: AbortSignal }
 ): Promise<ResultadoTranscripcion> {
   const clave = process.env.GROQ_API_KEY;
   const modelo =
@@ -246,7 +246,7 @@ export async function transcribirAudioConGroq(
         Authorization: "Bearer " + clave,
       },
       body: formData,
-      signal: AbortSignal.timeout(30000),
+      signal: opciones?.signal ? AbortSignal.any([opciones.signal,AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
     });
 
     if (!res.ok) {

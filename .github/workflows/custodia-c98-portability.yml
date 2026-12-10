@@ -91,6 +91,10 @@ jobs:
         env:
           C101_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
         run: node --import tsx tests/integration/c101-operation-postgres.ts
+      - name: Verify resumable transcription parity and custody on PostgreSQL
+        env:
+          C101_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+        run: node --import tsx tests/integration/c101-transcription-postgres.ts
       - name: Verify TLS on disposable PostgreSQL with real certificates
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
