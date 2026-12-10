@@ -331,3 +331,36 @@ test("first-person narration is not the assistant's voice, including personal li
   assert.ok(sugerenciaValidada(e,{...p,pregunta:"¿Cuál fue el límite que estableciste?"}));
   assert.ok(sugerenciaValidada(e,{...p,pregunta:"¿Cuál fue el límite para aceptar el encargo?"}));
 });
+
+test("completed-selection question cannot contradict its own exact pending-choice witness",()=>{
+  for(const [t,q] of [
+    ["Todavía no elegimos la sala en que haremos la próxima revisión del archivo.","¿Cuál fue la sala en que haremos la próxima revisión del archivo?"],
+    ["Aún no hemos decidido el lugar de la próxima demostración.","¿Cuál fue el lugar de la próxima demostración?"],
+    ["Todavía no seleccionamos las fechas del curso de verano.","¿Cuáles fueron las fechas del curso de verano?"],
+    ["Aún no han escogido el horario de la próxima reunión.","¿Cuál fue el horario de la próxima reunión?"]
+  ]){
+    const e=prepararEntradaGuia(t,"")!,p={decision:"sugerir",foco:"identidad",sujeto:"impersonal",hueco_literal:t,consecuencia_literal:t,pregunta:q};
+    assert.ok(e,t);assert.equal(sugerenciaValidada(e,p),null,q);
+    // Do not depend on a semantic focus chosen by the provider.
+    assert.equal(sugerenciaValidada(e,{...p,foco:"causa"}),null,q);
+  }
+});
+test("pending-choice protection is scoped to the same complete witness and referent",()=>{
+  const t="Aún no elegimos la sala de mañana. Hoy participé en una reunión en una de las salas y necesito vincularla al registro.";
+  const e=prepararEntradaGuia(t,"")!,p={decision:"sugerir",foco:"lugar",sujeto:"narrador",hueco_literal:"Hoy participé en una reunión en una de las salas y necesito vincularla al registro.",consecuencia_literal:"Hoy participé en una reunión en una de las salas y necesito vincularla al registro.",pregunta:"¿En qué sala fue la reunión de hoy?"};
+  assert.ok(sugerenciaValidada(e,p));
+  const past="Aún no elegimos la sala para mañana, pero ayer participé en una reunión en una de las salas y necesito vincularla al registro.";
+  const p2={...p,hueco_literal:past,consecuencia_literal:past};
+  assert.ok(sugerenciaValidada(prepararEntradaGuia(past,"")!,p2));
+  const different="Aún no elegimos el lugar de la próxima revisión. Me enseñaron una técnica de revisión. Con esa técnica pude terminar.";
+  assert.ok(sugerenciaValidada(prepararEntradaGuia(different,"")!,{decision:"sugerir",foco:"aprendizaje",sujeto:"narrador",hueco_literal:"Me enseñaron una técnica de revisión.",consecuencia_literal:"Con esa técnica pude terminar.",pregunta:"¿Qué técnica de revisión aprendiste?"}));
+});
+
+test("a later selection update cannot be vetoed by earlier pending evidence",()=>{
+  const first="Todavía no elegimos la sala en que haremos la próxima revisión del archivo.",q="¿Cuál fue la sala en que haremos la próxima revisión del archivo?";
+  const p={decision:"sugerir",foco:"identidad",sujeto:"narrador",hueco_literal:first,consecuencia_literal:"Necesito identificar la sala para el registro.",pregunta:q};
+  const future=prepararEntradaGuia(first+" La decidiremos mañana.","")!;
+  assert.equal(sugerenciaValidada(future,{...p,consecuencia_literal:first}),null);
+  const later=prepararEntradaGuia(first+" Esa tarde la elegimos. Necesito identificar la sala para el registro.","")!;
+  assert.ok(sugerenciaValidada(later,p));
+});
