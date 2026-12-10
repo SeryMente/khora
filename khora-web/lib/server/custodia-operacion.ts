@@ -204,3 +204,13 @@ export async function resolveTranscriptionAttempt(db:Pick<Pool,"connect">,req:Tr
  }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
  finally{client.release();}
 }
+
+/** Read-only exact attempt lookup for final result; cannot create/retry/claim. */
+export async function readTranscriptionAttempt(db:DB,req:TranscriptionAttemptRequest&{expectedOperationId:string}):Promise<TranscriptionAttempt>{
+ if(!validHash(req.sourceRevision)||!validHash(req.expectedOperationId)||!attemptUuid.test(req.attemptId)||req.retryFrom!==undefined)throw Error("transcripcion_solicitud_invalida");
+ const r=await db.query(`SELECT o.id,o.revision,o.total_unidades,o.estado,o.attempt_id,o.attempt_no,o.retry_of
+ FROM dictado_operacion o WHERE o.id=$1 AND o.usuario=$2 AND o.session_id=$3 AND o.tipo='transcripcion_v1'
+ AND o.source_revision=$4 AND ${scoped("o.session_id","o.usuario")}`,[req.expectedOperationId,req.usuario,req.sessionId,req.sourceRevision]);
+ if(r.rows.length!==1)throw Error("transcripcion_revision_cambiada");
+ return attemptFromRow(req,r.rows[0]);
+}

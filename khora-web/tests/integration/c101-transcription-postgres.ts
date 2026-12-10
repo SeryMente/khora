@@ -5,7 +5,7 @@ import { Pool } from "pg";
 import { setDbForTesting,resetDbForTesting } from "../../lib/server/neon";
 import { cifrarBytes } from "../../lib/server/cripto";
 import { transcribirSesion,type DependenciasParteSesion } from "../../lib/server/transcribirSesion";
-import { avanzarTranscripcionPersistente } from "../../lib/server/transcripcion-persistente";
+import { avanzarTranscripcionPersistente, consultarTranscripcionPersistente } from "../../lib/server/transcripcion-persistente";
 const fixture="postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture";
 assert.equal(process.env.C101_POSTGRES_URL,fixture);assert.equal(process.env.GITHUB_ACTIONS,"true");
 process.env.X_KHORA_KEY="b".repeat(64);
@@ -39,6 +39,9 @@ async function main(){
  const second=await avanzarTranscripcionPersistente({...input,attemptId:attempt(99)},deps);assert.equal(second.operationId,first.operationId);assert.equal(second.next,2);assert.deepEqual(calls,[0,1]);pass("resume from durable receipt across invocations");
  const final=await avanzarTranscripcionPersistente({...input,attemptId:attempt(1),expectedOperationId:first.operationId},deps);assert.equal(final.estado,"completa");assert.deepEqual(final.resultado,baseline);assert.deepEqual(calls,[0,1,2]);pass("same overlap and reconciliation including failed part as synchronous baseline");
  const again=await avanzarTranscripcionPersistente({...input,attemptId:attempt(1),expectedOperationId:first.operationId},deps);assert.deepEqual(again.resultado,baseline);assert.deepEqual(calls,[0,1,2]);pass("lost final ACK returns committed result without provider call");
+ const countBefore=Number((await db.query("SELECT count(*)::int n FROM dictado_operacion")).rows[0].n);
+ const readOnly=await consultarTranscripcionPersistente({...input,attemptId:attempt(99),expectedOperationId:first.operationId});assert.deepEqual(readOnly.resultado,baseline);assert.deepEqual(calls,[0,1,2]);
+ await assert.rejects(consultarTranscripcionPersistente({...input,attemptId:attempt(90),expectedOperationId:"f".repeat(64)}),/revision_cambiada/);assert.equal(Number((await db.query("SELECT count(*)::int n FROM dictado_operacion")).rows[0].n),countBefore);pass("exact read-only final lookup no provider no new operation");
  const raw=(await db.query("SELECT recibo FROM dictado_operacion_recibo WHERE operacion_id=$1",[first.operationId])).rows;assert.equal(raw.length,3);assert.ok(raw.every(x=>x.recibo.startsWith("khc1.")&&!x.recibo.includes("palabras")));pass("text receipts are encrypted");
  failThird=false;calls=[];let retried=await avanzarTranscripcionPersistente({...input,attemptId:attempt(2),retryFrom:first.operationId},deps);while(retried.estado!=="completa")retried=await avanzarTranscripcionPersistente({...input,attemptId:attempt(2),expectedOperationId:retried.operationId},deps);
  assert.notEqual(retried.operationId,first.operationId);assert.equal(retried.resultado?.estadoTranscripcion,"completo");assert.deepEqual(calls,[0,1,2]);pass("new explicit attempt can recover former provider failure");
@@ -48,6 +51,6 @@ async function main(){
  assert.equal((await db.query("SELECT count(*)::int n FROM dictado_operacion_recibo")).rows[0].n,6);pass("manifest change during provider work cannot publish a receipt");
  await assert.rejects(avanzarTranscripcionPersistente({...input,attemptId:attempt(1),expectedOperationId:first.operationId},deps),/revision_cambiada/);pass("old attempt token cannot silently attach to new source");
  const finalPart=(await db.query("SELECT count(*)::int n FROM dictado_audio_parte")).rows[0].n;assert.equal(finalPart,3);pass("all originals and source references retained");
- assert.equal(checks,11);console.log("C101_TRANSCRIPTION_POSTGRES_PASS checks="+checks);
+ assert.equal(checks,12);console.log("C101_TRANSCRIPTION_POSTGRES_PASS checks="+checks);
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{resetDbForTesting();await db.end();});
