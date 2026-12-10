@@ -87,6 +87,10 @@ jobs:
         run: node tests/integration/c99-owner-postgres.mjs
         env:
           C99_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+      - name: Validate durable operation ledger with concurrent PostgreSQL clients
+        env:
+          C101_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+        run: node --import tsx tests/integration/c101-operation-postgres.ts
       - name: Verify TLS on disposable PostgreSQL with real certificates
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
