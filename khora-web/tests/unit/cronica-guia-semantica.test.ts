@@ -282,3 +282,15 @@ test("limited written labels on named sheets admit literal evidence without open
   }
   for(const t of ["Una persona dijo «pieza retirada».","En la hoja pusieron solo «pieza retirada».","En la hoja de salida pusieron «pieza retirada».","En la hoja de salida pusieron solo «No quiero contarlo».","En la hoja de salida pusieron solo «Hazlo. Ahora».","En la hoja de salida pusieron solo «pieza retirada» y alguien dijo «vete».","En la hoja de salida pusieron solo «pieza retirada» y prefiero no explicarlo.","En la hoja de salida pusieron solo «pieza retirada."])assert.equal(textoAdmisibleGuia(t),false,t);
 });
+
+test("named document labels use one vocabulary for admission and limited source integrity",()=>{
+  for(const [documento,marca] of [["comprobante","dice únicamente"],["recibo","indica solamente"],["certificado","solamente consigna"],["comprobante","solo contiene"],["acta","reza solo"]]){
+    const t="Me confirmaron cuál autorización aprobaron, la temporal o la definitiva. El "+documento+" "+marca+" «autorización aprobada». Debo identificarla para continuar el trámite.";
+    assert.equal(textoAdmisibleGuia(t),true,t);
+    const e=prepararEntradaGuia(t,"")!;
+    const p={decision:"sugerir",foco:"identidad",sujeto:"tercero",hueco_literal:"Me confirmaron cuál autorización aprobaron, la temporal o la definitiva.",consecuencia_literal:"Debo identificarla para continuar el trámite.",pregunta:"¿Cuál autorización aprobaron?"};
+    assert.ok(sugerenciaValidada(e,p));
+    for(const pregunta of ["¿Cuál autorización figura en el "+documento+"?","¿Cuál autorización consta en el "+documento+"?","¿Cuál autorización aparece indicada en el "+documento+"?"])assert.equal(sugerenciaValidada(e,{...p,pregunta}),null,pregunta);
+  }
+  for(const t of ["El encargado dice únicamente «autorización aprobada».","Me dijeron solamente «autorización aprobada».","El comprobante dice únicamente «No quiero explicarlo».","El comprobante dice únicamente «autorización aprobada» y me preguntaron «por qué».","El comprobante dice únicamente «una frase que supera las seis palabras permitidas».","El comprobante dice únicamente «autorización aprobada."])assert.equal(textoAdmisibleGuia(t),false,t);
+});
