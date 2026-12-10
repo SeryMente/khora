@@ -10,6 +10,9 @@ export const GUIA_REQUEST_TIMEOUT_MS = 9000;
 export const GUIA_MODEL = "openai/gpt-oss-120b";
 const normalizar = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const reservation = /\b(?:no (?:lo |la )?(?:quiero|deseo|puedo|recuerdo|voy a (?:contar|revelar|decir|mencionar|explicar|precisar|detallar|especificar))|no estoy segur[oa]|prefiero (?:no|reservar|mantener)|desconozco|confidencial|reservad[oa]|secret[oa]|privad[oa]|omitir|omito|sin (?:dar|entrar en) detalles|no viene al caso|no importa|no es (?:relevante|importante)|no hace falta)\b/u;
+// Reflexive reservation is an explicit boundary, not an invitation to
+// change the topic to another missing detail of the same narrative.
+const reservaReflexiva=/\b(?:prefiero|preferimos|quiero|queremos|decidi|decidimos|he decidido|hemos decidido)\s+reservar(?:me|nos)(?:(?:lo|la|los|las)\b|\s+(?:(?:el|la|los|las|ese|esa|esos|esas|este|esta|estos|estas|mi|mis|nuestro|nuestra)\s+)?(?:dato|datos|detalle|detalles|motivo|motivos|razon|razones|explicacion|contenido|informacion|nombre|nombres|identidad|opinion|opiniones|postura|respuesta|decision|condicion)\b)|\b(?:me reservo|nos reservamos)\s+(?:(?:el|la|los|las|ese|esa|esos|esas|este|esta|mi|mis|nuestro|nuestra)\s+)?(?:dato|datos|detalle|detalles|motivo|motivos|razon|razones|explicacion|contenido|informacion|nombre|nombres|identidad|opinion|opiniones|postura|respuesta|decision|condicion)\b/u;
 const repair = /\b(?:me corrijo|rectifico|quise decir|corrijo|en realidad|perdon|no es eso|no (?:fue|era) [^.!?]{1,120}\b(?:sino|mas bien))\b/u;
 const unknown = (s: string) => /\bno\s+(?:(?:lo|la)\s+)?sé(?![\p{L}\p{M}])/iu.test(s.normalize("NFC")) || /\bno\s+(?:(?:lo|la)\s+)?se\s+(?:(?:por\s+)?que|cual(?:es)?|quien(?:es)?|cuando|donde|como|si|con certeza|con seguridad)\b/u.test(normalizar(s));
 const truncated = (s: string) => /(?:\b(?:y|pero|luego|entonces|aunque|porque)\s*)[.…]+\s*$/iu.test(s.trim());
@@ -39,7 +42,7 @@ function citasAdmisibles(s:string):boolean {
 }
 export function textoAdmisibleGuia(s: string): boolean {
   return typeof s === "string" && s.trim().length > 0 && s.length <= MAX_GUIA_TEXT &&
-    !reservation.test(normalizar(s)) && !repair.test(normalizar(s)) && !unknown(s) && !declaracionNoVerificable.test(normalizar(s)) && !truncated(s) && citasAdmisibles(s);
+    !reservation.test(normalizar(s)) && !reservaReflexiva.test(normalizar(s)) && !repair.test(normalizar(s)) && !unknown(s) && !declaracionNoVerificable.test(normalizar(s)) && !truncated(s) && citasAdmisibles(s);
 }
 export type EntradaGuiaSemantica = {texto: string; titulo: string; momentoNarrado: string | null; lugarNarrado: string | null};
 type Foco = keyof typeof FOCOS;

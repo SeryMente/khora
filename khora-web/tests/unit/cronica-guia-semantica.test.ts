@@ -302,3 +302,13 @@ test("finite document verbs do not bypass limited-source guard",()=>{
   const missing="Me comunicaron cuál de dos permisos aprobaron, el de acceso o el de traslado. El comprobante dice únicamente «permiso aprobado». De ese permiso depende el trámite siguiente.";
   assert.ok(sugerenciaValidada(prepararEntradaGuia(missing,"Permiso")!,{...p,hueco_literal:"Me comunicaron cuál de dos permisos aprobaron, el de acceso o el de traslado.",pregunta:"¿Cuál permiso aprobaron?"}));
 });
+
+test("explicit reflexive reservation closes the entire optional guidance without opening a different topic",()=>{
+  for(const marker of ["Prefiero reservarme esa razón","Quiero reservarme el motivo","Decidí reservármelo","He decidido reservármela","Preferimos reservarnos los detalles","Nos reservamos esa información","Me reservo la explicación"]){
+    const t="Comuniqué una razón personal para retirarme del grupo. "+marker+". Solo quiero dejar constancia de que me retiré.";
+    assert.equal(textoAdmisibleGuia(t),false,t);
+    assert.equal(prepararEntradaGuia(t,"Salida del grupo"),null);
+    assert.equal(entradaGuiaValida({texto:t,titulo:"Salida del grupo",momentoNarrado:null,lugarNarrado:null}),false);
+  }
+  for(const t of ["Reservé una mesa para la comida.","El grupo reservó una sala para la reunión.","Quiero reservarme una mesa cerca de la ventana.","Me reservo un asiento para el taller."])assert.equal(textoAdmisibleGuia(t),true,t);
+});
