@@ -1,3 +1,4 @@
+import { getReleaseIdentity } from "../release-identity";
 import { createHmac } from "node:crypto";
 import { getDb } from "./neon";
 import { cifrarTexto, descifrarTexto } from "./cripto";
@@ -39,7 +40,7 @@ export async function saveExperience(owner: string, input: ExperienceRecord): Pr
   if (limit.rows[0].n >= 500) return "limited";
   const inserted = await db.query(`INSERT INTO khora_function_experience(owner_key,record_id,session_id,release_sha,server_release_sha,payload,comment_encrypted,content_mac)
     VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8) ON CONFLICT(owner_key,record_id) DO NOTHING RETURNING record_id`,
-    [owner, record.id, record.sessionId, record.clientRelease, process.env.KHORA_RELEASE_SHA || process.env.VERCEL_GIT_COMMIT_SHA || null, JSON.stringify(clean), encrypted, mac]);
+    [owner, record.id, record.sessionId, record.clientRelease, getReleaseIdentity().commit, JSON.stringify(clean), encrypted, mac]);
   if (!inserted.rows.length) {
     const other = await db.query("SELECT content_mac FROM khora_function_experience WHERE owner_key=$1 AND record_id=$2", [owner, record.id]);
     return other.rows[0]?.content_mac === mac ? "duplicate" : "conflict";

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { UI_REVIEW_SCENARIOS, SCREENS } from "@/lib/ui-review/registry";
 import { ManifestSchema } from "@/lib/ui-review/types";
 import { createHash } from "crypto";
+import { getReleaseIdentity, validReleaseSha } from "../../../lib/release-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -15,15 +16,9 @@ export async function GET(request: Request) {
   const protocol = request.headers.get("x-forwarded-proto") || "http";
   const baseUrl = `${protocol}://${host}`;
 
-  // El sha debe reflejar el commit realmente desplegado. VERCEL_GIT_COMMIT_SHA
-  // solo se puebla en despliegues disparados por Git; los despliegues por CLI
-  // lo dejan vacío. Cuando no hay procedencia verificable se declara explícito
-  // en lugar de mostrar un valor viejo que induzca a error.
-  const releaseSha =
-    process.env.VERCEL_GIT_COMMIT_SHA ||
-    process.env.RELEASE_SHA ||
-    process.env.NEXT_PUBLIC_RELEASE_SHA ||
-    "sha-no-verificable";
+  // Preserve the legacy manifest fallback only if the provider stamps agree.
+  const release = getReleaseIdentity();
+  const releaseSha = release.commit ?? (release.conflict ? null : (validReleaseSha(process.env.RELEASE_SHA) ?? validReleaseSha(process.env.NEXT_PUBLIC_RELEASE_SHA))) ?? "sha-no-verificable";
   const fingerprintSource = JSON.stringify(UI_REVIEW_SCENARIOS);
   const sourceFingerprint = createHash("sha256").update(fingerprintSource).digest("hex").slice(0, 16);
 

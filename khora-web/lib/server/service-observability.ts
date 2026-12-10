@@ -1,3 +1,4 @@
+import { getReleaseIdentity } from "../release-identity";
 import {
   getServiceCorrelationId,
   newServiceCorrelationId,
@@ -88,7 +89,7 @@ export async function registrarEventoServicio(input: ServiceObservationInput): P
     causationId: input.causationId || null,
     attemptId: input.attemptId || null,
     sessionId: input.sessionId || null,
-    releaseSha: process.env.VERCEL_GIT_COMMIT_SHA || null,
+    releaseSha: getReleaseIdentity().commit,
     durationMs: input.durationMs == null ? null : Math.max(0, Math.min(Number(input.durationMs), 86400000)),
     metrics: {
       status_code: status,

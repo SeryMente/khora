@@ -1,0 +1,55 @@
+name: Custodia C98 native portability CI only
+on:
+  push:
+    branches: ["custodia/c98-portabilidad-ci-only"]
+permissions:
+  contents: read
+jobs:
+  native-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: khora-web
+    env:
+      CI: "true"
+      PLAYWRIGHT_TEST_RUN: "1"
+      PLAYWRIGHT_TEST_BYPASS: "true"
+      AUTH_SECRET: synthetic-test-only-not-production-123456
+      OIDC_ISSUER_URL: http://127.0.0.1:8080/realms/mock
+      MCP_OAUTH_CLIENT_ID: mock-client-id
+      MCP_OAUTH_CLIENT_SECRET: mock-client-secret
+      MCP_OAUTH_REDIRECT_URIS: http://localhost:3000/callback
+      MCP_JWT_SECRET: mock-jwt-secret-at-least-32-chars-long
+      MCP_ALLOWED_EMAIL: test@example.com
+      MCP_CANONICAL_URL: http://localhost:3000/api/mcp
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:3999
+      DATABASE_URL: postgres://localhost:5432/mock
+      KHORA_READONLY_DATABASE_URL: postgres://localhost:5432/mock
+      KHORA_UI_REVIEW_MODE: "1"
+      KHORA_B2_PREFLIGHT: "0"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: khora-web/package-lock.json
+      - run: npm ci
+      - name: Native build with synthetic Netlify provenance (no deploy)
+        run: npm run build
+        env:
+          NETLIFY: "true"
+          COMMIT_REF: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+          CONTEXT: production
+      - run: npx playwright install --with-deps chromium
+      - name: Native Next runtime, provenance and focused UX regression
+        run: |
+          set -euo pipefail
+          test -z "${NETLIFY:-}${COMMIT_REF:-}${BRANCH:-}${CONTEXT:-}"
+          npx playwright test --config playwright.c98.config.ts --project chromium tests/regression/c98-release.spec.ts tests/regression/smoke.spec.ts e2e/custodia-local-recovery.spec.ts e2e/dictado-experience.spec.ts e2e/contracts/dictado-sin-perdida.spec.ts e2e/contracts/audio-por-partes.spec.ts e2e/contracts/ingreso.spec.ts
+        env:
+          EXPECTED_RELEASE_SHA: ${{ github.sha }}

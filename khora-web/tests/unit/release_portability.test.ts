@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { captureNetlifyBuild,resolveReleaseIdentity,getReleaseIdentity } from "../../lib/release-identity";
+import { GET } from "../../app/api/version/route";
+const a="a".repeat(40),b="b".repeat(40);
+const n=captureNetlifyBuild({NETLIFY:"true",COMMIT_REF:a,BRANCH:"main",CONTEXT:"production",AUTH_SECRET:"fixture-must-not-escape"});
+test("build captures only nonsecret validated provenance",()=>{assert.deepEqual(n,{KHORA_NETLIFY_BUILD_PROVIDER:"netlify",KHORA_NETLIFY_BUILD_SHA:a,KHORA_NETLIFY_BUILD_BRANCH:"main",KHORA_NETLIFY_BUILD_CONTEXT:"production"});});
+test("missing or invalid Netlify build SHA fails before publication",()=>{for(const x of [undefined,"invalid","a".repeat(39)])assert.throws(()=>captureNetlifyBuild({NETLIFY:"true",COMMIT_REF:x}));});
+test("other builds cannot inherit a stale Netlify stamp",()=>{assert.deepEqual(Object.values(captureNetlifyBuild({COMMIT_REF:a,KHORA_NETLIFY_BUILD_PROVIDER:"netlify"})),["","","",""]);});
+test("Netlify runtime works with no build-only provider vars",()=>{assert.deepEqual(resolveReleaseIdentity(n),{commit:a,branch:"main",source:"netlify-git",environment:"production",fromGit:true,conflict:false});});
+test("unbound COMMIT_REF never becomes a release at runtime",()=>{assert.equal(resolveReleaseIdentity({COMMIT_REF:a}).commit,null);});
+test("git Vercel contract and priority preserved",()=>{assert.equal(resolveReleaseIdentity({VERCEL_GIT_COMMIT_SHA:b,KHORA_RELEASE_SHA:a}).commit,b);assert.equal(resolveReleaseIdentity({VERCEL_GIT_COMMIT_SHA:b}).source,"vercel-git");});
+test("legacy public Git metadata remains recognized",()=>{assert.equal(resolveReleaseIdentity({NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA:b}).commit,b);});
+test("manual release is distinct from Git",()=>{const r=resolveReleaseIdentity({KHORA_RELEASE_SHA:a});assert.equal(r.commit,a);assert.equal(r.fromGit,false);assert.equal(r.source,"manual-verified-clean-worktree");});
+test("malformed manual identity stays unverified",()=>{assert.equal(resolveReleaseIdentity({KHORA_RELEASE_SHA:"bad"}).commit,null);});
+test("provider overlap fails closed rather than guessing",()=>{for(const sha of [a,b]){const r=resolveReleaseIdentity({...n,VERCEL_GIT_COMMIT_SHA:sha,KHORA_RELEASE_SHA:b});assert.equal(r.conflict,true);assert.equal(r.commit,null);assert.equal(r.fromGit,false);}});
+test("conflicting Vercel stamps cannot identify a release",()=>{assert.equal(resolveReleaseIdentity({VERCEL_GIT_COMMIT_SHA:a,NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA:b}).commit,null);});
+test("invalid bound Netlify stamp cannot fall back to manual",()=>{assert.equal(resolveReleaseIdentity({...n,KHORA_NETLIFY_BUILD_SHA:"bad",KHORA_RELEASE_SHA:a}).commit,null);});
+test("malformed Git metadata cannot impersonate a commit",()=>{assert.equal(resolveReleaseIdentity({VERCEL_GIT_COMMIT_SHA:"garbage",KHORA_RELEASE_SHA:a}).commit,null);});
+test("Netlify branch and context preserved for preview, not production",()=>{const r=resolveReleaseIdentity(captureNetlifyBuild({NETLIFY:"true",COMMIT_REF:b,BRANCH:"feature/portability",CONTEXT:"deploy-preview"}));assert.equal(r.environment,"deploy-preview");assert.equal(r.branch,"feature/portability");});
+test("branch control chars rejected and SHA normalized",()=>{const r=resolveReleaseIdentity(captureNetlifyBuild({NETLIFY:"true",COMMIT_REF:"A".repeat(40),BRANCH:"bad\nbranch",CONTEXT:"branch-deploy"}));assert.equal(r.branch,null);assert.equal(r.commit,a);});
+const keys=["VERCEL_GIT_COMMIT_SHA","NEXT_PUBLIC_VERCEL_GIT_COMMIT_SHA","VERCEL_GIT_COMMIT_REF","VERCEL_ENV","KHORA_RELEASE_SHA",...Object.keys(n)];
+async function isolated(values:Record<string,string>,fn:()=>Promise<void>){const prior=Object.fromEntries(keys.map(k=>[k,process.env[k]]));try{for(const k of keys)delete process.env[k];Object.assign(process.env,values);await fn();}finally{for(const k of keys){if(prior[k]===undefined)delete process.env[k];else process.env[k]=prior[k];}}}
+test("actual version handler keeps response contract on Netlify",()=>isolated(n,async()=>{const j=await(await GET()).json();assert.deepEqual(Object.keys(j).sort(),["commit","rama","desplegado_desde_git","fuente_commit","entorno","rutas","ahora"].sort());assert.equal(j.commit,a);assert.equal(j.rama,"main");assert.equal(j.fuente_commit,"netlify-git");assert.equal(j.entorno,"production");assert.deepEqual(j.rutas,["/sistema/custodia","/api/volcado"]);assert.ok(Number.isFinite(Date.parse(j.ahora)));assert.equal(getReleaseIdentity().commit,a);}));
+test("actual version handler fails closed for overlap",()=>isolated({...n,VERCEL_GIT_COMMIT_SHA:b},async()=>{const j=await(await GET()).json();assert.equal(j.commit,"sin-metadatos-de-git");assert.equal(j.desplegado_desde_git,false);assert.equal(j.fuente_commit,"no-verificado");}));

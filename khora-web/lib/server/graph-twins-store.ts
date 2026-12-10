@@ -1,3 +1,4 @@
+import { getReleaseIdentity } from "../release-identity";
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { getDb } from "./neon";
@@ -41,7 +42,7 @@ async function snapshot(db:PoolClient,owner:string){
  const identityPending=pendingIdentities(all).length;
  const completed=all.filter(p=>p.next===p.length).length;
  const payload={revision:randomUUID(),source_stamp:sourceStamp(rows),pipeline:PIPELINE,method:METHOD,prompt_hash:digest(PROMPT),prompt:PROMPT,
- model:MODEL,temperature:0,provider:"Groq (existing configured provider)",release:process.env.VERCEL_GIT_COMMIT_SHA||process.env.KHORA_RELEASE_SHA||null,
+ model:MODEL,temperature:0,provider:"Groq (existing configured provider)",release:getReleaseIdentity().commit,
  created_at:new Date().toISOString(),custody:await custodyStatus(db,owner,rows.length),source_count:rows.length,completed,pending:rows.length-completed+identityPending,pending_sources:rows.length-completed,pending_identity_pairs:identityPending,identity_prompt:IDENTITY_REFERENCE_PROMPT,identity_prompt_hash:digest(IDENTITY_REFERENCE_PROMPT),identity_evidence_binding:"source-context-reference-v1",identity_candidates_policy:"exact lexical candidates plus grounded relation endpoint pairs; aliases without lexical/explicit relation bridge may remain unresolved",
  automatic,curated,proposals:all,judgments,
  input_policy:owner===ORIGINALS_OWNER?"Originales v1 autorizados por el propietario; integridad verificada; sin aprobar Custodia ni ratificar relaciones.":"Solo versiones aprobadas en Custodia",

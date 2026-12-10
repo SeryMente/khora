@@ -1,3 +1,4 @@
+import { getReleaseIdentity } from "../release-identity";
 // @l0 L0-002-R · @req SISTEMA-MENU/E3,E4,H
 import { createHash, randomUUID } from "crypto";
 import { getServiceCorrelationId } from "./service-context";
@@ -443,7 +444,7 @@ export async function registrarEventosBatch(
         attemptId: obs.attempt_id,
         sequence: obs.sequence,
         sessionId: obs.session_id,
-        releaseSha: obs.release_sha || process.env.VERCEL_GIT_COMMIT_SHA || null,
+        releaseSha: obs.release_sha || getReleaseIdentity().commit,
         durationMs: obs.duration_ms,
         metrics: obs.metrics,
         reasonCode: obs.reason_code,
