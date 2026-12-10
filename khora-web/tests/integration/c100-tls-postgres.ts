@@ -14,7 +14,7 @@ async function checkBad(url:string,matcher:RegExp){
 async function main(){
  if(mode==="untrusted"){assert.equal(process.env.NODE_EXTRA_CA_CERTS,undefined);await checkBad(good,/certificate|issuer|self.signed/i);console.log("C100_TLS_UNTRUSTED_REJECTED");return;}
  assert.equal(mode,"trusted");
- process.env.NODE_ENV="production";process.env.DATABASE_URL=good;process.env.KHORA_READONLY_DATABASE_URL=good;
+ Object.assign(process.env,{NODE_ENV:"production"});process.env.DATABASE_URL=good;process.env.KHORA_READONLY_DATABASE_URL=good;
  const writer=getDb(),reader=getMcpReadOnlyDb();
  try{
   for(const [name,pool] of [["writer",writer],["reader",reader]] as const){

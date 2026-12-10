@@ -4,7 +4,7 @@ type Env=Readonly<Record<string,string|undefined>>;
 // These options do not override endpoint, credentials or TLS. Unknown options fail closed
 // until reviewed against the actual provider's connection contract.
 const allowed=new Set(["sslmode","channel_binding","application_name","options","connect_timeout","keepalives","keepalives_idle","keepalives_interval","keepalives_count","sslnegotiation"]);
-export function securePostgresOptions(connectionString:string,env:Env=process.env):PoolConfig {
+export function securePostgresOptions(connectionString:string,env:Env=process.env):PoolConfig & {enableChannelBinding:boolean} {
   let url:URL;
   try{url=new URL(connectionString);}catch{throw new Error("postgres_connection_string_invalid");}
   if(!["postgres:","postgresql:"].includes(url.protocol)||!url.hostname||url.hash||!url.pathname||url.pathname==="/")throw new Error("postgres_connection_string_invalid");

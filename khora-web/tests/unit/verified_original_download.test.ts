@@ -28,7 +28,7 @@ test("error or partial response cannot become original",async()=>{
  const f=fixture(64);for(const status of [206,423,502])await assert.rejects(readVerifiedOriginal(new Response(f.bytes,{status,headers:{"content-type":"audio/wav"}}),f.expected));
 });
 test("incorrect content type and length blocked",async()=>{
- const f=fixture(64);for(const headers of [{"content-type":"application/json"},{"content-type":"audio/wav","content-length":"65"}])await assert.rejects(readVerifiedOriginal(new Response(f.bytes,{headers}),f.expected));
+ const f=fixture(64);for(const headers of ([{"content-type":"application/json"},{"content-type":"audio/wav","content-length":"65"}] as Record<string,string>[]))await assert.rejects(readVerifiedOriginal(new Response(f.bytes,{headers}),f.expected));
 });
 test("legacy response without hash header still requires local immutable hash",async()=>{
  const f=fixture(64);const r=new Response(f.bytes,{headers:{"content-type":"audio/wav"}});

@@ -24,7 +24,7 @@ test("loopback-like DNS name is still remote",()=>{
  assert.ok(p.ssl);assert.equal(p.ssl.rejectUnauthorized,true);
 });
 test("unsafe SSL options and compatibility bypasses are blocked",()=>{
- for(const q of ["sslmode=disable","sslmode=allow","sslmode=prefer","sslmode=no-verify","ssl=false","sslrootcert=fixture","sslkey=fixture","sslcert=fixture","uselibpqcompat=true","sslmode=require&sslmode=disable","host=localhost","hostaddr=127.0.0.1","port=1","user=other","password=fixture","database=other","sslnegotiation=direct","channel_binding=unknown"])assert.throws(()=>effective(base+"?"+q),undefined,q);
+ for(const q of ["sslmode=disable","sslmode=allow","sslmode=prefer","sslmode=no-verify","ssl=false","sslrootcert=fixture","sslkey=fixture","sslcert=fixture","uselibpqcompat=true","sslmode=require&sslmode=disable","host=localhost","hostaddr=127.0.0.1","port=1","user=other","password=fixture","database=other","sslnegotiation=direct","channel_binding=unknown"])assert.throws(()=>effective(base+"?"+q),/postgres_/,q);
 });
 test("local fixture only is allowed without TLS",()=>{
  for(const host of ["localhost","127.0.0.1","[::1]"]){
