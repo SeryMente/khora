@@ -294,3 +294,11 @@ test("named document labels use one vocabulary for admission and limited source 
   }
   for(const t of ["El encargado dice únicamente «autorización aprobada».","Me dijeron solamente «autorización aprobada».","El comprobante dice únicamente «No quiero explicarlo».","El comprobante dice únicamente «autorización aprobada» y me preguntaron «por qué».","El comprobante dice únicamente «una frase que supera las seis palabras permitidas».","El comprobante dice únicamente «autorización aprobada."])assert.equal(textoAdmisibleGuia(t),false,t);
 });
+
+test("finite document verbs do not bypass limited-source guard",()=>{
+  const t="Me comunicaron que aprobaron el permiso de traslado, no el de acceso. El comprobante dice únicamente «permiso aprobado». De ese permiso depende el trámite siguiente.";
+  const e=prepararEntradaGuia(t,"Permiso")!,p={decision:"sugerir",foco:"identidad",sujeto:"tercero",hueco_literal:"Me comunicaron que aprobaron el permiso de traslado, no el de acceso.",consecuencia_literal:"De ese permiso depende el trámite siguiente.",pregunta:"¿Qué permiso indica el comprobante?"};
+  for(const verbo of ["indica","indicaba","muestra","mostraba","reza","rezaba","consigna","consignaba","contiene","contenía"])assert.equal(sugerenciaValidada(e,{...p,pregunta:"¿Qué permiso "+verbo+" el comprobante?"}),null,verbo);
+  const missing="Me comunicaron cuál de dos permisos aprobaron, el de acceso o el de traslado. El comprobante dice únicamente «permiso aprobado». De ese permiso depende el trámite siguiente.";
+  assert.ok(sugerenciaValidada(prepararEntradaGuia(missing,"Permiso")!,{...p,hueco_literal:"Me comunicaron cuál de dos permisos aprobaron, el de acceso o el de traslado.",pregunta:"¿Cuál permiso aprobaron?"}));
+});

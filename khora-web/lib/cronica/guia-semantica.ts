@@ -125,7 +125,7 @@ function testimonioAfirmado(texto:string,literal:string,polar?:string):boolean{
 // short label cannot be treated as if the absent detail were written there.
 function fuenteDocumentalContradicha(texto:string,pregunta:string):boolean{
   const q=normalizar(pregunta);
-  if(!/\b(?:figura|figuraba|consta|constaba|aparece|aparecia|escrit[oa]|indicad[oa]|dice|decia|consigna|se lee|se leia)\b/u.test(q))return false;
+  if(!/\b(?:figura|figuraba|consta|constaba|aparece|aparecia|escrit[oa]|indicad[oa]|dice|decia|indica|indicaba|muestra|mostraba|reza|rezaba|consigna|consignaba|contiene|contenia|se lee|se leia)\b/u.test(q))return false;
   const limitacion=new RegExp("\\b("+nombresDocumento+")\\s+(?:"+soloDocumento+"\\s+"+verboDocumento+"|"+verboDocumento+"\\s+"+soloDocumento+")\\s*[: ]*[«“\"]","gu");
   // A short written label on an explicitly named log sheet has the same
   // source limitation as a certificate or receipt, not a reported utterance.
