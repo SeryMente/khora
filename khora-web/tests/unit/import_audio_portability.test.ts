@@ -7,7 +7,7 @@ const sessionId="00000000-0000-4000-8000-000000000097";
 const uploadId="00000000-0000-4000-8000-000000000098";
 const chunkSize=4*1024*1024;
 const digest=(b:Uint8Array)=>createHash("sha256").update(b).digest("hex");
-type Issue="none"|"chunk"|"final"|"original"|"transient"|"denied"|"rate-limit";
+type Issue="none"|"chunk"|"final"|"original"|"transient"|"denied"|"rate-limit"|"stale";
 async function fixture(issue:Issue,size=128){
  const original=Buffer.alloc(size,0x6b);original.set([82,73,70,70],0);
  const file=new File([new Uint8Array(original)],"synthetic.wav",{type:"audio/wav"});
@@ -47,7 +47,7 @@ async function fixture(issue:Issue,size=128){
  };
  try{
   let result:Awaited<ReturnType<typeof importAndTranscribeAudio>>|undefined,error=false;
-  try{result=await importAndTranscribeAudio({file,sessionId,previewText:"synthetic"});}catch{error=true;}
+  try{result=await importAndTranscribeAudio({file,sessionId,previewText:"synthetic",...(issue==="stale"?{isCurrent:()=>processed===0}:{})});}catch{error=true;}
   return{ok:result?.ok===true,verified:result?.data?.verificado===true,error,finalized,processed,transcribed,chunks:chunks.size,attempts:[...attempts.values()],maxWire,maxBase64};
  }finally{globalThis.fetch=saved;}
 }
@@ -58,3 +58,5 @@ test("wrong original hash prevents transcription and confirmation",async()=>{con
 test("lost chunk ACK retries identical ciphertext",async()=>{const r=await fixture("transient");assert.ok(r.ok&&r.attempts[0]===2&&r.finalized===1&&r.processed===1);});
 test("permanent denial is not retried",async()=>{const r=await fixture("denied");assert.ok(r.error&&r.attempts[0]===1&&r.finalized===0);});
 test("Retry-After beyond bounded foreground wait stops retry",async()=>{const r=await fixture("rate-limit");assert.ok(r.error&&r.attempts[0]===1&&r.finalized===0);});
+
+test("changing capture during import preserves verified original and avoids transcription",async()=>{const r=await fixture("stale");assert.ok(!r.ok&&r.verified&&r.processed===1&&r.transcribed===0);});

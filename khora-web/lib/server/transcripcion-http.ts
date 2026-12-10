@@ -1,14 +1,10 @@
-import { RESUME_HEADER,RESUME_VERSION,SESSION_HEADER,OP_HEADER,SOURCE_HEADER,parseResumePacket,isResumeProgress,isFinalTranscription } from "../transcripcion/durable-protocol";
+import { RESUME_HEADER,RESUME_VERSION,SESSION_HEADER,OP_HEADER,SOURCE_HEADER,parseResumePacket,isResumeProgress,isFinalTranscription,approvedResumeOrigin } from "../transcripcion/durable-protocol";
 import type { avanzarTranscripcionPersistente, consultarTranscripcionPersistente } from "./transcripcion-persistente";
 type Deps={advance:typeof avanzarTranscripcionPersistente;result:typeof consultarTranscripcionPersistente};
 function headers(extra?:HeadersInit){
  const h=new Headers(extra);h.set("Cache-Control","private, no-store");h.set("Vary","Origin, "+RESUME_HEADER);h.set(RESUME_HEADER,RESUME_VERSION);return h;
 }
 function reply(body:unknown,status:number,extra?:HeadersInit){return Response.json(body,{status,headers:headers(extra)});}
-function origin(raw:string|undefined):string|null{
- if(!raw)return null;
- try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==="/"&&u.origin===raw?u.origin:null;}catch{return null;}
-}
 export function wantsDurableTranscription(req:Request,body:unknown):boolean{
  return req.headers.has(RESUME_HEADER)||!!(body&&typeof body==="object"&&Object.hasOwn(body,"khoraTranscription"));
 }
@@ -18,7 +14,7 @@ export async function handleDurableTranscription(req:Request,body:unknown,usuari
  if(!usuario)return reply({detail:"no autenticado"},401);
  if(req.method!=="POST")return reply({detail:"Método no admitido"},405);
  if(req.headers.get(RESUME_HEADER)!==RESUME_VERSION)return reply({detail:"Protocolo de transcripción no admitido"},400);
- const approved=origin(configuredOrigin);
+ const approved=approvedResumeOrigin(configuredOrigin);
  if(!approved)return reply({detail:"Transcripción reanudable no habilitada"},503);
  const site=req.headers.get("Sec-Fetch-Site");
  if(new URL(req.url).origin!==approved||req.headers.get("Origin")!==approved||(site!==null&&site!=="same-origin"))return reply({detail:"Origen no autorizado"},403);

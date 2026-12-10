@@ -18,7 +18,8 @@ import { IngresoIngestaPanel } from "./IngresoIngestaPanel";
 import { ensamblarParrafos, Fragmento } from "../../../lib/transcripcion/ensamblar";
 import { reconciliarSegmentos, type SegmentoReconciliado } from "../../../lib/transcripcion/reconciliar";
 import { IngresoView } from "../shared/IngresoView";
-import { transcribeStoredSession } from "../../../lib/client/authoritative-transcription";
+import { transcribeStoredSessionForOrigin } from "../../../lib/client/authoritative-transcription";
+import type { ResumeGate } from "../../../lib/transcripcion/durable-protocol";
 import { importAndTranscribeAudio } from "../../../lib/client/import-audio-file";
 import { readVerifiedOriginal } from "../../../lib/client/verified-original-download";
 import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
@@ -47,16 +48,16 @@ function generarSesionId() {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-export function IngresoWorkspace() {
-  return <Suspense fallback={null}><IngresoSeleccionado /></Suspense>;
+export function IngresoWorkspace({resumeGate={mode:"legacy"}}:{resumeGate?:ResumeGate}={}) {
+  return <Suspense fallback={null}><IngresoSeleccionado resumeGate={resumeGate} /></Suspense>;
 }
 
-function IngresoSeleccionado() {
+function IngresoSeleccionado({resumeGate}:{resumeGate:ResumeGate}) {
   const params = useSearchParams();
   const [dialogo,setDialogo]=useState(params?.get("modo")==="dialogo");
   if (!params || params.get("modo") !== "ingesta") return dialogo
     ? <DialogoPanel sessionId={params?.get("modo")==="dialogo"?params.get("sessionId"):null} onSalir={()=>setDialogo(false)} />
-    : <IngresoContenido onDialogo={()=>setDialogo(true)} />;
+    : <IngresoContenido onDialogo={()=>setDialogo(true)} resumeGate={resumeGate} />;
   const volcadoId = params.get("volcado_id");
   const rawVersion = params.get("version");
   const version = rawVersion && /^[1-9][0-9]*$/.test(rawVersion) && Number.isSafeInteger(Number(rawVersion))
@@ -64,7 +65,7 @@ function IngresoSeleccionado() {
   return <IngresoIngestaPanel key={params.toString()} volcadoId={volcadoId} version={version} />;
 }
 
-function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
+function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:ResumeGate}) {
 
   const [segmentos, setSegmentos] = useState<SegmentoReconciliado[]>([]);
   const [pendiente, setPendiente] = useState("");
@@ -85,6 +86,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
   const [custodiaDetalle,setCustodiaDetalle]=useState("");
   const [generandoTitulo, setGenerandoTitulo] = useState(false);
   const [retranscribiendo, setRetranscribiendo] = useState(false);
+  const retranscriptionEpoch=useRef(0),importEpoch=useRef(0);
+  const confirmedTranscriptionRef=useRef<{sessionId:string;owner:string;operationId:string}|null>(null);
+  useEffect(()=>()=>{retranscriptionEpoch.current++;importEpoch.current++;},[]);
   const [adjuntandoAudio, setAdjuntandoAudio] = useState(false);
   const [exportandoAudio, setExportandoAudio] = useState(false);
   const [resultado, setResultado] = useState("");
@@ -581,7 +585,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     return()=>{clearInterval(timer);window.removeEventListener("online",tick);};
   },[custodiaOwner]);
 
-  const ejecutarTranscripcionAutoritativa = useCallback(async () => {
+  const ejecutarTranscripcionAutoritativa = useCallback(async (explicitRetry=false) => {
     const transcriptionStartedAt = Date.now();
     observarDictado("TRANSCRIPCION_AUTORITATIVA_INICIADA", { outcome: "PENDING", metrics: { part_count: partesSubidasRef.current.length, segment_count: segmentosRef.current.length } });
     void enviarEventosObservabilidadDictado();
@@ -597,12 +601,16 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
       return;
     }
     const textoPreview = texto || segmentosRef.current.map((s) => s.texto).join("\n\n");
-
+    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,requestedText=vistaVivaRef.current.texto;
+    const epoch=++retranscriptionEpoch.current;
+    const current=()=>retranscriptionEpoch.current===epoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&vistaVivaRef.current.texto===requestedText;
+    const prior=confirmedTranscriptionRef.current;
+    const retryFrom=explicitRetry&&prior?.sessionId===requestedSession&&prior.owner===requestedOwner?prior.operationId:undefined;
     try {
-      const { ok, data } = await transcribeStoredSession(
-        sesionIdRef.current,
-        textoPreview,
-      );
+      const {ok,data,status,operationId}=await transcribeStoredSessionForOrigin(requestedSession,textoPreview,{gate:resumeGate,currentOrigin:window.location.origin,isCurrent:current,retryFrom});
+      if(!current())return;
+      if(ok&&operationId)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId};
+      else if(status===409&&retryFrom&&confirmedTranscriptionRef.current?.operationId===retryFrom)confirmedTranscriptionRef.current=null;
 
       if (ok && data?.exito && typeof data?.textoFinal === "string") {
         if (data?.estadoTranscripcion) estadoTranscripcionRef.current = String(data.estadoTranscripcion);
@@ -623,13 +631,14 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         setReconciliacionMensaje(`Groq Whisper no disponible: ${data?.detail || "Conservando previsualización ASR en vivo."}`);
       }
     } catch (e) {
+      if(!current())return;
       estadoTranscripcionRef.current = "fallido";
       observarDictado("TRANSCRIPCION_AUTORITATIVA_FALLIDA", { severity: "ERROR", outcome: "FAILURE", reasonCode: "request_failed", durationMs: Date.now() - transcriptionStartedAt, metrics: { part_count: partesSubidasRef.current.length, segment_count: segmentosRef.current.length, response_ok: false } });
       setReconciliacionMensaje(`Fallo al solicitar transcripción autoritativa: ${String(e)}.`);
     } finally {
       await enviarEventosObservabilidadDictado();
     }
-  }, [texto, observarDictado]);
+  }, [texto, observarDictado,resumeGate]);
 
   const subirParteActual = useCallback(async () => {
     if (parteTrozosRef.current.length === 0) return;
@@ -1536,13 +1545,19 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
     setError("");
     setAviso("");
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
-
+    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,requestedText=vistaVivaRef.current.texto;
+    const epoch=++importEpoch.current;
+    const current=()=>importEpoch.current===epoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&vistaVivaRef.current.texto===requestedText;
     try {
       const result = await importAndTranscribeAudio({
         file,
-        sessionId: sesionIdRef.current,
+        sessionId: requestedSession,
         previewText: texto,
+        isCurrent:current,
+        transcribe:(id,preview)=>transcribeStoredSessionForOrigin(id,preview,{gate:resumeGate,currentOrigin:window.location.origin,isCurrent:current}),
       });
+      if(!current())return;
+      if(result.operationId)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId:result.operationId};
       const data = result.data;
       const localizadorRecuperacion =
         typeof data.audioUrl === "string" ? data.audioUrl :
@@ -1578,10 +1593,9 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         setAviso((data.detail || "Audio original almacenado; la transcripción puede reintentarse.") + localizador + (data.verificado === true ? " El audio original está verificado y puede archivarse aunque falle la transcripción." : " La custodia aún no está verificada; no archives esta captura."));
       }
     } catch (cause) {
-      setError(`Error al adjuntar archivo de audio: ${String(cause)}`);
+      if(current())setError(`Error al adjuntar archivo de audio: ${String(cause)}`);
     } finally {
-      setAdjuntandoAudio(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if(importEpoch.current===epoch){setAdjuntandoAudio(false);if(fileInputRef.current)fileInputRef.current.value="";}
     }
   };
 
@@ -1989,7 +2003,7 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         onDetener: detener,
         onReintentarCustodia:()=>void reintentarYArchivar(),
         onGuardar: guardar,
-        onRetranscribir: ejecutarTranscripcionAutoritativa,
+        onRetranscribir: () => ejecutarTranscripcionAutoritativa(true),
         onAdjuntarClick: () => fileInputRef.current?.click(),
         onExportarAudio: exportarAudioOriginal,
         onExportarMp3: exportarMp3Conservado,

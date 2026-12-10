@@ -1,3 +1,5 @@
+import { transcribeStoredSessionResumable } from "./resumable-transcription";
+import type { ResumeGate } from "../transcripcion/durable-protocol";
 export type AuthoritativeTranscriptionResult = {
   ok: boolean;
   status: number;
@@ -39,4 +41,22 @@ export async function transcribeStoredSession(
   }
 
   return { ok: response.ok, status: response.status, data };
+}
+
+export type BoundTranscriptionResult=AuthoritativeTranscriptionResult&{operationId?:string;sourceRevision?:string};
+type OriginOptions=NonNullable<Parameters<typeof transcribeStoredSessionResumable>[2]>&{gate:ResumeGate;currentOrigin:string};
+/** Legacy behavior is unchanged when the gate is absent. A configured but
+ * invalid/mismatched origin fails closed, not by a second legacy operation. */
+export async function transcribeStoredSessionForOrigin(sessionId:string,previewText:string,options:OriginOptions):Promise<BoundTranscriptionResult>{
+ const current=()=>!options.signal?.aborted&&(options.isCurrent?.()??true);
+ const stopped=()=>({ok:false,status:409,data:{detail:"La sesión cambió; se conserva el original y el texto actual."}});
+ if(!current())return stopped();
+ if(options.gate.mode==="legacy"){
+  const result=await transcribeStoredSession(sessionId,previewText,options.fetchImpl??fetch);
+  return current()?result:stopped();
+ }
+ if(options.gate.mode==="blocked")return {ok:false,status:503,data:{detail:"Configuración de transcripción no acreditada."}};
+ if(options.currentOrigin!==options.gate.origin)return {ok:false,status:403,data:{detail:"Origen de transcripción no autorizado."}};
+ const result=await transcribeStoredSessionResumable(sessionId,previewText,options);
+ return current()?result:stopped();
 }

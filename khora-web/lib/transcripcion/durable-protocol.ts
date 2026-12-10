@@ -46,3 +46,15 @@ export function isFinalTranscription(v:unknown):v is FinalTranscription{
   v.exito!==(Number(v.partesProcesadas)>0))return false;
  return v.estadoTranscripcion===(v.partesFallidas.length===0?"completo":v.exito?"parcial":"fallido");
 }
+
+/** One server-owned setting, no client-side environment substitution. */
+export type ResumeGate={mode:"legacy"}|{mode:"blocked"}|{mode:"enabled";origin:string};
+export function approvedResumeOrigin(raw:string|undefined):string|null{
+ if(!raw)return null;
+ try{const u=new URL(raw);return u.protocol==="https:"&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==="/"&&u.origin===raw?u.origin:null;}catch{return null;}
+}
+export function resolveResumeGate(raw:string|undefined):ResumeGate{
+ if(raw===undefined||raw==="")return {mode:"legacy"};
+ const origin=approvedResumeOrigin(raw);
+ return origin?{mode:"enabled",origin}:{mode:"blocked"};
+}

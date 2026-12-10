@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { IngresoWorkspace } from "../../components/ingreso/IngresoWorkspace";
+import { resolveResumeGate } from "../../../lib/transcripcion/durable-protocol";
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -20,5 +21,5 @@ export default async function IngresoPage({
     redirect(`/sistema/custodia?${query.toString()}`);
   }
 
-  return <IngresoWorkspace />;
+  return <IngresoWorkspace resumeGate={resolveResumeGate(process.env.KHORA_TRANSCRIPTION_RESUME_ORIGIN)} />;
 }

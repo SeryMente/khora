@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { handleDurableTranscription,wantsDurableTranscription } from "../../lib/server/transcripcion-http";
 import { transcribeStoredSessionResumable } from "../../lib/client/resumable-transcription";
-import { RESUME_HEADER,RESUME_VERSION,SESSION_HEADER,OP_HEADER,SOURCE_HEADER,parseResumePacket } from "../../lib/transcripcion/durable-protocol";
+import { transcribeStoredSessionForOrigin } from "../../lib/client/authoritative-transcription";
+import { RESUME_HEADER,RESUME_VERSION,SESSION_HEADER,OP_HEADER,SOURCE_HEADER,parseResumePacket,resolveResumeGate } from "../../lib/transcripcion/durable-protocol";
 const origin="https://khora.example.invalid",sessionId="test-session",id="a".repeat(64),source="b".repeat(64),attemptId="00000000-0000-4000-8000-000000000001",owner="owner@example.invalid";
 const final={exito:true,textoAutoritativo:"texto",textoFinal:"texto final",estadoTranscripcion:"parcial" as const,partesFallidas:[2],partesProcesadas:1,totalPartes:2,perdidaDetectada:true,motivoReconciliacion:"fixture"};
 const packet={khoraTranscription:{action:"advance",sessionId,attemptId}};
@@ -107,4 +108,47 @@ test("C103 incomplete and inconsistent final results are rejected",async()=>{
  const f=fixture();f.deps.result=async()=>{throw Error("operacion_incompleta");};
  const r=await handleDurableTranscription(req(),{khoraTranscription:{action:"result",sessionId,attemptId,expectedOperationId:id,previewText:"preview"}},owner,origin,f.deps);assert.equal(r.status,409);assert.deepEqual(f.counts(),[0,0]);
  let n=0;const o=await transcribeStoredSessionResumable(sessionId,"preview",{attemptId,delay:async()=>{},fetchImpl:async()=>++n===1?response(progress(2)):response({...final,partesProcesadas:2},200,{[SESSION_HEADER]:sessionId,[OP_HEADER]:id,[SOURCE_HEADER]:source})});assert(!o.ok);
+});
+
+test("C103 R02 one server gate, no accidental legacy fallback on invalid or foreign origin",async()=>{
+ assert.deepEqual(resolveResumeGate(undefined),{mode:"legacy"});
+ assert.deepEqual(resolveResumeGate(""),{mode:"legacy"});
+ assert.deepEqual(resolveResumeGate(origin),{mode:"enabled",origin});
+ for(const bad of ["http://khora.example.invalid",origin+"/","https://user@khora.example.invalid",origin+"/api",origin+"?q=1"]){
+  assert.deepEqual(resolveResumeGate(bad),{mode:"blocked"});
+ }
+ let requests=0;
+ for(const gate of [resolveResumeGate("invalid"),resolveResumeGate(origin)]){
+  const r=await transcribeStoredSessionForOrigin(sessionId,"preview",{gate,currentOrigin:"https://foreign.example.invalid",fetchImpl:async()=>{requests++;throw Error("unexpected");}});
+  assert(!r.ok);
+ }
+ assert.equal(requests,0);
+});
+test("C103 R02 disabled gate sends exactly the historical POST, with no capability roundtrip",async()=>{
+ let calls=0;
+ const result=await transcribeStoredSessionForOrigin(sessionId,"preview",{gate:resolveResumeGate(undefined),currentOrigin:origin,fetchImpl:async(url,init)=>{
+  calls++;assert.equal(url,"/api/transcribir/sesion");assert.deepEqual(JSON.parse(String(init?.body)),{sessionId,previewText:"preview"});
+  assert.equal(new Headers(init?.headers).has(RESUME_HEADER),false);return Response.json(final);
+ }});
+ assert(result.ok);assert.deepEqual(result.data,final);assert.equal(calls,1);assert.equal(result.operationId,undefined);
+});
+test("C103 R02 gate selects durable path with same-origin proof and no legacy fallback",async()=>{
+ const f=fixture();const sent:any[]=[];
+ const result=await transcribeStoredSessionForOrigin(sessionId,"preview",{gate:resolveResumeGate(origin),currentOrigin:origin,attemptId,delay:async()=>{},fetchImpl:async(_url,init)=>{
+  const b=JSON.parse(String(init?.body));sent.push(b);
+  return handleDurableTranscription(req(),b,owner,origin,f.deps);
+ }});
+ assert(result.ok);assert.equal(result.operationId,id);assert.deepEqual(result.data,final);assert.deepEqual(f.counts(),[2,1]);assert(sent.every(x=>!x.sessionId));
+});
+test("C103 R02 even a late legacy result cannot overwrite a new capture",async()=>{
+ let current=true,requests=0;
+ const r=await transcribeStoredSessionForOrigin(sessionId,"preview",{gate:resolveResumeGate(undefined),currentOrigin:origin,isCurrent:()=>current,fetchImpl:async()=>{requests++;current=false;return Response.json(final);}});
+ assert(!r.ok);assert.equal(r.status,409);assert.equal(requests,1);assert.equal(r.data.textoFinal,undefined);
+});
+test("C103 R02 canceled before work never contacts either protocol",async()=>{
+ for(const gate of [resolveResumeGate(undefined),resolveResumeGate(origin)]){
+  const signal=AbortSignal.abort();let n=0;
+  const r=await transcribeStoredSessionForOrigin(sessionId,"preview",{gate,currentOrigin:origin,signal,fetchImpl:async()=>{n++;return Response.json(final);}});
+  assert(!r.ok);assert.equal(r.status,409);assert.equal(n,0);
+ }
 });
