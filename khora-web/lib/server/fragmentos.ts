@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req PROMPT-8/FRAGMENTOS_ANCLADOS
 import { createHash } from "crypto";
 import { getDb } from "./neon";
@@ -76,6 +78,11 @@ CREATE INDEX IF NOT EXISTS volcado_fragmento_anclado_hash_idx ON volcado_fragmen
 let esquemaFragmentosListo = false;
 
 export async function asegurarEsquemaFragmentos(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await asegurarTabla();
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"fragmentos");
+    return;
+  }
   if (esquemaFragmentosListo) return;
   await asegurarTabla();
   const db = getDb();

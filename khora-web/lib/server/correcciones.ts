@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req ING-03/REQ-1 · @acr ACR-1.2
 import { randomUUID, createHash } from "crypto";
 import { getDb } from "./neon";
@@ -19,6 +21,11 @@ const DDL = [
 let listo = false;
 
 export async function asegurarEsquema(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await asegurarTabla();
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"correcciones");
+    return;
+  }
   if (listo) return;
   await asegurarTabla();
   const db = getDb();

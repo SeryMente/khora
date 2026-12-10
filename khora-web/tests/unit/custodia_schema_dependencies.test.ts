@@ -1,0 +1,9 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {verifyCustodiaDependency,CUSTODIA_DEPENDENCY_SQL,type CustodiaDependency} from "../../lib/server/custodia-schema-dependencies";
+const groups:CustodiaDependency[]=["correcciones","timing","incidentes","hallazgos","propuestas","fragmentos"];
+test("C111 dependency profiles use a single read-only query with explicit typed columns and keys",async()=>{
+ for(const group of groups){let calls=0;await verifyCustodiaDependency(async(sql,args)=>{calls++;assert.equal(sql,CUSTODIA_DEPENDENCY_SQL);assert.match(sql,/^WITH required AS/);assert(!/\b(?:ALTER|CREATE|DROP|TRUNCATE|INSERT INTO|DELETE FROM)\s+(?:TABLE|INTO|FROM|public\.)/i.test(sql));const [cols,keys,fks]=args.map(x=>JSON.parse(String(x)));assert(cols.length>0&&keys.length>0&&Array.isArray(fks));assert(cols.every((x:{types:string[]})=>Array.isArray(x.types)&&x.types.length>0));assert.equal(new Set(cols.map((x:{table:string;column:string})=>x.table+"."+x.column)).size,cols.length);return{rows:[]}},group);assert.equal(calls,1);}
+});
+test("C111 invalid profile cannot run query",async()=>{let calls=0;for(const name of ["__proto__","constructor","invalid"]){await assert.rejects(verifyCustodiaDependency(async()=>{calls++;return{rows:[]}},name as CustodiaDependency),/custodia_schema_profile_invalid/);}assert.equal(calls,0);});
+test("C111 errors and defects fail closed; no fallback DDL",async()=>{for(const group of groups){let calls=0;await assert.rejects(verifyCustodiaDependency(async()=>{calls++;return{rows:[{defect:"private_catalog_name"}]}},group),e=>e instanceof Error&&e.message==="custodia_schema_not_ready");await assert.rejects(verifyCustodiaDependency(async()=>{calls++;throw Error("database_failure")},group),/database_failure/);assert.equal(calls,2);}});

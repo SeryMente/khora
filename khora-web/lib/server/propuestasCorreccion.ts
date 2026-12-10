@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req PROMPT-3A/PROPUESTAS
 import { createHash, randomUUID } from "crypto";
 import { getDb } from "./neon";
@@ -62,6 +64,11 @@ CREATE INDEX IF NOT EXISTS volcado_propuesta_correccion_estado_idx ON volcado_pr
 let esquemaListo = false;
 
 export async function asegurarEsquemaPropuestas(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await asegurarTabla();
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"propuestas");
+    return;
+  }
   if (esquemaListo) return;
   await asegurarTabla();
   const db = getDb();

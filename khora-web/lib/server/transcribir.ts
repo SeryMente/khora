@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req FIX-DICTADO/AUTHORITATIVE-STT · @req REVISION-COCKPIT/REQ-1 · @req SISTEMA-MENU/E4
 import { obtenerGlosario } from "./pulido";
 import { aplicarGlosario } from "../transcripcion/ensamblar";
@@ -71,6 +73,10 @@ CREATE INDEX IF NOT EXISTS volcado_palabra_timing_volcado_ver_idx ON volcado_pal
 let timingDdlListo = false;
 
 export async function asegurarTablaTiming(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"timing");
+    return;
+  }
   if (timingDdlListo) return;
   const db = getDb();
   await db.query(TIMING_DDL);

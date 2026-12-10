@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req REVISION/REQ-1 · @acr ACR-1.2 · @req REVISION-COCKPIT/REQ-1
 import { createHash } from "crypto";
 import { z } from "zod";
@@ -75,6 +77,10 @@ CREATE INDEX IF NOT EXISTS volcado_hallazgo_volcado_ver_idx ON volcado_hallazgo(
 let hallazgoDdlListo = false;
 
 export async function asegurarTablaHallazgos(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"hallazgos");
+    return;
+  }
   if (hallazgoDdlListo) return;
   const db = getDb();
   await db.query(HALLAZGO_DDL);

@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req REVISION-COCKPIT/REQ-1 · @req SISTEMA-MENU/E4
 import { randomUUID } from "crypto";
 import { getDb } from "./neon";
@@ -84,6 +86,10 @@ const INCIDENTE_DDL = [
 let tablaIncidenteLista = false;
 
 export async function asegurarTablaIncidentes(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"incidentes");
+    return;
+  }
   if (tablaIncidenteLista) return;
   const db = getDb();
   for (const sql of INCIDENTE_DDL) {
