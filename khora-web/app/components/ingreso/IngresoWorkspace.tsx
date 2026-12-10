@@ -20,6 +20,7 @@ import { reconciliarSegmentos, type SegmentoReconciliado } from "../../../lib/tr
 import { IngresoView } from "../shared/IngresoView";
 import { transcribeStoredSession } from "../../../lib/client/authoritative-transcription";
 import { importAndTranscribeAudio } from "../../../lib/client/import-audio-file";
+import { readVerifiedOriginal } from "../../../lib/client/verified-original-download";
 import { cerrarEdicionInSitu } from "../../../lib/client/edicion-in-situ";
 import { enviarEventosObservabilidadDictado, registrarEventoObservabilidadDictado, type DictadoObservationOptions } from "../../../lib/client/dictado-observability";
 import { registerKhoraLockCheckpoint, reportKhoraActivity } from "../AutoLockProvider";
@@ -1494,7 +1495,8 @@ function IngresoContenido({onDialogo}:{onDialogo:()=>void}) {
         } catch {}
         throw new Error(detail);
       }
-      const original = await response.blob();
+      const original = await readVerifiedOriginal(response, { bytes: partes[0].bytes, sha256: String(partes[0].sha256) });
+      if (sesionIdRef.current !== sessionId) return;
       const url = URL.createObjectURL(original);
       const link = document.createElement("a");
       link.href = url;

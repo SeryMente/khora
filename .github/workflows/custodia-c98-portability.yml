@@ -87,3 +87,7 @@ jobs:
         run: node tests/integration/c99-owner-postgres.mjs
         env:
           C99_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+      - name: Verify TLS on disposable PostgreSQL with real certificates
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tests/integration/c100-tls-fixture.sh

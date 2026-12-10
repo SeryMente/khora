@@ -1,5 +1,6 @@
 // @l0 L0-002 §4 · @req MCP-DB-01/REQ-1
 import { Pool } from "pg";
+import { securePostgresOptions } from "./postgres-tls";
 
 let mcpPool: Pool | undefined;
 
@@ -25,11 +26,7 @@ export function getMcpReadOnlyDb(): Pool {
       throw new Error("No hay URL de base de datos disponible para MCP.");
     }
 
-    const isLocalhost = connectionString.includes("localhost");
-    mcpPool = new Pool({
-      connectionString,
-      ssl: isLocalhost ? false : { rejectUnauthorized: false },
-    });
+    mcpPool = new Pool(securePostgresOptions(connectionString));
   }
 
   return mcpPool;

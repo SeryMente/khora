@@ -122,6 +122,7 @@ export async function GET(
       headers: {
         "Content-Type": mime,
         "Content-Length": String(audio.length),
+        "X-Audio-SHA256": String(parts[0].sha256).toLowerCase(),
         "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
