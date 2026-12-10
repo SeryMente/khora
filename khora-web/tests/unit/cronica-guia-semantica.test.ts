@@ -270,3 +270,15 @@ test("question phrasing must not appropriate the narrator's voice",()=>{
   assert.ok(sugerenciaValidada(e,p));
   assert.equal(sugerenciaValidada(e,{...p,pregunta:"¿Qué significaba el símbolo que entendí mal?"}),null);
 });
+
+test("limited written labels on named sheets admit literal evidence without opening reported speech",()=>{
+  for(const marker of ["En la hoja de salida pusieron solo","En una hoja de control anotaron únicamente","La hoja de mantenimiento solo indica","En la hoja de registro escribieron solamente"]){
+    const t="Me avisaron cuál de dos piezas enviaron al taller, el eje o el rodillo. "+marker+" «pieza retirada». Necesito identificar la pieza para cerrar su ficha.";
+    assert.equal(textoAdmisibleGuia(t),true,t);
+    const e=prepararEntradaGuia(t,"")!;
+    const p={decision:"sugerir",foco:"identidad",sujeto:"tercero",hueco_literal:"Me avisaron cuál de dos piezas enviaron al taller, el eje o el rodillo.",consecuencia_literal:"Necesito identificar la pieza para cerrar su ficha.",pregunta:"¿Qué pieza enviaron al taller?"};
+    assert.ok(sugerenciaValidada(e,p));
+    for(const pregunta of ["¿Qué pieza figura como retirada en la hoja?","¿Cuál pieza consta en la hoja de control?","¿Qué pieza aparece indicada en la hoja de salida?"])assert.equal(sugerenciaValidada(e,{...p,pregunta}),null);
+  }
+  for(const t of ["Una persona dijo «pieza retirada».","En la hoja pusieron solo «pieza retirada».","En la hoja de salida pusieron «pieza retirada».","En la hoja de salida pusieron solo «No quiero contarlo».","En la hoja de salida pusieron solo «Hazlo. Ahora».","En la hoja de salida pusieron solo «pieza retirada» y alguien dijo «vete».","En la hoja de salida pusieron solo «pieza retirada» y prefiero no explicarlo.","En la hoja de salida pusieron solo «pieza retirada."])assert.equal(textoAdmisibleGuia(t),false,t);
+});
