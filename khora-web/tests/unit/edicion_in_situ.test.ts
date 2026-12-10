@@ -88,6 +88,12 @@ test("edición in situ: la página registra y libera Escape", () => {
   );
   assert.match(pagina, /event\.key !== "Escape"/);
   assert.match(pagina, /reanudar: reanudarTrasEdicionInSitu/);
-  assert.match(vista, /onClick=\{\(\) => actions\.onIniciarEdicion\?\.\(\)\}/);
+  // Read-only and edit entry must share the same guard: focus/click used
+  // to invalidate a live transcription despite the textarea being locked.
+  assert.match(vista, /const editorReadOnly=locked\|\|!!v\.archivoPendiente;/);
+  assert.match(vista, /readOnly=\{editorReadOnly\}/);
+  assert.match(vista, /onFocus=\{\(\)=>\{if\(!editorReadOnly\)a\.onIniciarEdicion\?\.\(\);\}\}/);
+  assert.match(vista, /onClick=\{\(\)=>\{if\(!editorReadOnly\)actions\.onIniciarEdicion\?\.\(\);\}\}/);
+  assert.match(vista, /onChange=\{e=>\{if\(!editorReadOnly\)a\.onTextoChange\?\.\(e\.target\.value\);\}\}/);
   assert.match(vista, /Edición in situ activa/);
 });

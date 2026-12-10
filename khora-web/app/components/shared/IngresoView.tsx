@@ -109,6 +109,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
  const busy=!!v.finalizando||!!v.procesando||v.guardando||v.adjuntandoAudio||v.retranscribiendo||!!v.recuperando;
  const locked=busy||!!v.archivado;
  const recording=v.estado==="dictando";
+ const editorReadOnly=locked||!!v.archivoPendiente;
  const owner=isReviewMode?"":v.feedbackOwner||"";
  const session=v.feedbackSession||"";
  const mode=normalizarModoIngreso(v.mode);
@@ -221,7 +222,7 @@ export function IngresoView({state:v,actions:a={},isReviewMode=false}:{state:Ing
     <label className={s.srOnly} htmlFor="ingreso-title">Título de la captura</label>
     <div className={s.feedbackField}><input id="ingreso-title" aria-label="Título de la captura" data-ui-id="ingreso.titulo-input" className={s.title} value={v.titulo} readOnly={locked||!!v.archivoPendiente||(!!v.dialogoChrome&&recording)} onChange={e=>a.onTituloChange?.(e.target.value)} placeholder="Sin título" maxLength={500}/>{fb("titulo")}</div>
     <label className={s.srOnly} htmlFor="ingreso-text">Texto de la captura</label>
-    <div className={s.feedbackField}><textarea id="ingreso-text" aria-label="Texto de la captura" data-ui-id="ingreso.textarea" className={s.textarea} value={v.texto} readOnly={locked||!!v.archivoPendiente} onFocus={()=>a.onIniciarEdicion?.()} onClick={() => actions.onIniciarEdicion?.()} onChange={e=>a.onTextoChange?.(e.target.value)} placeholder={v.dialogoChrome?"El diálogo transcrito aparecerá conforme lleguen las ventanas de audio. Puedes editar el texto en cualquier momento.": "Escribe, pegaa o empieza a dictar.\nEste espacio es tuyo."} spellCheck/>{fb("texto")}</div>
+    <div className={s.feedbackField}><textarea id="ingreso-text" aria-label="Texto de la captura" data-ui-id="ingreso.textarea" className={s.textarea} value={v.texto} readOnly={editorReadOnly} onFocus={()=>{if(!editorReadOnly)a.onIniciarEdicion?.();}} onClick={()=>{if(!editorReadOnly)actions.onIniciarEdicion?.();}} onChange={e=>{if(!editorReadOnly)a.onTextoChange?.(e.target.value);}} placeholder={v.dialogoChrome?"El diálogo transcrito aparecerá conforme lleguen las ventanas de audio. Puedes editar el texto en cualquier momento.": "Escribe, pegaa o empieza a dictar.\nEste espacio es tuyo."} spellCheck/>{fb("texto")}</div>
    </div>
    {!!v.segmentosPendientes&&<div className={s.options}><span>{v.segmentosPendientes} segmentos nuevos pendientes; tu edición se mantiene intacta.</span><button data-ui-id="ingreso.btn-agregar-segmentos-vivos" className={s.secondary} disabled={busy||locked} onClick={a.onAppendLiveSegments}>Añadir segmentos nuevos al final</button></div>}
     {v.editando&&<div data-ui-id="ingreso.banner-edicion" className={s.editing}><span><I.PencilLine size={16}/>Edición in situ activa · tu texto se conserva.</span><span className={s.feedbackInline}><button data-ui-id="ingreso.btn-confirmar-edicion" className={s.secondary} disabled={locked} onClick={a.onConfirmarEdicion}>Confirmar edición</button>{fb("edicion")}</span></div>}
