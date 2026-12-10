@@ -1,8 +1,11 @@
+import { schemaMode } from "@/lib/server/custodia-schema-catalog";
+import { verifyCustodiaDependency } from "@/lib/server/custodia-schema-dependencies";
 import { NextResponse } from 'next/server';
 import { getDb } from '@/lib/server/neon';
 
 export async function POST(request: Request) {
   try {
+    const strict = schemaMode(process.env.KHORA_SCHEMA_MODE) === "verify-only";
     const body = await request.json();
     const { date, minutes, category } = body;
 
@@ -13,6 +16,9 @@ export async function POST(request: Request) {
     try {
       const pool = getDb();
 
+      if (strict) {
+        await verifyCustodiaDependency((sql,args)=>pool.query(sql,args),"kpi");
+      } else {
       // Ensure table exists
       await pool.query(`
         CREATE TABLE IF NOT EXISTS kpi_entries (
@@ -23,13 +29,16 @@ export async function POST(request: Request) {
           created_at TIMESTAMPTZ DEFAULT now()
         );
       `);
+      }
 
       // Insert entry
-      await pool.query(
+      const inserted = await pool.query(
         'INSERT INTO kpi_entries (date, minutes, category) VALUES ($1, $2, $3)',
         [date, minutes, category]
       );
+      if (strict && inserted.rowCount !== 1) throw Error("kpi_write_not_confirmed");
     } catch (dbError: any) {
+      if (strict) return NextResponse.json({ error: "kpi_write_unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
       console.warn("DB not available, mocking success for post", dbError);
     }
 
@@ -42,6 +51,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
+    const strict = schemaMode(process.env.KHORA_SCHEMA_MODE) === "verify-only";
     const { searchParams } = new URL(request.url);
     const range = searchParams.get('range') || '7d';
     const days = range === '30d' ? 30 : 7;
@@ -55,6 +65,9 @@ export async function GET(request: Request) {
     try {
       const pool = getDb();
 
+      if (strict) {
+        await verifyCustodiaDependency((sql,args)=>pool.query(sql,args),"kpi");
+      } else {
       // Ensure table exists
       await pool.query(`
         CREATE TABLE IF NOT EXISTS kpi_entries (
@@ -65,6 +78,7 @@ export async function GET(request: Request) {
           created_at TIMESTAMPTZ DEFAULT now()
         );
       `);
+      }
 
       const category = 'medical_interp';
 
@@ -145,6 +159,7 @@ export async function GET(request: Request) {
       }));
 
     } catch (dbError: any) {
+      if (strict) return NextResponse.json({ error: "kpi_read_unavailable" }, { status: 503, headers: { "Cache-Control": "no-store" } });
       console.warn("DB not available, mocking data for get", dbError);
     }
 

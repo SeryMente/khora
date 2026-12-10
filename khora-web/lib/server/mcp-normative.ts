@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 import { generateRandomToken, obtenerGeneracionRevocacion } from "./oauth";
 import { assertNormativeRuntimeContext, REQUIRED_OUTPUT_FORMAT_VERSION, REQUIRED_PLATFORM, type NormativeRuntimeContext } from "./normative-runtime";
 import { getDb } from "./neon";
@@ -52,6 +54,12 @@ type TurnRow = {
 let schemaReady: Promise<void> | null = null;
 
 async function ensureSchema() {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"normReceipts");
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"normTurns");
+    return;
+  }
+
   if (!schemaReady) {
     schemaReady = (async () => {
       const db = getDb();

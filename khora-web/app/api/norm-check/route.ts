@@ -1,3 +1,5 @@
+import { schemaMode } from "@/lib/server/custodia-schema-catalog";
+import { verifyCustodiaDependency } from "@/lib/server/custodia-schema-dependencies";
 import { NextRequest, NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { auth } from "@/auth";
@@ -15,6 +17,11 @@ export const runtime = "nodejs";
 let schemaReady: Promise<void> | null = null;
 
 async function ensureSchema() {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"normReceipts");
+    return;
+  }
+
   if (!schemaReady) {
     schemaReady = (async () => {
       const db = getDb();

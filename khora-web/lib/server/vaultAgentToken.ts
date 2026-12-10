@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 // @l0 L0-002-R · @req AUTH-F1-01/REQ-1 · @acr ACR-1.3
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { getDb } from "@/lib/server/neon";
@@ -59,6 +61,11 @@ function assertAllowed(email: string, origin?: string): void {
 }
 
 export async function ensureVaultAgentTokens(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"vaultTokens");
+    return;
+  }
+
   await getDb().query(
     `CREATE TABLE IF NOT EXISTS vault_agent_tokens (
       token_hash TEXT PRIMARY KEY,

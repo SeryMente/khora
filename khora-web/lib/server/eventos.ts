@@ -1,3 +1,4 @@
+import { schemaMode } from "./custodia-schema-catalog";
 import { getReleaseIdentity } from "../release-identity";
 // @l0 L0-002-R · @req SISTEMA-MENU/E3,E4,H
 import { createHash, randomUUID } from "crypto";
@@ -330,6 +331,7 @@ let tablaEventosLista = false;
  * DEPRECATED: DDL helper para entorno de pruebas. NUNCA invocar durante peticiones HTTP.
  */
 export async function asegurarTablaEventosSistema(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only") throw Error("custodia_migration_owner_required");
   if (tablaEventosLista) return;
   const db = getDb();
   for (const sql of DDL_EVENTOS_SISTEMA) {

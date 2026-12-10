@@ -1,3 +1,4 @@
+import { schemaMode } from "@/lib/server/custodia-schema-catalog";
 import { auth } from "@/auth";
 import { cifrarStream } from "@/lib/server/cripto";
 import { verifyCheckpointBackupReadback } from "@/lib/server/checkpoint-backup";
@@ -180,6 +181,7 @@ async function* exportCheckpointJsonl(
 
 export async function GET() {
   if (!(await operatorSession())) return new NextResponse("No autorizado", { status: 401 });
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only") return reply({ error: "dedicated_maintenance_required", operation_enabled: false }, 503);
   const db = getDb();
   const result = await db.query(
     `SELECT count(*)::text AS row_count,
@@ -218,6 +220,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   if (!(await operatorSession())) return reply({ error: "no_autorizado" }, 401);
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only") return reply({ error: "dedicated_maintenance_required", operation_enabled: false }, 503);
   const origin = req.headers.get("origin");
   if (!origin || new URL(origin).origin !== req.nextUrl.origin) return reply({ error: "origen_no_permitido" }, 403);
 

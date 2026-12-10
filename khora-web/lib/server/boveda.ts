@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "crypto"
 import { getDb } from "./neon"
 
@@ -9,6 +11,11 @@ const DDL = [
 ]
 
 export async function asegurarBoveda(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"boveda");
+    return;
+  }
+
   const db = getDb()
   for (const sentencia of DDL) await db.query(sentencia)
 }
