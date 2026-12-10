@@ -312,7 +312,7 @@ test('C104 B2 adapter negotiates portable ID, exact readback and finalize replay
   process.env.KHORA_B2_BUCKET_NAME=c.bucket;process.env.KHORA_B2_BUCKET_ID='bucket-123';process.env.KHORA_B2_REGION=c.region;process.env.KHORA_OBJECT_STORAGE='b2';
   globalThis.fetch=(async(input:RequestInfo|URL,init?:RequestInit)=>{
    const url=String(input),h=new Headers(init?.headers),json=(x:unknown,status=200)=>Response.json(x,{status});
-   if(url.endsWith('/b2api/v4/b2_authorize_account'))return json({accountId:'c104-fixture-id',authorizationToken:'c104-account-token',apiInfo:{storageApi:{apiUrl:'https://api.test.b2',downloadUrl:'https://f001.test.b2',allowed:{capabilities:['listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}});
+   if(url.endsWith('/b2api/v4/b2_authorize_account'))return json({accountId:'c104-fixture-id',authorizationToken:'c104-account-token',apiInfo:{storageApi:{apiUrl:'https://api.test.b2',downloadUrl:'https://f001.test.b2',allowed:{capabilities:['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'],buckets:null,namePrefix:null}}}});
    if(url.endsWith('/b2api/v4/b2_get_upload_url'))return json({bucketId:'bucket-123',uploadUrl:'https://pod.test.b2/b2api/v4/b2_upload_file',authorizationToken:'c104-upload-token'});
    if(url.endsWith('/b2api/v4/b2_upload_file')){
     assert.equal(h.get('Authorization'),'c104-upload-token');const k=decodeURIComponent(h.get('X-Bz-File-Name')||'');const body=Buffer.from(init?.body as Uint8Array);
