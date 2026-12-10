@@ -16,9 +16,10 @@ import { useSearchParams } from "next/navigation";
 import { DictadoExperiencePanel } from "./DictadoExperiencePanel";
 import { IngresoIngestaPanel } from "./IngresoIngestaPanel";
 import { ensamblarParrafos, Fragmento } from "../../../lib/transcripcion/ensamblar";
-import { reconciliarSegmentos, type SegmentoReconciliado } from "../../../lib/transcripcion/reconciliar";
+import type { SegmentoReconciliado } from "../../../lib/transcripcion/reconciliar";
 import { IngresoView } from "../shared/IngresoView";
 import { transcribeStoredSessionForOrigin } from "../../../lib/client/authoritative-transcription";
+import { transcriptionSourceKey,transcriptionApplication,transcriptionViewKey } from "../../../lib/client/transcription-application";
 import type { ResumeGate } from "../../../lib/transcripcion/durable-protocol";
 import { importAndTranscribeAudio } from "../../../lib/client/import-audio-file";
 import { readVerifiedOriginal } from "../../../lib/client/verified-original-download";
@@ -86,8 +87,9 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
   const [custodiaDetalle,setCustodiaDetalle]=useState("");
   const [generandoTitulo, setGenerandoTitulo] = useState(false);
   const [retranscribiendo, setRetranscribiendo] = useState(false);
-  const retranscriptionEpoch=useRef(0),importEpoch=useRef(0);
-  const confirmedTranscriptionRef=useRef<{sessionId:string;owner:string;operationId:string}|null>(null);
+  const retranscriptionEpoch=useRef(0),importEpoch=useRef(0),transcriptionEditEpoch=useRef(0);
+  const explicitTranscriptionInFlight=useRef(false);
+  const confirmedTranscriptionRef=useRef<{sessionId:string;owner:string;operationId:string;sourceKey:string}|null>(null);
   useEffect(()=>()=>{retranscriptionEpoch.current++;importEpoch.current++;},[]);
   const [adjuntandoAudio, setAdjuntandoAudio] = useState(false);
   const [exportandoAudio, setExportandoAudio] = useState(false);
@@ -168,8 +170,8 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
   }, [segmentos, pendiente, parcial]);
   // Effects may lag one render behind ASR. Never certify that stale revision.
   const cronicaRevisionCoherent = editando || texto === textoDerivado;
-  const vistaVivaRef = useRef({ texto, parcial, titulo, archivado, cronicaRevisionCoherent });
-  vistaVivaRef.current = { texto, parcial, titulo, archivado, cronicaRevisionCoherent };
+  const vistaVivaRef = useRef({ texto, parcial, titulo, archivado, editando, cronicaRevisionCoherent });
+  vistaVivaRef.current = { texto, parcial, titulo, archivado, editando, cronicaRevisionCoherent };
   const metadataCronica = (value: string, partial = "", coherent = true) => {
     // New checkpoints identify ordinary Dictado explicitly. Historical snapshots remain immutable.
     if (modoRegistroRef.current !== "cronica") return { mode: modoRegistroRef.current };
@@ -234,6 +236,8 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
   const ultimoCheckpointTextoRef = useRef("");
   const partesRawRef = useRef<{ parte: number; blob: Blob }[]>([]);
   const estadoTranscripcionRef = useRef<string | null>(null);
+  const transcriptionScope=()=>transcriptionSourceKey({mode:modoRegistroRef.current,inputMode:modoEntradaRef.current,source:fuenteEntradaSesionRef.current,active:activoRef.current,pending:pendingUploadsRef.current.size,parts:partesSubidasRef.current});
+  const transcriptionView=()=>transcriptionViewKey({text:vistaVivaRef.current.texto,partial:vistaVivaRef.current.parcial,pending:pendienteRef.current,editing:vistaVivaRef.current.editando,editEpoch:transcriptionEditEpoch.current,segments:segmentosRef.current});
   const intentoReconocimientoRef = useRef(0);
   const reconexionesRef = useRef(0);
   const ultimoEventoParcialRef = useRef(0);
@@ -535,6 +539,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
       if(recovery.fuenteEntrada==="dialogo"){window.location.assign("/sistema/ingreso?modo=dialogo&sessionId="+encodeURIComponent(recovery.sessionId));return;}
       await guardarSnapshotLocal(ownerRef.current,recovery);
       sesionIdRef.current=recovery.sessionId;recuperadaDeRef.current=recovery.recuperadaDe;
+      transcriptionEditEpoch.current++;confirmedTranscriptionRef.current=null;
       modoRegistroRef.current=normalizarModoIngreso(recovery.mode);setModoRegistro(modoRegistroRef.current);
       autoPublishRef.current=recovery.autoPublish!==false;setAutoPublishState(autoPublishRef.current);
       publicationIntentIdRef.current=recovery.publicationIntentId||"";
@@ -586,6 +591,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
   },[custodiaOwner]);
 
   const ejecutarTranscripcionAutoritativa = useCallback(async (explicitRetry=false) => {
+    if(explicitRetry&&explicitTranscriptionInFlight.current)return;
     const transcriptionStartedAt = Date.now();
     observarDictado("TRANSCRIPCION_AUTORITATIVA_INICIADA", { outcome: "PENDING", metrics: { part_count: partesSubidasRef.current.length, segment_count: segmentosRef.current.length } });
     void enviarEventosObservabilidadDictado();
@@ -600,30 +606,26 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
       }
       return;
     }
-    const textoPreview = texto || segmentosRef.current.map((s) => s.texto).join("\n\n");
-    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,requestedText=vistaVivaRef.current.texto;
-    const epoch=++retranscriptionEpoch.current;
-    const current=()=>retranscriptionEpoch.current===epoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&vistaVivaRef.current.texto===requestedText;
+    const textoPreview = vistaVivaRef.current.texto || segmentosRef.current.map((s) => s.texto).join("\n\n");
+    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,sourceKey=transcriptionScope(),viewKey=transcriptionView();
+    const epoch=++retranscriptionEpoch.current,otherEpoch=importEpoch.current;
+    const current=()=>retranscriptionEpoch.current===epoch&&importEpoch.current===otherEpoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&!vistaVivaRef.current.editando&&!archiveInFlightRef.current&&transcriptionScope()===sourceKey&&transcriptionView()===viewKey;
+    if(explicitRetry){explicitTranscriptionInFlight.current=true;setRetranscribiendo(true);}
     const prior=confirmedTranscriptionRef.current;
-    const retryFrom=explicitRetry&&prior?.sessionId===requestedSession&&prior.owner===requestedOwner?prior.operationId:undefined;
+    const retryFrom=explicitRetry&&prior?.sessionId===requestedSession&&prior.owner===requestedOwner&&prior.sourceKey===sourceKey?prior.operationId:undefined;
     try {
       const {ok,data,status,operationId}=await transcribeStoredSessionForOrigin(requestedSession,textoPreview,{gate:resumeGate,currentOrigin:window.location.origin,isCurrent:current,retryFrom});
       if(!current())return;
-      if(ok&&operationId)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId};
+      if(ok&&operationId)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId,sourceKey};
       else if(status===409&&retryFrom&&confirmedTranscriptionRef.current?.operationId===retryFrom)confirmedTranscriptionRef.current=null;
 
-      if (ok && data?.exito && typeof data?.textoFinal === "string") {
-        if (data?.estadoTranscripcion) estadoTranscripcionRef.current = String(data.estadoTranscripcion);
-        const resultadoReconciliacion = reconciliarSegmentos(segmentosRef.current, data.textoFinal);
-        segmentosRef.current = resultadoReconciliacion.segmentos;
-        setSegmentos(resultadoReconciliacion.segmentos);
-        setPendiente("");
-        pendienteRef.current = "";
-
-        setReconciliacionMensaje(
-          data.motivoReconciliacion || resultadoReconciliacion.motivo || "Transcripción autoritativa Groq Whisper procesada con éxito."
-        );
-        observarDictado("TRANSCRIPCION_AUTORITATIVA_COMPLETADA", { outcome: "SUCCESS", durationMs: Date.now() - transcriptionStartedAt, metrics: { part_count: partesSubidasRef.current.length, segment_count: resultadoReconciliacion.segmentos.length, response_ok: true } });
+      const application=transcriptionApplication(ok,data,{text:vistaVivaRef.current.texto,partial:vistaVivaRef.current.parcial,pending:pendienteRef.current,segments:segmentosRef.current});
+      if (application.state==="parcial"||application.state==="completo") {
+        estadoTranscripcionRef.current=application.state;
+        if(application.segments){segmentosRef.current=application.segments;setSegmentos(application.segments);}
+        if(application.clearPending){setPendiente("");pendienteRef.current="";setParcial("");}
+        setReconciliacionMensaje(application.message);
+        observarDictado("TRANSCRIPCION_AUTORITATIVA_COMPLETADA", { outcome: application.state==="parcial"?"PARTIAL":"SUCCESS", durationMs: Date.now() - transcriptionStartedAt, metrics: { part_count: partesSubidasRef.current.length, segment_count: segmentosRef.current.length, response_ok: true } });
         void enviarEventosObservabilidadDictado();
       } else {
         estadoTranscripcionRef.current = "fallido";
@@ -636,9 +638,10 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
       observarDictado("TRANSCRIPCION_AUTORITATIVA_FALLIDA", { severity: "ERROR", outcome: "FAILURE", reasonCode: "request_failed", durationMs: Date.now() - transcriptionStartedAt, metrics: { part_count: partesSubidasRef.current.length, segment_count: segmentosRef.current.length, response_ok: false } });
       setReconciliacionMensaje(`Fallo al solicitar transcripción autoritativa: ${String(e)}.`);
     } finally {
+      if(explicitRetry){explicitTranscriptionInFlight.current=false;setRetranscribiendo(false);}
       await enviarEventosObservabilidadDictado();
     }
-  }, [texto, observarDictado,resumeGate]);
+  }, [observarDictado,resumeGate]);
 
   const subirParteActual = useCallback(async () => {
     if (parteTrozosRef.current.length === 0) return;
@@ -1054,6 +1057,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
     marcarCapturaIniciada();
 
+    transcriptionEditEpoch.current++;
     modoEntradaRef.current = "chrome_live_caption";
     fuenteEntradaSesionRef.current = "chrome_live_caption";
     chromeCierreConfirmadoRef.current = false;
@@ -1097,6 +1101,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
     marcarCapturaIniciada();
     observarDictado("DICTADO_INICIO_SOLICITADO", { outcome: "PENDING", metrics: { source_mode: "microfono", recognition_supported: soportado } });
+    transcriptionEditEpoch.current++;
     modoEntradaRef.current = "microfono";
     fuenteEntradaSesionRef.current = "microfono";
     setModoEntrada("microfono");
@@ -1545,19 +1550,21 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
     setError("");
     setAviso("");
     if (!sesionIdRef.current) sesionIdRef.current = generarSesionId();
-    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,requestedText=vistaVivaRef.current.texto;
-    const epoch=++importEpoch.current;
-    const current=()=>importEpoch.current===epoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&vistaVivaRef.current.texto===requestedText;
+    const requestedSession=sesionIdRef.current,requestedOwner=ownerRef.current,sourceKey=transcriptionScope(),viewKey=transcriptionView();
+    const epoch=++importEpoch.current,otherEpoch=retranscriptionEpoch.current;
+    const sameCapture=()=>importEpoch.current===epoch&&retranscriptionEpoch.current===otherEpoch&&sesionIdRef.current===requestedSession&&ownerRef.current===requestedOwner&&!vistaVivaRef.current.archivado&&!archiveInFlightRef.current&&transcriptionScope()===sourceKey;
+    const current=()=>sameCapture()&&!vistaVivaRef.current.editando&&transcriptionView()===viewKey;
     try {
       const result = await importAndTranscribeAudio({
         file,
         sessionId: requestedSession,
-        previewText: texto,
+        previewText: vistaVivaRef.current.texto,
         isCurrent:current,
         transcribe:(id,preview)=>transcribeStoredSessionForOrigin(id,preview,{gate:resumeGate,currentOrigin:window.location.origin,isCurrent:current}),
       });
-      if(!current())return;
-      if(result.operationId)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId:result.operationId};
+      if(!sameCapture())return;
+      // The verified audio receipt belongs to the capture even if text changed while importing.
+      const viewCurrent=current();
       const data = result.data;
       const localizadorRecuperacion =
         typeof data.audioUrl === "string" ? data.audioUrl :
@@ -1578,16 +1585,14 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
         setBytesAcumulados(data.audioBytes || file.size);
         setConAudio(true);
       }
-      estadoTranscripcionRef.current =
-        typeof data.estadoTranscripcion === "string"
-          ? data.estadoTranscripcion
-          : result.ok ? "completo" : "fallido";
-      if (result.ok && typeof data.textoFinal === "string") {
-        const reconciled = reconciliarSegmentos(segmentosRef.current, data.textoFinal);
-        segmentosRef.current = reconciled.segmentos;
-        setSegmentos(reconciled.segmentos);
-        setTexto(data.textoFinal);
-        setReconciliacionMensaje(data.motivoReconciliacion || "Audio adjuntado y transcrito exitosamente.");
+      const application=transcriptionApplication(result.ok,data,{text:vistaVivaRef.current.texto,partial:vistaVivaRef.current.parcial,pending:pendienteRef.current,segments:segmentosRef.current});
+      estadoTranscripcionRef.current=application.state;
+      if(result.operationId&&data.verificado===true)confirmedTranscriptionRef.current={sessionId:requestedSession,owner:requestedOwner,operationId:result.operationId,sourceKey:transcriptionScope()};
+      if(!viewCurrent){setAviso("Se conservó la recepción de audio y el texto editado; la transcripción no se aplicó a una revisión distinta.");return;}
+      if (application.state==="parcial"||application.state==="completo") {
+        if(application.segments){segmentosRef.current=application.segments;setSegmentos(application.segments);setTexto(application.segments.map(s=>s.texto).join("\n\n"));}
+        if(application.clearPending){setPendiente("");pendienteRef.current="";setParcial("");}
+        setReconciliacionMensaje(application.message);
       } else {
         const localizador = localizadorRecuperacion ? " Localizador recuperable: " + localizadorRecuperacion + "." : "";
         setAviso((data.detail || "Audio original almacenado; la transcripción puede reintentarse.") + localizador + (data.verificado === true ? " El audio original está verificado y puede archivarse aunque falle la transcripción." : " La custodia aún no está verificada; no archives esta captura."));
@@ -1641,6 +1646,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
     cerrandoEdicionRef.current = false;
     setReconciliacionMensaje("");
 
+    transcriptionEditEpoch.current++;confirmedTranscriptionRef.current=null;
     sesionIdRef.current = "";
     modoRegistroRef.current = "dictado";setModoRegistro("dictado");
     autoPublishRef.current = true;setAutoPublishState(true);
@@ -1665,6 +1671,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
       setAviso("Detén la captura Chrome antes de editar el texto.");
       return;
     }
+    transcriptionEditEpoch.current++;
     textoAntesEdicionRef.current = texto;
     const dictadoActivo = estado === "dictando" || activoRef.current;
     observarDictado("EDICION_IN_SITU_INICIADA", { outcome: "PENDING", metrics: { was_dictating: dictadoActivo, chars_before: texto.length, segment_count: segmentosRef.current.length, source_mode: modoEntradaRef.current } });
@@ -1675,6 +1682,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
   }, [editando, estado, pausarParaEdicionInSitu, texto, observarDictado]);
 
   const handleTextoChange = useCallback((val: string) => {
+    transcriptionEditEpoch.current++;
     if (!editando) iniciarEdicionInSitu();
     setTexto(val);
   }, [editando, iniciarEdicionInSitu]);
@@ -1777,6 +1785,7 @@ function IngresoContenido({onDialogo,resumeGate}:{onDialogo:()=>void;resumeGate:
 
   const cambiarModalidad = (next: ModoIngreso) => {
     if (guardando || archivado) return;
+    if(next!==modoRegistroRef.current)transcriptionEditEpoch.current++;
     if(next!=="cronica"){cancelarUbicacion();catalogoEpoch.current++;setLugaresConocidos([]);setCatalogoAviso("");}
     modoRegistroRef.current = next;
     setModoRegistro(next);
