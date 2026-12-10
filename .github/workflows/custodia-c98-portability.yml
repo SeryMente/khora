@@ -50,6 +50,40 @@ jobs:
         run: |
           set -euo pipefail
           test -z "${NETLIFY:-}${COMMIT_REF:-}${BRANCH:-}${CONTEXT:-}"
-          npx playwright test --config playwright.c98.config.ts --project chromium tests/regression/c98-release.spec.ts tests/regression/smoke.spec.ts e2e/custodia-local-recovery.spec.ts e2e/dictado-experience.spec.ts e2e/contracts/dictado-sin-perdida.spec.ts e2e/contracts/audio-por-partes.spec.ts e2e/contracts/ingreso.spec.ts
+          npx playwright test --config playwright.c98.config.ts --project=chromium tests/regression/c98-release.spec.ts tests/regression/smoke.spec.ts e2e/custodia-local-recovery.spec.ts e2e/dictado-experience.spec.ts e2e/contracts/dictado-sin-perdida.spec.ts e2e/contracts/audio-por-partes.spec.ts e2e/contracts/ingreso.spec.ts
         env:
           EXPECTED_RELEASE_SHA: ${{ github.sha }}
+  owner-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: khora-web
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: c99
+          POSTGRES_PASSWORD: c99-fixture
+          POSTGRES_DB: c99_owner_fixture
+        ports:
+          - 55499:5432
+        options: >-
+          --health-cmd "pg_isready -U c99 -d c99_owner_fixture"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: khora-web/package-lock.json
+      - run: npm ci
+      - name: Execute exact scoped SQL on disposable PostgreSQL
+        run: node tests/integration/c99-owner-postgres.mjs
+        env:
+          C99_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture

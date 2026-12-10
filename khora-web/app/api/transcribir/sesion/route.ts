@@ -25,12 +25,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const res = await transcribirSesion({ sessionId, volcadoId, previewText });
+    const res = await transcribirSesion({ sessionId, volcadoId, previewText, usuario: session.user.email });
 
-    return NextResponse.json(res);
+    return NextResponse.json(res, { headers: { "Cache-Control": "private, no-store" } });
   } catch (e: any) {
     return NextResponse.json(
-      { detail: "Fallo la re-transcripción de la sesión", causa: String(e?.message ?? e) },
+      { detail: "Fallo la re-transcripción de la sesión" },
       { status: 500 }
     );
   }

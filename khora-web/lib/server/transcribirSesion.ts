@@ -5,11 +5,12 @@ import { descifrarBytes } from "./cripto";
 import {
   transcribirAudioConGroq,
   unirDosTranscriptsConOverlapTemporal,
-  IntervaloTemporal,
+  type IntervaloTemporal,
 } from "./transcribir";
 import { evaluarCoberturaYReconciliar } from "../transcripcion/reconciliar";
 
 export interface OpcionesTranscribirSesion {
+  usuario: string;
   sessionId?: string | null;
   volcadoId?: string | null;
   previewText?: string | null;
@@ -39,6 +40,8 @@ interface ParteAudioDB {
 export async function transcribirSesion(
   opciones: OpcionesTranscribirSesion
 ): Promise<ResultadoTranscribirSesion> {
+  const usuario = opciones.usuario;
+  if (!usuario || usuario.trim() !== usuario) throw new Error("propietario_obligatorio");
   const db = getDb();
   const sessionId = opciones.sessionId?.trim() || null;
   const volcadoId = opciones.volcadoId?.trim() || null;
@@ -53,11 +56,22 @@ export async function transcribirSesion(
 
   if (sessionId) {
     const res = await db.query(
-      `SELECT part_index, blob_url, blob_path, start_ms, end_ms, fuente_audio
-       FROM dictado_audio_parte
-       WHERE session_id = $1
-       ORDER BY part_index ASC`,
-      [sessionId]
+      `SELECT p.part_index, p.blob_url, p.blob_path, p.start_ms, p.end_ms, p.fuente_audio
+       FROM dictado_audio_parte p
+       JOIN dictado_session s ON s.session_id=p.session_id
+       LEFT JOIN volcado v ON v.id=s.volcado_id
+       WHERE s.session_id=$1
+         AND COALESCE(s.custodia_owner,s.checkpoint_usuario,v.usuario)=$2
+         AND (s.custodia_owner IS NULL OR s.custodia_owner=$2)
+         AND (s.checkpoint_usuario IS NULL OR s.checkpoint_usuario=$2)
+         AND (v.id IS NULL OR v.usuario=$2)
+         AND ($3::text IS NULL OR v.id::text=$3)
+         AND NOT EXISTS (
+           SELECT 1 FROM dictado_audio_parte q JOIN volcado w ON w.id=q.volcado_id
+           WHERE q.session_id=s.session_id AND w.usuario IS DISTINCT FROM $2
+         )
+       ORDER BY p.part_index ASC`,
+      [sessionId, usuario, volcadoId]
     );
     partes = res.rows.map((r) => ({
       part_index: Number(r.part_index),
@@ -71,8 +85,27 @@ export async function transcribirSesion(
 
   if (partes.length === 0 && volcadoId) {
     const resV = await db.query(
-      `SELECT audio_partes, audio_url, session_id FROM volcado WHERE id = $1`,
-      [volcadoId]
+      `SELECT v.audio_partes, v.audio_url, v.session_id
+       FROM volcado v
+       WHERE v.id::text=$1 AND v.usuario=$2
+         AND ($3::text IS NULL OR v.session_id=$3)
+         AND NOT EXISTS (
+           SELECT 1 FROM dictado_audio_parte q JOIN volcado linked ON linked.id=q.volcado_id
+           WHERE linked.usuario IS DISTINCT FROM $2
+             AND (q.session_id=v.session_id OR EXISTS (
+               SELECT 1 FROM dictado_session reverse_session
+               WHERE reverse_session.session_id=q.session_id AND reverse_session.volcado_id=v.id
+             ))
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM dictado_session s LEFT JOIN volcado w ON w.id=s.volcado_id
+           WHERE (s.session_id=v.session_id OR s.volcado_id=v.id)
+             AND (COALESCE(s.custodia_owner,s.checkpoint_usuario,w.usuario) IS DISTINCT FROM $2
+               OR (s.custodia_owner IS NOT NULL AND s.custodia_owner<>$2)
+               OR (s.checkpoint_usuario IS NOT NULL AND s.checkpoint_usuario<>$2)
+               OR (w.id IS NOT NULL AND w.usuario IS DISTINCT FROM $2))
+         )`,
+      [volcadoId, usuario, sessionId]
     );
     if (resV.rows.length > 0) {
       const v = resV.rows[0];
