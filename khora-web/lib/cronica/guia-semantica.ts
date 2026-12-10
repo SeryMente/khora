@@ -24,6 +24,9 @@ const declaracionNoVerificable = /\b(?:no (?:tengo|tenemos|tenia|teniamos|hay) (
 const nombresDocumento="documento|constancia|ficha|registro|acta|cartel|letrero|placa|formulario|etiqueta|certificado|credencial|recibo|tarjeta|comprobante";
 const verboDocumento="(?:dice|indica|muestra|reza|consigna|contiene)";
 const soloDocumento="(?:solo|solamente|unicamente)";
+const nombresHoja="hoja de (?:salida|entrada|registro|control|entrega|mantenimiento)";
+const fuenteHojaLimitada="(?:en (?:la|una) "+nombresHoja+" (?:pusieron|anotaron|escribieron) "+soloDocumento+"|"+nombresHoja+" (?:"+soloDocumento+" "+verboDocumento+"|"+verboDocumento+" "+soloDocumento+"))";
+const etiquetaHoja=new RegExp("\\b"+fuenteHojaLimitada+"\\s*:?\\s*$","u");
 const etiquetaDocumento=new RegExp("\\b(?:"+nombresDocumento+") (?:"+soloDocumento+" )?"+verboDocumento+"(?: "+soloDocumento+")?\\s*:?\\s*$","u");
 function citasAdmisibles(s:string):boolean {
   if(/[¿?]/u.test(s))return false;
@@ -35,7 +38,7 @@ function citasAdmisibles(s:string):boolean {
     const label=(m[1]??m[2]??m[3]??"").trim();
     if(!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _/-]{0,79}$/u.test(label)||label.split(/\s+/u).length>6)return false;
     const prefix=normalizar(s.slice(Math.max(cursor,i-100),i));
-    if(!/\b(?:titulo|nombre|rotulo|etiqueta|codigo|identificador|(?:dejo|dejaron|queda|quedo|quedaba|figura|figuraba|aparece|aparecia) escrit[oa](?: simplemente| solo| unicamente)?|identificad[oa] como|titulad[oa]|denominad[oa]|llamad[oa])\s*:?\s*$/u.test(prefix)&&!etiquetaDocumento.test(prefix)&&!/\b(?:en (?:la|una) hoja de (?:salida|entrada|registro|control|entrega|mantenimiento) (?:pusieron|anotaron|escribieron) (?:solo|solamente|unicamente)|hoja de (?:salida|entrada|registro|control|entrega|mantenimiento) (?:solo|solamente|unicamente) (?:dice|indica|muestra|consigna))\s*:?\s*$/u.test(prefix))return false;
+    if(!/\b(?:titulo|nombre|rotulo|etiqueta|codigo|identificador|(?:dejo|dejaron|queda|quedo|quedaba|figura|figuraba|aparece|aparecia) escrit[oa](?: simplemente| solo| unicamente)?|identificad[oa] como|titulad[oa]|denominad[oa]|llamad[oa])\s*:?\s*$/u.test(prefix)&&!etiquetaDocumento.test(prefix)&&!etiquetaHoja.test(prefix))return false;
     cursor=i+m[0].length;
   }
   return !/[«»“”"]/u.test(s.slice(cursor));
@@ -132,7 +135,7 @@ function fuenteDocumentalContradicha(texto:string,pregunta:string):boolean{
   const limitacion=new RegExp("\\b("+nombresDocumento+")\\s+(?:"+soloDocumento+"\\s+"+verboDocumento+"|"+verboDocumento+"\\s+"+soloDocumento+")\\s*[: ]*[«“\"]","gu");
   // A short written label on an explicitly named log sheet has the same
   // source limitation as a certificate or receipt, not a reported utterance.
-  const hojaLimitada=/\b(?:en (?:la|una) hoja de (?:salida|entrada|registro|control|entrega|mantenimiento) (?:pusieron|anotaron|escribieron) (?:solo|solamente|unicamente)|hoja de (?:salida|entrada|registro|control|entrega|mantenimiento) (?:solo|solamente|unicamente) (?:dice|indica|muestra|consigna))\s*[: ]*[«“"]/u;
+  const hojaLimitada=new RegExp("\\b"+fuenteHojaLimitada+"\\s*[: ]*[«“\"]","u");
   return [...normalizar(texto).matchAll(limitacion)].some(m=>new RegExp("\\b"+m[1]+"\\b","u").test(q))||
     (hojaLimitada.test(normalizar(texto))&&/\bhoja\b/u.test(q));
 }
@@ -172,7 +175,7 @@ export function sugerenciaValidada(e: EntradaGuiaSemantica, value: unknown): Sug
   if(polar&&![value.hueco_literal,value.consecuencia_literal].some(span=>testimonioAfirmado(e.texto,span,polar)))return null;
   if(fuenteDocumentalContradicha(e.texto,q))return null;
   // Do not present the narrator's first-person voice as the assistant's own.
-  if(/\b(?:yo|conmigo|mi opinion|mi postura)\b/u.test(qNorm)||/(?<![\p{L}\p{M}])(?:interpreté|aprendí|propuse|defendí|hice|decidí|elegí|cambié|observé|entendí|recibí|escribí|utilicé|dije|vi)(?![\p{L}\p{M}])/iu.test(q))return null;
+  if(/\b(?:yo|conmigo|mi opinion|mi postura)\b/u.test(qNorm)||/(?<![\p{L}\p{M}])(?:interpreté|aprendí|propuse|defendí|hice|decidí|elegí|cambié|observé|entendí|recibí|escribí|utilicé|dije|vi|puse|acordé|presenté|expliqué|preferí|acepté|aprendimos|propusimos|defendimos|hicimos|decidimos|acordamos|presentamos|explicamos|pusimos)(?![\p{L}\p{M}])/iu.test(q))return null;
   if(autoriaPersonal.test(qNorm)&&(value.sujeto!=="narrador"||agenteAjeno.test(h)))return null;
   if(e.titulo&&/\b(?:indicad[oa]|mencionad[oa]|escrit[oa]|aparece|figura|consta|dice|viene|se lee)\b[^.!?]{0,70}\b(?:en el|del) titulo\b/u.test(h))return null;
   const optionalAttribute=/\b(?:que (?:tipo|clase|marca|modelo|medida|tamano|color|material|especificacion)|cual (?:era|fue|es) (?:el|la) (?:tipo|marca|modelo|medida|tamano|color|material|especificacion)|(?:especificacion|medida|dimensiones?|marca|modelo) exact[oa]s?)\b/u.test(qNorm);

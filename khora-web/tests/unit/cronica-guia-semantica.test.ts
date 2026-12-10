@@ -312,3 +312,22 @@ test("explicit reflexive reservation closes the entire optional guidance without
   }
   for(const t of ["Reservé una mesa para la comida.","El grupo reservó una sala para la reunión.","Quiero reservarme una mesa cerca de la ventana.","Me reservo un asiento para el taller."])assert.equal(textoAdmisibleGuia(t),true,t);
 });
+
+test("named sheets accept limited labels before or after the verb, sharing the source veto",()=>{
+  for(const marker of ["La hoja de control dice únicamente","La hoja de registro únicamente consigna","La hoja de mantenimiento contiene solamente","En la hoja de salida escribieron solo"]){
+    const t="Fui a revisar el archivo en una de sus dos salas. Terminé el trabajo y salí. "+marker+" «revisión hecha». Esta nota debe vincularse a la sala revisada para completar el registro.";
+    assert.equal(textoAdmisibleGuia(t),true,t);
+    const e=prepararEntradaGuia(t,"Revisión del archivo")!;
+    const p={decision:"sugerir",foco:"lugar",sujeto:"narrador",hueco_literal:"Fui a revisar el archivo en una de sus dos salas.",consecuencia_literal:"Esta nota debe vincularse a la sala revisada para completar el registro.",pregunta:"¿Cuál fue la sala revisada?"};
+    assert.ok(sugerenciaValidada(e,p));
+    for(const q of ["¿Qué sala indica la hoja?","¿Qué sala consta en la hoja de control?"])assert.equal(sugerenciaValidada(e,{...p,pregunta:q}),null,q);
+  }
+  for(const t of ["La hoja de control dice «revisión hecha».","El coordinador dice únicamente «revisión hecha».","La hoja de control dice únicamente «No quiero explicarlo».","La hoja de control dice únicamente «revisión hecha» y alguien dijo «vete»."])assert.equal(textoAdmisibleGuia(t),false,t);
+});
+test("first-person narration is not the assistant's voice, including personal limits and collective decisions",()=>{
+  const t="En la reunión acordé aceptar el encargo con un límite que expuse al grupo. Lo respetaron y empecé a trabajar. Quiero recordar el límite que puse porque fue determinante para poder aceptar.";
+  const e=prepararEntradaGuia(t,"Encargo")!,p={decision:"sugerir",foco:"criterio_personal",sujeto:"narrador",hueco_literal:"En la reunión acordé aceptar el encargo con un límite que expuse al grupo.",consecuencia_literal:"Quiero recordar el límite que puse porque fue determinante para poder aceptar.",pregunta:"¿Cuál fue el límite que puse?"};
+  for(const q of ["¿Cuál fue el límite que puse?","¿Cuál fue el límite que acordé?","¿Cuál fue el límite que presenté?","¿Cuál fue el límite que expliqué?","¿Cuál fue el límite que acordamos?","¿Cuál fue el límite que pusimos?"])assert.equal(sugerenciaValidada(e,{...p,pregunta:q}),null,q);
+  assert.ok(sugerenciaValidada(e,{...p,pregunta:"¿Cuál fue el límite que estableciste?"}));
+  assert.ok(sugerenciaValidada(e,{...p,pregunta:"¿Cuál fue el límite para aceptar el encargo?"}));
+});
