@@ -22,7 +22,7 @@ test("C104 layout binds 2MiB and 4MiB to distinct IDs, full original capacity pr
  assert.equal(stagingLayout(portable,MAX_STAGING_BYTES,13)?.chunkBytes,size);
  assert.equal(expectedStagingChunk(portable,MAX_STAGING_BYTES,13,12),32);
  assert.equal(expectedStagingChunk(portable,MAX_IMPORT_AUDIO_BYTES+16,13,12),16);
- for(const args of [[portable,MAX_STAGING_BYTES,7,6],[legacy,MAX_STAGING_BYTES,13,12],[portable,MAX_STAGING_BYTES,13,13],[portable,MAX_STAGING_BYTES+1,13,0],["invalid",100,1,0],[portable,20,1,-1]] as const)assert.equal(expectedStagingChunk(...args),null);
+ for(const args of [[portable,MAX_STAGING_BYTES,7,6],[legacy,MAX_STAGING_BYTES,13,12],[portable,MAX_STAGING_BYTES,13,13],[portable,MAX_STAGING_BYTES+1,13,0],["invalid",100,1,0],[portable,20,1,-1]] as const)assert.equal(expectedStagingChunk(args[0],args[1],args[2],args[3]),null);
 });
 test("C104 exact chunk ACK is physical readback; lost write ACK and replay do not write twice",async()=>{
  const s=store(),b=Buffer.alloc(size,17);s.loseAck();
