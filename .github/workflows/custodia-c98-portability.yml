@@ -103,6 +103,10 @@ jobs:
         env:
           C109_FENCE_FIXTURE_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
         run: node tests/integration/c109-writer-fence/PROBAR-FENCE-POSTGRES.mjs
+      - name: Verify non-owner custody core catalog on disposable PostgreSQL
+        env:
+          C110_CATALOG_FIXTURE_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+        run: node --import tsx tests/integration/c110-custodia-catalog-postgres.ts
       - name: Verify TLS on disposable PostgreSQL with real certificates
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

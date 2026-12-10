@@ -1,7 +1,12 @@
+import { schemaMode,verifyCustodiaCatalog } from "./custodia-schema-catalog";
 import { asegurarColumnasDictado } from "./dictado";
 import { getDb } from "./neon";
 let ready: Promise<void> | undefined;
 export async function asegurarCustodiaContinua() {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaCatalog((sql,args)=>getDb().query(sql,args));
+    return;
+  }
   if (!ready) ready = (async () => {
     await asegurarColumnasDictado(); const db = getDb();
     await db.query(`ALTER TABLE dictado_session ADD COLUMN IF NOT EXISTS custodia_owner TEXT;

@@ -1,3 +1,4 @@
+import { schemaMode,verifyCustodiaCatalog } from "./custodia-schema-catalog";
 import { validarArchivoDialogo } from "../dialogo/archivar";
 import { ORIGEN_VERBATIM_OCP, leerModalidadIngreso, type ModoIngreso } from "../custodia/contrato";
 import { encolarTrabajosCaptura } from "./custodia-trabajos";
@@ -79,6 +80,10 @@ ALTER TABLE dictado_audio_parte ADD COLUMN IF NOT EXISTS estado_verificacion TEX
 let columnasListas = false;
 
 export async function asegurarColumnasDictado(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaCatalog((sql,args)=>getDb().query(sql,args));
+    return;
+  }
   if (columnasListas) return;
   const db = getDb();
   try {

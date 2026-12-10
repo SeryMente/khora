@@ -1,3 +1,4 @@
+import { schemaMode,verifyCustodiaCatalog } from "./custodia-schema-catalog";
 // @l0 L0-002-R · @req ING-03/REQ-1 · @acr ACR-1.2 · @req REVISION-COCKPIT/REQ-1 · @req TITULOS-LLM/REQ-2 · @req SISTEMA-MENU/E4
 import { createHash, randomUUID } from "crypto";
 import { getDb } from "./neon";
@@ -56,6 +57,10 @@ const DDL: string[] = [
 let listo = false;
 
 export async function asegurarTabla(): Promise<void> {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaCatalog((sql,args)=>getDb().query(sql,args));
+    return;
+  }
   if (listo) return;
   const db = getDb();
   try {
