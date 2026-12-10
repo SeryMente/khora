@@ -10,22 +10,22 @@ const profiles:Record<CustodiaDependency,Profile>={
  correccion:"id:u! volcado_id:u antes:s! despues:s! creado_en:t! version_desde:i version_hasta:i",
  volcado_version:"id:u! volcado_id:u! version:i! texto:s! sha256:h! chars:i! motivo:s creado_en:t!",
  volcado_revision_auditoria:"id:u! volcado_id:u! accion:s! estado_anterior:s estado_nuevo:s version:i sha256:hs usuario:s created_at:t!"
- },keys:{volcado:["id"],correccion:["id"],volcado_version:["id","volcado_id version"],volcado_revision_auditoria:["id"]}},
+ },keys:{volcado:["id"],correccion:["id"],volcado_version:["id","volcado_id version"],volcado_revision_auditoria:["id"]},privileges:{"volcado":["UPDATE"],"correccion":["INSERT"],"volcado_version":["INSERT"],"volcado_revision_auditoria":["INSERT"]}},
  timing:{
  tables:{volcado_palabra_timing:"id:u! volcado_id:u! version:i! sha256:s! palabra:s! char_inicio:i! char_fin:i! start_ms:i! end_ms:i! part_index:i! fuente_timing:s! confianza:r! created_at:t!"},
- keys:{volcado_palabra_timing:["id"]},fks:{"volcado_palabra_timing.volcado_id":"volcado"}},
+ keys:{volcado_palabra_timing:["id"]},fks:{"volcado_palabra_timing.volcado_id":"volcado"},privileges:{"volcado_palabra_timing":["INSERT","DELETE"]}},
  incidentes:{
  tables:{volcado_incidente:"id:u! volcado_id:u! tipo:s! severidad:s! origen:s! estado:s! primera_deteccion:t! ultima_deteccion:t! reconocido_por:s reconocido_en:t resuelto_por:s resuelto_en:t codigo_resolucion:s evidencia:j version_afectada:i sha256_afectado:s",volcado_incidente_auditoria:"id:u! incidente_id:u! volcado_id:u! accion:s! estado_anterior:s estado_nuevo:s usuario:s codigo_resolucion:s evidencia:j created_at:t!"},
- keys:{volcado_incidente:["id","volcado_id tipo"],volcado_incidente_auditoria:["id"]},fks:{"volcado_incidente.volcado_id":"volcado","volcado_incidente_auditoria.volcado_id":"volcado","volcado_incidente_auditoria.incidente_id":"volcado_incidente"}},
+ keys:{volcado_incidente:["id","volcado_id tipo"],volcado_incidente_auditoria:["id"]},fks:{"volcado_incidente.volcado_id":"volcado","volcado_incidente_auditoria.volcado_id":"volcado","volcado_incidente_auditoria.incidente_id":"volcado_incidente"},privileges:{"volcado_incidente":["INSERT","UPDATE"],"volcado_incidente_auditoria":["INSERT"]}},
  hallazgos:{
  tables:{volcado_hallazgo:"id:u! volcado_id:u! version:i! sha256:s! fingerprint:s! familia:s! origen:s! char_inicio:i! char_fin:i! texto_original:s! sugerencia:s! regla:s! tipo_categoria:s! severidad:s! confianza:r! estado:s! explicacion:s codigo_resolucion:s resuelto_por:s resuelto_en:t created_at:t!"},
- keys:{volcado_hallazgo:["id","volcado_id version fingerprint"]},fks:{"volcado_hallazgo.volcado_id":"volcado"}},
+ keys:{volcado_hallazgo:["id","volcado_id version fingerprint"]},fks:{"volcado_hallazgo.volcado_id":"volcado"},privileges:{"volcado_hallazgo":["INSERT","UPDATE"]}},
  propuestas:{
  tables:{volcado_propuesta_correccion:"id:u! volcado_id:u! version:i! sha256:s! terna:s! start_pos:i! end_pos:i! texto_original_exacto:s! reemplazo:s! categoria:s! regla:s! explicacion:s! confianza:r! proveedor:s! modelo:s! sello:s! estado:s! created_at:t! updated_at:t!"},
- keys:{volcado_propuesta_correccion:["id"]},fks:{"volcado_propuesta_correccion.volcado_id":"volcado"}},
+ keys:{volcado_propuesta_correccion:["id"]},fks:{"volcado_propuesta_correccion.volcado_id":"volcado"},privileges:{"volcado_propuesta_correccion":["INSERT","UPDATE"]}},
  fragmentos:{
  tables:{volcado_fragmento_anclado:"id:u! volcado_id:u! version:i! sha256:s! terna:s! start_pos:i! end_pos:i! cita_exacta:s! hash_fragmento:h! sello:s! created_at:t!"},
- keys:{volcado_fragmento_anclado:["id"]},fks:{"volcado_fragmento_anclado.volcado_id":"volcado"}},
+ keys:{volcado_fragmento_anclado:["id"]},fks:{"volcado_fragmento_anclado.volcado_id":"volcado"},privileges:{"volcado_fragmento_anclado":["INSERT"]}},
  cronicaGeo:{tables:{khora_cronica_geo_requests:"session_id:s! usuario:s! requested_at:t!"},keys:{khora_cronica_geo_requests:["session_id"]},defaults:{"khora_cronica_geo_requests.requested_at":"clock_timestamp()"},privileges:{khora_cronica_geo_requests:["INSERT","DELETE"]}},
  cronicaLugares:{tables:{khora_cronica_lugares:"usuario:s! lugar_id:u! payload_encrypted:s! actualizado_en:t!"},keys:{khora_cronica_lugares:["usuario lugar_id"]},defaults:{"khora_cronica_lugares.actualizado_en":"now()"},privileges:{khora_cronica_lugares:["INSERT","UPDATE","DELETE"]}},
  experiencia:{tables:{khora_function_experience:"owner_key:s! record_id:u! session_id:u! release_sha:s server_release_sha:s payload:j! comment_encrypted:s content_mac:s! created_at:t!"},keys:{khora_function_experience:["owner_key record_id"]},defaults:{"khora_function_experience.created_at":"now()"},privileges:{khora_function_experience:["INSERT","DELETE"]}},
