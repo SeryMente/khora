@@ -133,7 +133,8 @@ async function uploadFile(url:string,token:string,key:string,data:Buffer) {
     cache:'no-store',redirect:'error',signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   return jsonResponse<{fileId:string;fileName:string;contentLength:number;serverSideEncryption?:{mode:string;algorithm:string}}>(response,'storage_b2_upload_failed');
-}async function authorize():Promise<B2Auth> {
+}async function authorize(parent?:AbortSignal):Promise<B2Auth> {
+  parent?.throwIfAborted();
   const { keyId, applicationKey } = credentials();
   const credentialFingerprint = createHash('sha256')
     .update(keyId)
@@ -147,9 +148,10 @@ async function uploadFile(url:string,token:string,key:string,data:Buffer) {
   ) return authCache.auth;
   const response = await fetch(`https://api.backblazeb2.com/b2api/${API_VERSION}/b2_authorize_account`, {
     method:'GET', headers:{ Authorization:`Basic ${Buffer.from(`${keyId}:${applicationKey}`).toString('base64')}` },
-    cache:'no-store', redirect:'error', signal:AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    cache:'no-store', redirect:'error', signal:parent?AbortSignal.any([parent,AbortSignal.timeout(REQUEST_TIMEOUT_MS)]):AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const auth = await jsonResponse<B2Auth>(response, 'storage_b2_authorization_failed');
+  parent?.throwIfAborted();
   const allowed = auth.apiInfo?.storageApi?.allowed;
   // Reject ordinary app keys, including bucket/prefix-restricted keys. KHORA's canon requires its own Master Key.
   const requiredCapabilities=['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'];
@@ -293,7 +295,8 @@ export async function fetchStoredObject(value:string,init?:RequestInit):Promise<
   const timeoutSignal=AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const signal=init?.signal ? AbortSignal.any([init.signal,timeoutSignal]) : timeoutSignal;
   if(key!==null) {
-    const auth=await authorize();
+    const auth=await authorize(signal);
+    signal.throwIfAborted();
     return fetch(fileDownloadUrl(auth,c.bucket,key),{headers:{Authorization:auth.authorizationToken},cache:'no-store',redirect:'error',signal});
   }
   const legacy = parseLegacyBlobReference(value);

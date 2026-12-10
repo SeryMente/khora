@@ -99,6 +99,10 @@ jobs:
         env:
           C108_POSTGRES_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
         run: node --import tsx tests/integration/c108-import-receipt-postgres.ts
+      - name: Prove monotonic writer epoch and non-reused logins on disposable PostgreSQL
+        env:
+          C109_FENCE_FIXTURE_URL: postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture
+        run: node tests/integration/c109-writer-fence/PROBAR-FENCE-POSTGRES.mjs
       - name: Verify TLS on disposable PostgreSQL with real certificates
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
