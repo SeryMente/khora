@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 import { getDb } from "./neon";
 import { cifrarTexto,descifrarTexto,esTextoCifrado } from "./cripto";
 import { LugarConocidoSchema,recordarCandidato,lugarConfirmado,reconocerLugar,normalizarNombreLugar,type LugarConocido } from "../cronica/lugar";
@@ -8,7 +10,12 @@ export const CRONICA_LUGARES_DDL=`CREATE TABLE IF NOT EXISTS khora_cronica_lugar
   actualizado_en timestamptz NOT NULL DEFAULT now(),PRIMARY KEY(usuario,lugar_id)
 );`;
 let schemaReady:Promise<unknown>|undefined;
-async function ready(){if(!schemaReady)schemaReady=getDb().query(CRONICA_LUGARES_DDL).catch(e=>{schemaReady=undefined;throw e;});await schemaReady;}
+async function ready(){
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"cronicaLugares");
+    return;
+  }
+if(!schemaReady)schemaReady=getDb().query(CRONICA_LUGARES_DDL).catch(e=>{schemaReady=undefined;throw e;});await schemaReady;}
 function decode(row:{lugar_id:string;payload_encrypted:string}):LugarConocido{
   if(!esTextoCifrado(row.payload_encrypted))throw Error("catalogo_no_cifrado");
   const p=LugarConocidoSchema.parse(JSON.parse(descifrarTexto(row.payload_encrypted)));

@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 import { getReleaseIdentity } from "../release-identity";
 import { createHmac } from "node:crypto";
 import { getDb } from "./neon";
@@ -19,6 +21,11 @@ export const EXPERIENCE_DDL = `CREATE TABLE IF NOT EXISTS khora_function_experie
 ); CREATE INDEX IF NOT EXISTS khora_function_experience_owner_time ON khora_function_experience(owner_key, created_at);`;
 let schemaReady: Promise<unknown> | undefined;
 async function ready() {
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"experiencia");
+    return;
+  }
+
   if (!schemaReady) schemaReady = getDb().query(EXPERIENCE_DDL).catch(e => { schemaReady = undefined; throw e; });
   await schemaReady;
 }

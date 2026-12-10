@@ -1,3 +1,5 @@
+import { schemaMode } from "./custodia-schema-catalog";
+import { verifyCustodiaDependency } from "./custodia-schema-dependencies";
 import { getDb } from "./neon";
 import { descifrarTexto,esTextoCifrado } from "./cripto";
 import { anclaLugar,lugarConfirmado,reconocerLugar,type CronicaSugerencia } from "../cronica/lugar";
@@ -8,7 +10,12 @@ export const GEOAPIFY_DDL=`CREATE TABLE IF NOT EXISTS khora_cronica_geo_requests
  session_id text PRIMARY KEY, usuario text NOT NULL, requested_at timestamptz NOT NULL DEFAULT clock_timestamp()
 ); CREATE INDEX IF NOT EXISTS khora_cronica_geo_requests_time ON khora_cronica_geo_requests(requested_at);`;
 let ready:Promise<unknown>|undefined;
-async function ensure(){if(!ready)ready=getDb().query(GEOAPIFY_DDL).catch(e=>{ready=undefined;throw e;});await ready;}
+async function ensure(){
+  if(schemaMode(process.env.KHORA_SCHEMA_MODE)==="verify-only"){
+    await verifyCustodiaDependency((sql,args)=>getDb().query(sql,args),"cronicaGeo");
+    return;
+  }
+if(!ready)ready=getDb().query(GEOAPIFY_DDL).catch(e=>{ready=undefined;throw e;});await ready;}
 // Rolling 24h limits, one reservation per capture, and a serialized 4 requests/sec admission gate.
 // Coordinates and the provider result are NOT stored in the quota ledger.
 export async function reservarConsultaGeo(owner:string,sessionId:string):Promise<boolean>{
