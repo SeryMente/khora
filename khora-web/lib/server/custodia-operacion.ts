@@ -132,3 +132,75 @@ export async function advanceOperation<T>(db:DB,op:OperationRef,checkCurrent:()=
   return readOperation(db,op);
  }catch(error){await releaseOperationLease(db,op,lease).catch(()=>undefined);throw error;}
 }
+
+export type TranscriptionAttemptRequest={
+ usuario:string;sessionId:string;sourceRevision:string;total:number;attemptId:string;
+ expectedOperationId?:string;retryFrom?:string
+};
+export type TranscriptionAttempt={op:OperationRef;attemptId:string;attemptNo:number;retryOf:string|null};
+const attemptUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function attemptRef(req:TranscriptionAttemptRequest,attemptId:string){
+ return operationRef({usuario:req.usuario,sessionId:req.sessionId,tipo:"transcripcion_v1",
+  revision:sha(JSON.stringify(["stt-attempt-v1",req.sourceRevision,attemptId])),total:req.total});
+}
+function attemptFromRow(req:TranscriptionAttemptRequest,row:any):TranscriptionAttempt{
+ if(!row||row.estado==="revocada")throw Error("operacion_revocada");
+ const id=String(row.attempt_id),op=attemptRef(req,id);
+ if(op.id!==row.id||op.revision!==row.revision||Number(row.total_unidades)!==op.total)throw Error("transcripcion_intento_incoherente");
+ return {op,attemptId:id,attemptNo:Number(row.attempt_no),retryOf:row.retry_of??null};
+}
+/** Server-side attempt directory: a new browser/origin resumes the latest
+ * current-source attempt, while an explicit retry names its completed parent.
+ * Serialize only metadata creation; never hold this lock over external I/O. */
+export async function resolveTranscriptionAttempt(db:Pick<Pool,"connect">,req:TranscriptionAttemptRequest):Promise<TranscriptionAttempt>{
+ if(!validHash(req.sourceRevision)||!attemptUuid.test(req.attemptId)||
+ (req.expectedOperationId!==undefined&&!validHash(req.expectedOperationId))||
+ (req.retryFrom!==undefined&&!validHash(req.retryFrom))||
+ (req.expectedOperationId&&req.retryFrom))throw Error("transcripcion_solicitud_invalida");
+ const requested=req.attemptId.toLowerCase();
+ const initial=attemptRef(req,requested);
+ const client=await db.connect();
+ try{
+  await client.query("BEGIN");
+  const allowed=await client.query(`SELECT outer_s.session_id FROM dictado_session outer_s
+   WHERE outer_s.session_id=$1 AND ${scoped("outer_s.session_id","$2")} FOR UPDATE OF outer_s`,[req.sessionId,req.usuario]);
+  if(allowed.rows.length!==1)throw Error("transcripcion_fuente_no_disponible");
+  const key=[req.usuario,req.sessionId,req.sourceRevision];
+  const result=await client.query(`SELECT o.id,o.revision,o.total_unidades,o.estado,o.attempt_id,o.attempt_no,o.retry_of
+   FROM dictado_operacion o WHERE o.usuario=$1 AND o.session_id=$2 AND o.tipo='transcripcion_v1'
+   AND o.source_revision=$3 AND ${scoped("o.session_id","o.usuario")} ORDER BY o.attempt_no DESC`,key);
+  const latest=result.rows[0];
+  const replay=result.rows.find(row=>String(row.attempt_id)===requested);
+  let selected:any;
+  if(req.expectedOperationId){
+   selected=result.rows.find(row=>row.id===req.expectedOperationId);
+   if(!selected)throw Error("transcripcion_revision_cambiada");
+  }else if(req.retryFrom){
+   if(replay){
+    if(replay.retry_of!==req.retryFrom)throw Error("transcripcion_reintento_incoherente");
+    selected=replay;
+   }else if(latest?.retry_of===req.retryFrom){
+    selected=latest;
+   }else if(!latest||latest.id!==req.retryFrom||latest.estado!=="completa"){
+    throw Error("transcripcion_reintento_no_autorizado");
+   }
+  }else{
+   selected=replay??latest;
+  }
+  if(!selected){
+   if(latest&&Number(latest.total_unidades)!==initial.total)throw Error("transcripcion_intento_incoherente");
+   const generation=latest?Number(latest.attempt_no)+1:1;
+   const inserted=await client.query(`INSERT INTO dictado_operacion
+    (id,usuario,session_id,tipo,revision,total_unidades,source_revision,attempt_id,attempt_no,retry_of)
+    SELECT $1,$2,$3,$4,$5,$6,$7,$8::uuid,$9,$10 WHERE ${scoped("$3","$2")}
+    RETURNING id,revision,total_unidades,estado,attempt_id,attempt_no,retry_of`,
+    [...params(initial),req.sourceRevision,requested,generation,req.retryFrom??null]);
+   selected=inserted.rows[0];
+   if(!selected)throw Error("transcripcion_fuente_no_disponible");
+  }
+  const resolved=attemptFromRow(req,selected);
+  await client.query("COMMIT");
+  return resolved;
+ }catch(error){await client.query("ROLLBACK").catch(()=>undefined);throw error;}
+ finally{client.release();}
+}

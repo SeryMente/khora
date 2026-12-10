@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Pool } from "pg";
-import { operationRef,ensureOperation,readOperation,claimOperation,commitOperationUnit,prepareOperationReceipt,releaseOperationLease,revokeOperation,completedOperationReceipts,advanceOperation } from "../../lib/server/custodia-operacion";
+import { operationRef,ensureOperation,readOperation,claimOperation,commitOperationUnit,prepareOperationReceipt,releaseOperationLease,revokeOperation,completedOperationReceipts,advanceOperation,resolveTranscriptionAttempt,type TranscriptionAttemptRequest,type OperationRef } from "../../lib/server/custodia-operacion";
 
 const fixture="postgresql://c99:c99-fixture@127.0.0.1:55499/c99_owner_fixture";
 assert.equal(process.env.C101_POSTGRES_URL,fixture);
@@ -79,5 +79,44 @@ async function main(){
  await assert.rejects(completedOperationReceipts(db,corrupt),/operacion_integridad/);pass("corrupt receipt never returned");
  assert.equal(checks,18);
  console.log("C101_OPERATION_POSTGRES_PASS checks="+checks);
+
+ const request=(n:number,extra:Partial<TranscriptionAttemptRequest>={}):TranscriptionAttemptRequest=>({
+  usuario:owner,sessionId:s,sourceRevision:"1".repeat(64),total:1,
+  attemptId:"00000000-0000-4000-8000-"+String(n).padStart(12,"0"),...extra
+ });
+ let directoryChecks=0;
+ const directoryPass=(label:string)=>{directoryChecks++;console.log("PASS "+label);};
+ const same=await Promise.all([resolveTranscriptionAttempt(db,request(100)),resolveTranscriptionAttempt(db,request(101))]);
+ assert.equal(same[0].op.id,same[1].op.id);
+ assert.equal(same[0].attemptNo,1);
+ const firstAttempt=same[0];
+ const count=async()=>Number((await db.query("SELECT count(*)::int n FROM dictado_operacion WHERE source_revision=$1",["1".repeat(64)])).rows[0].n);
+ assert.equal(await count(),1);directoryPass("two origins reserve one attempt");
+ const complete=async(op:OperationRef)=>{const lease=await claimOperation(db,op);assert.ok(lease);assert.equal(await commitOperationUnit(db,op,lease,prepareOperationReceipt({synthetic:true})),true);};
+ await complete(firstAttempt.op);
+ assert.equal((await resolveTranscriptionAttempt(db,request(102))).op.id,firstAttempt.op.id);
+ assert.equal(await count(),1);directoryPass("lost final ACK across origins returns existing completion");
+ const retries=await Promise.all([resolveTranscriptionAttempt(db,request(103,{retryFrom:firstAttempt.op.id})),resolveTranscriptionAttempt(db,request(104,{retryFrom:firstAttempt.op.id}))]);
+ const secondAttempt=retries[0];
+ assert.equal(secondAttempt.op.id,retries[1].op.id);assert.notEqual(secondAttempt.op.id,firstAttempt.op.id);assert.equal(secondAttempt.attemptNo,2);assert.equal(await count(),2);directoryPass("concurrent explicit retry creates only one successor");
+ const resumed=await resolveTranscriptionAttempt(db,request(105,{expectedOperationId:secondAttempt.op.id}));
+ assert.deepEqual(resumed,secondAttempt);directoryPass("origin-independent exact resume token");
+ await assert.rejects(resolveTranscriptionAttempt(db,request(106,{sourceRevision:"2".repeat(64),expectedOperationId:secondAttempt.op.id})),/revision_cambiada/);
+ await assert.rejects(resolveTranscriptionAttempt(db,request(106,{usuario:other,expectedOperationId:secondAttempt.op.id})),/fuente_no_disponible/);
+ directoryPass("foreign owner and different source cannot adopt attempt");
+ await complete(secondAttempt.op);
+ assert.equal((await resolveTranscriptionAttempt(db,request(107,{retryFrom:firstAttempt.op.id}))).op.id,secondAttempt.op.id);
+ assert.equal((await resolveTranscriptionAttempt(db,request(108))).op.id,secondAttempt.op.id);assert.equal(await count(),2);
+ directoryPass("replayed retry after completion does not start another provider call");
+ const third=await resolveTranscriptionAttempt(db,request(109,{retryFrom:secondAttempt.op.id}));assert.equal(third.attemptNo,3);
+ assert.equal(await revokeOperation(db,third.op),true);
+ await assert.rejects(resolveTranscriptionAttempt(db,request(110)),/revocada/);
+ await assert.rejects(resolveTranscriptionAttempt(db,request(111,{retryFrom:third.op.id})),/reintento_no_autorizado/);
+ directoryPass("revoked latest attempt cannot be implicitly reopened");
+ await assert.rejects(resolveTranscriptionAttempt(db,request(112,{retryFrom:firstAttempt.op.id})),/reintento_no_autorizado/);
+ await assert.rejects(resolveTranscriptionAttempt(db,request(113,{total:2,expectedOperationId:secondAttempt.op.id})),/incoherente/);
+ assert.equal(await count(),3);directoryPass("stale retry and total mismatch fail closed");
+ assert.equal(directoryChecks,8);console.log("C101_ATTEMPT_DIRECTORY_PASS checks="+directoryChecks);
+
 }
 main().catch(error=>{console.error(error);process.exitCode=1;}).finally(()=>db.end());
