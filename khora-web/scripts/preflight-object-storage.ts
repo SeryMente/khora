@@ -5,8 +5,8 @@ async function main(){
  if(!required){console.log('[storage-preflight] skipped; KHORA_B2_PREFLIGHT is not enabled');return;}
  try {
   const status=await inspectB2ReadOnly();
-  if(!status.accountVerified||!status.masterKeyVerified||!status.bucketVerified||!status.bucketPrivate)throw new Error('storage_b2_identity_or_privacy_check_failed');
-  console.log(`[storage-preflight] native_auth=PASS master_key=PASS bucket_identity=PASS bucket_private=PASS sse_b2_default=${status.sseB2?'PASS':'NOT_ATTESTED'}`);
+  if(!status.accountVerified||!(status.credentialMode==="master"?status.masterKeyVerified:status.bucketScopedKeyVerified)||!status.bucketVerified||!status.bucketPrivate)throw new Error('storage_b2_identity_or_privacy_check_failed');
+  console.log(`[storage-preflight] native_auth=PASS credential_mode=${status.credentialMode} credential_scope=PASS bucket_identity=PASS bucket_private=PASS sse_b2_default=${status.sseB2?'PASS':'NOT_ATTESTED'}`);
   console.log('[storage-preflight] read_only_gate=PASS; no objects, bucket settings, CORS rules, credentials or source data were changed');
  } catch(error) {
   const code=error instanceof Error&&/^storage_[a-z0-9_]+$/.test(error.message)?error.message:'storage_b2_readonly_preflight_failed';

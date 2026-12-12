@@ -1,5 +1,6 @@
 /** Native Backblaze B2 transport. Master credentials and account token remain server-only. */
 import { createHash, randomUUID } from 'node:crypto';
+import { b2CredentialMode, assertB2CredentialScope } from './b2-credential-policy';
 import { LEGACY_STAGING_CHUNK_BYTES, PORTABLE_STAGING_CHUNK_BYTES, stagingChunkBytes, stagingTransportVersion, stagingLayout } from '../audio/staging-transport';
 import { ensureStagingBytes, finalizePortableStage } from './staging-portable';
 import { del as delBlob, get as getBlob } from '@vercel/blob';
@@ -85,10 +86,19 @@ export function storageLocation() {
 }
 export function b2Enabled() { return process.env.KHORA_OBJECT_STORAGE === 'b2'; }
 function credentials() {
-  const keyId = process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID || process.env.KHORA_B2_KEY_ID || '';
-  const applicationKey = process.env.KHORA_B2_MASTER_APPLICATION_KEY || process.env.KHORA_B2_APPLICATION_KEY || '';
+  const mode = b2CredentialMode(process.env.KHORA_B2_AUTH_MODE);
+  const masterId = process.env.KHORA_B2_MASTER_APPLICATION_KEY_ID || '';
+  const masterKey = process.env.KHORA_B2_MASTER_APPLICATION_KEY || '';
+  const scopedId = process.env.KHORA_B2_KEY_ID || '';
+  const scopedKey = process.env.KHORA_B2_APPLICATION_KEY || '';
+  if (mode === 'bucket-restricted' && (masterId || masterKey)) {
+    throw new Error('storage_b2_scoped_mode_master_credentials_forbidden');
+  }
+  const useMasterPair = mode === 'master' && Boolean(masterId || masterKey);
+  const keyId = useMasterPair ? masterId : scopedId;
+  const applicationKey = useMasterPair ? masterKey : scopedKey;
   if (!keyId || !applicationKey) throw new Error('storage_b2_credentials_missing');
-  return { keyId, applicationKey };
+  return { keyId, applicationKey, mode };
 }
 function apiUrl(auth:B2Auth, operation:string) { return `${auth.apiInfo.storageApi.apiUrl}/b2api/${API_VERSION}/${operation}`; }
 async function jsonResponse<T>(response:Response, code:string):Promise<T> {
@@ -135,11 +145,12 @@ async function uploadFile(url:string,token:string,key:string,data:Buffer) {
   return jsonResponse<{fileId:string;fileName:string;contentLength:number;serverSideEncryption?:{mode:string;algorithm:string}}>(response,'storage_b2_upload_failed');
 }async function authorize(parent?:AbortSignal):Promise<B2Auth> {
   parent?.throwIfAborted();
-  const { keyId, applicationKey } = credentials();
+  const { keyId, applicationKey, mode } = credentials();
   const credentialFingerprint = createHash('sha256')
     .update(keyId)
     .update('\0')
     .update(applicationKey)
+    .update(JSON.stringify([mode,storageLocation()]))
     .digest('hex');
   if (
     authCache &&
@@ -152,13 +163,11 @@ async function uploadFile(url:string,token:string,key:string,data:Buffer) {
   });
   const auth = await jsonResponse<B2Auth>(response, 'storage_b2_authorization_failed');
   parent?.throwIfAborted();
-  const allowed = auth.apiInfo?.storageApi?.allowed;
-  // Reject ordinary app keys, including bucket/prefix-restricted keys. KHORA's canon requires its own Master Key.
-  const requiredCapabilities=['listBuckets','listFiles','readFiles','writeFiles','deleteFiles'];
-  if (keyId !== auth.accountId || !requiredCapabilities.every(cap=>allowed?.capabilities?.includes(cap)) || allowed?.namePrefix) {
-    throw new Error('storage_b2_master_key_required');
-  }
-  if (!auth.authorizationToken || !auth.apiInfo.storageApi.apiUrl || !auth.apiInfo.storageApi.downloadUrl) throw new Error('storage_b2_authorization_invalid');
+  const location=storageLocation();
+  assertB2CredentialScope({mode,keyId,accountId:auth.accountId,allowed:auth.apiInfo?.storageApi?.allowed,bucketId:location.bucketId,bucketName:location.bucket});
+  if (!auth.authorizationToken || !auth.apiInfo?.storageApi?.apiUrl || !auth.apiInfo?.storageApi?.downloadUrl) throw new Error('storage_b2_authorization_invalid');
+  if (mode === 'bucket-restricted') await bucketMetadata(auth);
+  parent?.throwIfAborted();
   authCache = { auth, expiresAt:Date.now() + 50*60*1000, credentialFingerprint };
   return auth;
 }
@@ -174,7 +183,8 @@ async function bucketMetadata(auth:B2Auth):Promise<B2Bucket> {
 export async function inspectB2ReadOnly() {
   const auth=await authorize();
   const bucket=await bucketMetadata(auth);
-  return { accountVerified:true, masterKeyVerified:true, bucketVerified:true, bucketPrivate:bucket.bucketType==='allPrivate',
+  const credentialMode=credentials().mode;
+  return { accountVerified:true, credentialMode, masterKeyVerified:credentialMode==='master', bucketScopedKeyVerified:credentialMode==='bucket-restricted', bucketVerified:true, bucketPrivate:bucket.bucketType==='allPrivate',
     sseB2:bucket.defaultServerSideEncryption?.isClientAuthorizedToRead===true && bucket.defaultServerSideEncryption?.value?.mode==='SSE-B2' && bucket.defaultServerSideEncryption?.value?.algorithm==='AES256',
     corsRules:bucket.corsRules||[] };
 }
