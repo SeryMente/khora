@@ -123,6 +123,19 @@ test("runtime-only grant refuses escalation to volcados:read at token exchange",
     },
   };
 
+  // Same CIMD fixture as the successful exchange above. Do not depend on live
+  // network availability for the negative scope-escalation assertion.
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    if (String(input) !== "https://chatgpt.com/oauth/client.json") {
+      throw new Error("unexpected network request in OAuth scope test");
+    }
+    return Response.json({
+      client_id: "https://chatgpt.com/oauth/client.json",
+      redirect_uris: ["https://chatgpt.com/connector_platform_oauth_redirect"],
+      token_endpoint_auth_methods_supported: ["none"],
+    });
+  };
   setDbForTesting(pool);
   try {
     const form = new FormData();
@@ -145,5 +158,6 @@ test("runtime-only grant refuses escalation to volcados:read at token exchange",
     assert.equal((await response.json()).error, "invalid_scope");
   } finally {
     resetDbForTesting();
+    globalThis.fetch = originalFetch;
   }
 });

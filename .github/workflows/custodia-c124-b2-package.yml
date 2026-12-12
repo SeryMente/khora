@@ -22,7 +22,7 @@ jobs:
       OIDC_CLIENT_SECRET: synthetic-c107-fixture-only
       MCP_OAUTH_CLIENT_ID: mock-client-id
       MCP_OAUTH_CLIENT_SECRET: mock-client-secret
-      MCP_OAUTH_REDIRECT_URIS: http://localhost:3000/callback
+      MCP_OAUTH_REDIRECT_URIS: https://fixture-r20-redirect.example.invalid/callback-c124
       MCP_JWT_SECRET: synthetic-c107-jwt-fixture-only-123456
       MCP_ALLOWED_EMAIL: fixture@example.invalid
       MCP_CANONICAL_URL: https://fixture-r19.example.invalid/api/mcp
