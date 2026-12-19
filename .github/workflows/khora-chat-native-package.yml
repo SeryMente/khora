@@ -32,13 +32,13 @@ jobs:
       KHORA_B2_PREFLIGHT: '0'
       KHORA_EXPERIENCE_VERIFY_STORAGE: '0'
       NETLIFY: 'true'
-      COMMIT_REF: cbdd4819e84dde3b9b275a56cfd71e1d1e2932a3
+      COMMIT_REF: 3ce798708dac73366c045bb432d720b2316371e3
       BRANCH: ocp/khora-chat-native-20261219
       CONTEXT: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: cbdd4819e84dde3b9b275a56cfd71e1d1e2932a3
+          ref: 3ce798708dac73366c045bb432d720b2316371e3
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -57,7 +57,7 @@ jobs:
       - name: Install exact product dependencies
         working-directory: khora-web
         run: npm ci
-      - name: Verify native chat and existing navigation
+      - name: Verify dormant native API and original Open WebUI navigation
         working-directory: khora-web
         run: |
           node --import tsx --test tests/unit/chat_native.test.ts tests/unit/system_navigation_hardened.test.ts
