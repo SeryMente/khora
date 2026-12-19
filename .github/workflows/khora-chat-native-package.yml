@@ -32,13 +32,13 @@ jobs:
       KHORA_B2_PREFLIGHT: '0'
       KHORA_EXPERIENCE_VERIFY_STORAGE: '0'
       NETLIFY: 'true'
-      COMMIT_REF: 81865810ffbc2253ca5b20ed67513755cb35d90e
+      COMMIT_REF: 5a1441bdedd0aa67b34db6798db6069775caf3b6
       BRANCH: ocp/khora-chat-native-20261219
       CONTEXT: production
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          ref: 81865810ffbc2253ca5b20ed67513755cb35d90e
+          ref: 5a1441bdedd0aa67b34db6798db6069775caf3b6
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
@@ -51,7 +51,7 @@ jobs:
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$COMMIT_REF"
           test -z "$(git status --porcelain)"
-          test -z "${NETLIFY_AUTH_TOKEN:-}${NETLIFY_SITE_ID:-}${SITE_ID:-}${PLAYWRIGHT_TEST_RUN:-}${PLAYWRIGHT_TEST_BYPASS:-}${NEXT_PUBLIC_PLAYWRIGHT_TEST:-}${KHORA_UI_REVIEW_MODE:-}${KHORA_B2_MASTER_APPLICATION_KEY:-}${KHORA_B2_APPLICATION_KEY:-}${X_KHORA_KEY:-}${GROQ_API_KEY:-}"
+          test -z "${NETLIFY_AUTH_TOKEN:-}${NETLIFY_SITE_ID:-}${SITE_ID:-}${PLAYWRIGHT_TEST_RUN:-}${PLAYWRIGHT_TEST_BYPASS:-}${NEXT_PUBLIC_PLAYWRIGHT_TEST:-}${KHORA_UI_REVIEW_MODE:-}${KHORA_B2_MASTER_APPLICATION_KEY:-}${KHORA_B2_APPLICATION_KEY:-}${X_KHORA_KEY:-}${GROQ_API_KEY:-}${GROQ_KHORA_CHAT:-}"
           test ! -e netlify.toml && test ! -e khora-web/netlify.toml
           sha256sum khora-web/package-lock.json > "$RUNNER_TEMP/package-lock.sha"
       - name: Install exact product dependencies
