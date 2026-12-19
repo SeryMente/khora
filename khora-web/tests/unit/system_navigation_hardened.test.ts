@@ -95,5 +95,8 @@ test("Chat is an independent primary surface and Consulta remains unchanged", ()
   assert.equal(NAVIGATION_LEGACY_ALIASES.has("/sistema/consulta"), false);
   assert.match(readFileSync(join(root, "app/sistema/consulta/page.tsx"), "utf8"), /ConsultaView/);
   assert.match(readFileSync(join(root, "app/api/consulta/route.ts"), "utf8"), /\/api\/v1\/consulta/);
-  assert.match(readFileSync(join(root, "app/chat/page.tsx"), "utf8"), /NativeChat/);
+  const page = readFileSync(join(root, "app/chat/page.tsx"), "utf8");
+  assert.match(page, /import \{ redirect \} from "next\/navigation"/);
+  assert.match(page, /redirect\("https:\/\/groq-chat-mvp\.onrender\.com\/"\)/);
+  assert.doesNotMatch(page, /NativeChat|searchParams|headers\(|cookies\(/);
 });
