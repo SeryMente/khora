@@ -1,5 +1,9 @@
-import NativeChat from "./NativeChat";
+import { redirect } from "next/navigation";
+
 export const dynamic = "force-dynamic";
+
+// The original Open WebUI deployment owns authentication and session storage.
+// Do not forward any Khora credentials, request parameters or chat bodies.
 export default function ChatPage() {
-  return <main aria-label="Chat" className="w-full overflow-hidden" style={{height:"calc(100dvh - 6rem - env(safe-area-inset-bottom))",background:"var(--khora-absolute)"}}><NativeChat/></main>;
+  redirect("https://groq-chat-mvp.onrender.com/");
 }
