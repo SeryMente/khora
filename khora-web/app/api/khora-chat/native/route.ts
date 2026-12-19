@@ -15,7 +15,7 @@ async function handle(request: Request) {
     const owner = createHash("sha256").update("khora-chat-owner:v1\n" + email).digest("hex");
     return await handleNativeChat(request, owner, {
       pool: getDb(),
-      apiKey: process.env.GROQ_API_KEY,
+      apiKey: process.env.GROQ_KHORA_CHAT || process.env.GROQ_API_KEY,
       model: process.env.KHORA_CHAT_MODEL || "openai/gpt-oss-120b",
     });
   } catch {
